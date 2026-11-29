@@ -319,56 +319,17 @@ if (ugly_call(ctx, show.as.h, args, 2, UGLY_STRING, &out) == UGLY_ERR_RAISED){
 
 ## Trying it: the Docker image
 
-Each release is published as an image with every language built, on Ubuntu
-24.04, its test suite run, and each language pointed at the build:
+Each release is published as an image with every language built, its test
+suite run, and each language pointed at the build:
 
 ```sh
 docker run --rm -it ghcr.io/patrickleboutillier/ugly    # a shell in /opt/ugly
+cd docker/hello && python3 hello.py                      # Python using Lua and Perl
 ```
 
-Or build it from a clone with the [Dockerfile](Dockerfile), which is how
-master is tried (about two minutes once the packages are down; 2.9 GB):
-
-```sh
-docker build -t ugly .
-docker run --rm -it ugly
-```
-
-Inside, `python3`, `lua5.4`, `perl`, `qjs`, `java`, `dotnet` and `ghc` all
-find UGLY with no flags. [docker/hello/](docker/hello/) has a short program
-in each language, using two of the others:
-
-```sh
-cd docker/hello
-python3 hello.py                # Python using Lua and Perl
-lua5.4 hello.lua                # Lua using Python and JavaScript
-perl hello.pl                   # Perl using Python and Java
-qjs hello.js                    # JavaScript using Python and Lua
-java Hello.java                 # Java using Python and Lua
-dotnet run --project dotnet     # C# using Python and Lua
-ghc -dynamic -threaded -package ugly Hello.hs && ./Hello    # Haskell using Python
-```
-
-The image's build runs them and compares what they print
-([docker/check.sh](docker/check.sh)), along with the C example above built
-against the headers and the library. To run your own files, mount them:
-
-```sh
-docker run --rm -it -v "$PWD":/work -w /work ghcr.io/patrickleboutillier/ugly python3 script.py
-```
-
-Nothing is installed in the image: it keeps the build tree, in
-`/opt/ugly/build`, and the Dockerfile's `ENV` lists what points each
-language at it (`UGLY_PLUGIN_PATH`, `PYTHONPATH`, `LUA_CPATH`, `PERL5LIB`,
-`CLASSPATH`, `LD_LIBRARY_PATH`, `GHC_PACKAGE_PATH`). Two things aren't on a
-path: `qjs` imports its binding by file name
-(`/opt/ugly/build/plugins/js/binding/ugly.so`), and a .NET project
-references `/opt/ugly/build/plugins/dotnet/Ugly.dll`. It's a full
-development tree too: `meson test -C build` works there.
-
-The published image is tagged with its version and `latest`
-([.github/workflows/docker.yml](.github/workflows/docker.yml)); 2.8.0 is
-the first.
+[docker/hello/](docker/hello/) has a program like that in each language.
+[doc/docker.md](doc/docker.md) is the guide: what's in the image, running
+your own programs in it, how it finds UGLY, and building it from a clone.
 
 ## Languages
 
@@ -475,7 +436,7 @@ laptop (i7-1365U):
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
 | `examples/` | Example programs, run as tests: Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
-| `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
+| `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
 
 ## Status
 
