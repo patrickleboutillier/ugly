@@ -55,6 +55,21 @@ ghc -v0 -dynamic -threaded -package ugly -outputdir "$tmp/hs" -o "$tmp/hello" He
 check haskell '6
 42' "$tmp/hello"
 
+# Modules in the current directory, imported by another language.
+mkdir "$tmp/own"
+echo 'def hello(who): return "python greets " + who' > "$tmp/own/greet.py"
+echo 'package Greet ; sub hello { "perl greets $_[0]" } 1 ;' > "$tmp/own/Greet.pm"
+echo 'export function hello(who) { return "js greets " + who; }' > "$tmp/own/greet.js"
+cat > "$tmp/own/main.lua" <<'LUA'
+local ugly = require "ugly"
+print(ugly.module("python", "greet").hello("lua"))
+print(ugly.module("perl5", "Greet").hello("lua"))
+print(ugly.module("js", "greet").hello("lua"))
+LUA
+check 'own modules' 'python greets lua
+perl greets lua
+js greets lua' sh -c "cd '$tmp/own' && lua5.4 main.lua"
+
 # A C host: the example, compiled against the headers and the library.
 cc -o "$tmp/polyglot" ../../examples/polyglot.c -I../../include -L../../build/src -lugly
 check c 'sqrt(2) = 1.4142135623731
