@@ -190,6 +190,41 @@ int main(void){
 	ugly_release(ctx, a_sum) ;
 	ugly_release(ctx, b_count) ;
 
+	/*
+	 * Entries (contract §2): A reads B's table through its own binding's
+	 * idiom (entry_of: t[k], $t->{k}, getEntry). The keys are strings, which
+	 * every language's tables take.
+	 */
+	ugly_val bt ;
+	st = fcall(&f, mb, "make_table", NULL, 0, UGLY_HANDLE, &bt) ;
+	if (is_status(ctx, st, UGLY_OK, "B.make_table()")){
+		ugly_val tk[2] = { bt, ugly_str("one", 3) } ;
+		st = fcall(&f, f.mod, "entry_of", tk, 2, UGLY_INT, &v) ;
+		ok((st == UGLY_OK)&&(v.as.i == 1), "A.entry_of(B table, \"one\"): A's syntax reads B's entry: 1 (%s)", status_name(st)) ;
+		st = ugly_set_entry(ctx, bt.as.h, ugly_str("five", 4), ugly_str("cinq", 4)) ;
+		if (st == UGLY_OK){
+			tk[1] = ugly_str("five", 4) ;
+			st = fcall(&f, f.mod, "entry_of", tk, 2, UGLY_STRING, &v) ;
+			if (is_status(ctx, st, UGLY_OK, "  ... and one set since, the table being B's own, not a copy")){
+				is_str(sval(&v), "cinq", "  ... its value intact") ;
+				ugly_val_release(ctx, &v) ;
+			}
+			else {
+				skip("no value to compare") ;
+			}
+		}
+		else {
+			is_status(ctx, st, UGLY_ERR_NOT_CAPABLE, "  ... B's tables don't change: set_entry is refused") ;
+			skip("B's tables don't change: an entry set since") ;
+		}
+		ugly_val_release(ctx, &bt) ;
+	}
+	else {
+		skip("no table from B: A.entry_of") ;
+		skip("no table from B: an entry set since") ;
+		skip("no table from B: its value") ;
+	}
+
 	/* Recursion alternating languages: A -> C -> B -> C -> A ... 50 levels. */
 	alt a = { &f, UGLY_NO_HANDLE, { member(ctx, f.mod, "apply"), member(ctx, mb, "apply") } } ;
 	ugly_callable_new(ctx, alternate, &a, NULL, &a.self) ;

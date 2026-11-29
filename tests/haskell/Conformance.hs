@@ -13,7 +13,7 @@ module Conformance
   ( Counter, List, Point (..), ConformanceError (..), Over (..)
   , echo, kind_of, make_counter, apply, call_twice, raise_error, catch_and_return, rethrow, finalized
   , norm2, bench, bench_self
-  , count_to, naturals, fail_after, produced, sum_iter, take_iter, stringify, make_table, table_method
+  , count_to, naturals, fail_after, produced, sum_iter, take_iter, stringify, make_table, table_method, entry_of
   ) where
 
 import Control.Exception
@@ -232,6 +232,10 @@ make_table = return (M.fromList [("one", VInt 1), ("two", VInt 2), ("3", VString
 table_method :: IO Value
 table_method = return VNull
 
+-- | A foreign keyed collection's entry (Ugly.entry), or null if it isn't there.
+entry_of :: Foreign -> Value -> IO Value
+entry_of t k = fromMaybe VNull <$> Ugly.entry t k
+
 
 -- Call options (tests/options.c): a hint chooses the instantiation.
 
@@ -251,4 +255,4 @@ uglyModule "conformance"
   [ ''Counter, ''List, ''Point, ''ConformanceError
   , 'echo, 'kind_of, 'make_counter, 'apply, 'call_twice, 'raise_error, 'catch_and_return, 'rethrow
   , 'finalized, 'Point, 'norm2, 'bench, 'bench_self, 'over
-  , 'count_to, 'naturals, 'fail_after, 'produced, 'sum_iter, 'take_iter, 'stringify, 'make_table, 'table_method ]
+  , 'count_to, 'naturals, 'fail_after, 'produced, 'sum_iter, 'take_iter, 'stringify, 'make_table, 'table_method, 'entry_of ]

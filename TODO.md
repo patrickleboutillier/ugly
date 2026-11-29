@@ -8,32 +8,18 @@ behind each item; what's done is listed at the end. The contract,
 
 The goal: people can play with UGLY from several languages. In this order.
 
-1. **Merge pull request #85** once its CI is green (Lua and Python have
-   entries; the JS, Perl and C# bindings read them). It was opened at the
-   end of the day and its CI wasn't checked.
-2. **Finish the members/entries split** (contract §2, "Entries"; the design
-   and what's done are under "Design questions" below). Left:
-   - Done: JS `Map`, Perl hashes, C# dictionaries and Java `Map` as keyed
-     collections in their own plugins, and the Java binding. Each took
-     `ENTRIES`, the five operations, the `make_table()` and
-     `table_method()` fixtures, and its keys taken out of `MEMBERS`.
-   - Done too: Haskell's `Map` and its binding (`Ugly.entry`, a foreign
-     collection taken as a `Map`). Every language has entries.
-   - Pairwise checks for entries, once every language has them.
-   - Taking a plugin's keys out of `MEMBERS` breaks any binding that still
-     reads them as members: run the whole suite after each plugin, and fix
-     the bindings it breaks in the same pull request (Python's broke JS,
-     Perl and C#).
-3. **A Docker image**, rather than a binary package per distribution: one
+1. **A Docker image**, rather than a binary package per distribution: one
    image with every language built, from what CI already installs
    (`.github/workflows/ci.yml`). It replaces the "Packages" item under
    "Engineering", and makes "Install layout" matter less.
-4. **A release** (2.8.0: the API grew, and behaviour changed) once the split
+2. **A release** (2.8.0: the API grew, and behaviour changed) once the split
    is whole, so that what people download has the review's fixes. Only when
    the author asks.
 
-Done from the same list: the first-hour papercuts (#82) and resizing and
-deleting from Python and JS (#83).
+Done from the same list: the first-hour papercuts (#82), resizing and
+deleting from Python and JS (#83), and the members/entries split (#84 and
+the pull requests after it, done 2026-11-29: every language has `ENTRIES`,
+every binding reads them, and the pairwise suite checks each pair).
 
 Still open by choice, to decide when they come up: `isa`, `can`, `DOES` and
 `VERSION` on a Perl proxy are Perl's own; `bool()` of an empty foreign
@@ -117,7 +103,7 @@ From a read of the design after the review, for consideration: none is
 decided. Unlike the next section, the first two would change what existing
 plugins do.
 
-- [ ] **`MEMBERS` holds both attributes and entries.** A Python dict's
+- [x] **`MEMBERS` holds both attributes and entries.** A Python dict's
   members are its keys, a Java `Map`'s come after its fields and bean
   getters, a Perl hash's before its object's methods (contract §10). So a
   key named like a method (`keys`, `get`) is ambiguous, and each plugin
@@ -131,8 +117,8 @@ plugins do.
   hashes (an object's keys stay members too), C# dictionaries (an
   `ExpandoObject`'s keys stay members too), Java `Map` and Haskell `Map k v`
   (read-only) have `ENTRIES`, their keys are out of `MEMBERS`, and every
-  binding reads a foreign collection's entries. Still to do: pairwise
-  checks.
+  binding reads a foreign collection's entries, which the pairwise suite
+  checks for each pair (`entry_of`).
   *The recommendation it follows:* split them. A new
   trait `ENTRIES` with `get_entry`, `set_entry`, `delete_entry` and
   iteration over keys, the keys any `ugly_val`: this is the hash protocol,

@@ -184,3 +184,8 @@ def make_table():
 
 def table_method():
     return "keys"
+
+
+# A keyed collection's entry, Python's way: a dict's, or a foreign collection's through the same syntax.
+def entry_of(t, k):
+    return t[k]

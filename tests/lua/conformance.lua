@@ -178,4 +178,9 @@ function M.table_method()
 	return nil
 end
 
+-- A keyed collection's entry, Lua's way: a table's, or a foreign collection's through the same syntax.
+function M.entry_of(t, k)
+	return t[k]
+end
+
 return M

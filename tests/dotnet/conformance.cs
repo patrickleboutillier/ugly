@@ -148,6 +148,8 @@ public static class conformance {
     // Entries (contract §2): a dictionary, and a method every dictionary has.
     public static object make_table() => new Dictionary<object, object?> { ["one"] = 1, ["two"] = 2, [3] = "three" };
     public static string table_method() => "ToString";
+    // A keyed collection's entry: a dictionary's, or a foreign collection's through its indexer.
+    public static object? entry_of(object t, object k) => t is Foreign f ? f[k] : ((IDictionary)t)[k];
 
     public static long finalized() {
         for (int round = 0; round < 3; round++) {

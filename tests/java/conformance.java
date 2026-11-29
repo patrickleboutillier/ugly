@@ -177,6 +177,10 @@ public final class conformance {
 		return m;
 	}
 	public static String table_method(){ return "size"; }
+	// A keyed collection's entry: a Map's, or a foreign collection's through Foreign.getEntry.
+	public static Object entry_of(Object t, Object k){
+		return (t instanceof ugly.Foreign) ? ((ugly.Foreign)t).getEntry(k) : ((java.util.Map<?, ?>)t).get(k);
+	}
 
 	public static long finalized(){
 		for (int round = 0 ; round < 5 ; round++){
