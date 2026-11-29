@@ -6,13 +6,10 @@ behind each item; what's done is listed at the end. The contract,
 
 ## Next steps (agreed 2026-11-27)
 
-The goal: people can play with UGLY from several languages. In this order.
-
-1. **A release** (2.8.0: the API grew, and behaviour changed), so that what
-   people download has the review's fixes, and so that the Docker image is
-   published (`ghcr.io/patrickleboutillier/ugly`; a package pushed for the
-   first time is private until it's made public in its settings on
-   GitHub). Only when the author asks.
+The goal: people can play with UGLY from several languages. All of it is
+done, and released as 2.8.0 (2026-11-29), with the Docker image published
+as `ghcr.io/patrickleboutillier/ugly`. What's next is the author's pick
+from the sections below.
 
 Done from the same list: the first-hour papercuts (#82), resizing and
 deleting from Python and JS (#83), and the members/entries split (#84 and
@@ -284,7 +281,7 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Done
 
-Released as 2.2.0 (the first release) through 2.7.0; details in the
+Released as 2.2.0 (the first release) through 2.8.0; details in the
 contract and in the pull requests.
 
 - **Languages:** QuickJS, Perl 5 (with namespace import and complete ties),

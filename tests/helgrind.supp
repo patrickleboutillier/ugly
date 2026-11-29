@@ -1,0 +1,13 @@
+# Helgrind suppressions for the conformance suite (meson test --setup helgrind).
+#
+# h_drain (src/handles.c) looks at a runtime's count of queued releases
+# without the lock, on every entry, and takes the lock only when there are
+# some. The look is an atomic load and the reset under the lock an atomic
+# store, which on x86 are plain moves: helgrind sees an unlocked read against
+# a locked write. A release queued just after the look is drained at the next
+# entry. Everything else h_drain touches is under the lock, or its own.
+{
+   h_drain_looks_without_the_lock
+   Helgrind:Race
+   fun:h_drain
+}

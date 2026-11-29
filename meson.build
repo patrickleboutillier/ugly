@@ -97,7 +97,8 @@ if valgrind.found()
   )
   # Data races, on the threads group: meson test --setup helgrind threads-mock threads-lua ...
   add_test_setup('helgrind',
-    exe_wrapper: [valgrind, '--tool=helgrind', '--error-exitcode=99', '--num-callers=30'],
+    exe_wrapper: [valgrind, '--tool=helgrind', '--error-exitcode=99', '--num-callers=30',
+      '--suppressions=' + (meson.project_source_root() / 'tests' / 'helgrind.supp')],
     exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy'],
     timeout_multiplier: 10,
   )
