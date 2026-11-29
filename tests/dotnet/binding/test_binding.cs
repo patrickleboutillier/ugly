@@ -5,7 +5,7 @@
 using Ugly;
 
 static class TestBinding {
-    const int Plan = 46;
+    const int Plan = 49;
     static int count;
     static readonly HashSet<string> langs = new((Environment.GetEnvironmentVariable("UGLY_TEST_LANGS") ?? "").Split(','));
 
@@ -210,6 +210,25 @@ static class TestBinding {
             dynamic dd = d;
             Ok("a float key".Equals(d[2.5]) && 1L.Equals(dd["added"]) && d.EntryKeys().Count == 4 && ((Foreign)dd.keys()) != null
                 && !d.TryGetEntry("name", out _), "stores and deletes are entries; d.keys() is still the method");
+        });
+
+        Check("dictionaries", 3, ["python"], () => {
+            // A C# dictionary in Python: its keys are entries, its members any object's; an ExpandoObject's keys are both.
+            var table = new Dictionary<object, object?> { ["one"] = 1, ["two"] = 2, [3] = "three" };
+            var use = (Foreign)Interop.Eval("python", "lambda t: (t.__setitem__('four', 4), t.__delitem__('one'), "
+                + "[t[3], t['four'], 'one' in t, len(t), t.Count, t.ContainsKey('two')])[2]")!;
+            var seen = (Foreign)use.Call(table)!;
+            Ok("three".Equals(seen[0]) && 4L.Equals(seen[1]) && false.Equals(seen[2]) && 3L.Equals(seen[3]) && 3L.Equals(seen[4])
+                && true.Equals(seen[5]) && table.Count == 3 && !table.ContainsKey("one"),
+                "a C# dictionary as a Python dict: p[3], p[k] = v, del p[k], len(p); p.Count and p.ContainsKey are its members");
+            var missing = (Foreign)Interop.Eval("python", "lambda t: 'Count' in t")!;
+            Ok(false.Equals(missing.Call(table)), "a C# dictionary's property isn't an entry");
+            dynamic x = new System.Dynamic.ExpandoObject();
+            x.name = "ugly";
+            var both = (Foreign)Interop.Eval("python", "lambda x: (x.__setitem__('size', 3), [x['name'], x.name, x.size, len(x)])[1]")!;
+            var got = (Foreign)both.Call((object)x)!;
+            Ok("ugly".Equals(got[0]) && "ugly".Equals(got[1]) && 3L.Equals(got[2]) && 2L.Equals(got[3]) && x.size == 3L,
+                "an ExpandoObject's keys are its members and its entries: p.name, p['name']");
         });
 
         Check("enumerables", 2, ["python"], () => {
