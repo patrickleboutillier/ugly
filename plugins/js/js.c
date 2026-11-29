@@ -58,6 +58,7 @@ typedef struct jsrt {
 	int depth ;                  /* our entries in progress: jobs run when the outermost returns */
 	JSValue error_proto ;        /* prototype of ugly errors (inherits Error.prototype) */
 	JSValue array_buffer ;       /* the ArrayBuffer constructor */
+	JSValue map ;                /* the Map constructor: its instances have ENTRIES */
 	JSAtom to_string_tag ;       /* Symbol.toStringTag */
 	JSAtom iterator ;            /* Symbol.iterator */
 	pcache_entry *pcache[64] ;
@@ -2017,6 +2018,20 @@ static int is_class(jsrt *r, jsbox *b){
 }
 
 
+/* A keyed collection: a Map, or an instance of a class that extends it. */
+static int is_map(jsrt *r, JSValueConst v){
+	if (! JS_IsObject(v)){
+		return 0 ;
+	}
+	int is = JS_IsInstanceOf(r->c, v, r->map) ;
+	if (is < 0){
+		drop_exception(r->c) ;
+		is = 0 ;
+	}
+	return is ;
+}
+
+
 static ugly_status js_describe(ugly_ctx *ctx, ugly_rt *rt, void *ref, uint32_t *traits, ugly_val *type_name){
 	jsrt *r = RT(rt) ;
 	JSContext *c = r->c ;
@@ -2027,6 +2042,9 @@ static ugly_status js_describe(ugly_ctx *ctx, ugly_rt *rt, void *ref, uint32_t *
 		t |= UGLY_TRAIT_MEMBERS ;
 		if (JS_IsArray(c, v) > 0){
 			t |= UGLY_TRAIT_ELEMENTS ;
+		}
+		if (is_map(r, v)){
+			t |= UGLY_TRAIT_ENTRIES ;
 		}
 		if (JS_IsFunction(c, v)){
 			t |= UGLY_TRAIT_CALLABLE ;
@@ -2509,6 +2527,138 @@ static ugly_status js_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind want
 }
 
 
+/* ---------------------------------------------------------------- */
+/* Entries (ABI 6): a Map's, by key                                 */
+/* ---------------------------------------------------------------- */
+
+/*
+ * m.name(key[, v]) on a Map, through the object's own methods, so a subclass's
+ * are honoured. Keys compare as a Map compares them (SameValueZero): 3 and 3.0
+ * are one key, 3 and "3" two, an object only itself. The Map, or NULL with
+ * *st set for a value that isn't one; then *res, or JS_EXCEPTION.
+ */
+static int map_op(ugly_ctx *ctx, jsrt *r, void *ref, const char *name, const ugly_val *key, const ugly_val *v,
+	JSValue *res, ugly_status *st){
+
+	JSContext *c = r->c ;
+	JSValueConst m = ((jsbox *)ref)->v ;
+	if (! is_map(r, m)){
+		*st = fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "value has no entries") ;
+		return 0 ;
+	}
+	JSValue a[2] = { JS_UNDEFINED, JS_UNDEFINED } ;
+	int n = 0 ;
+	*res = JS_UNDEFINED ;
+	if (key != NULL){
+		a[n] = from_val(ctx, r, *key) ;
+		n += (JS_IsException(a[n]) ? 0 : 1) ;
+	}
+	if ((v != NULL)&&(n == 1)){
+		a[n] = from_val(ctx, r, *v) ;
+		n += (JS_IsException(a[n]) ? 0 : 1) ;
+	}
+	if (n < (key != NULL) + (v != NULL)){
+		*res = JS_EXCEPTION ;
+	}
+	else {
+		JSValue f = JS_GetPropertyStr(c, m, name) ;
+		*res = (JS_IsException(f) ? JS_EXCEPTION : JS_Call(c, f, m, n, a)) ;
+		JS_FreeValue(c, f) ;
+	}
+	while (n > 0){
+		JS_FreeValue(c, a[--n]) ;
+	}
+	return 1 ;
+}
+
+
+static ugly_status js_get_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_kind want, ugly_val *out){
+	jsrt *r = RT(rt) ;
+	JSValue res ;
+	ugly_status st = UGLY_OK ;
+	enter(r) ;
+	if (map_op(ctx, r, ref, "has", &key, NULL, &res, &st)){
+		if (JS_IsException(res)){
+			st = js_failure(ctx, r) ;
+		}
+		else {
+			int has = JS_ToBool(r->c, res) ;
+			JS_FreeValue(r->c, res) ;
+			if (! has){
+				st = fail(ctx, r, UGLY_ERR_NOT_FOUND, "ReferenceError", "no such entry") ;
+			}
+			else if (map_op(ctx, r, ref, "get", &key, NULL, &res, &st)){
+				st = out_val(ctx, r, res, want, out) ;
+			}
+		}
+	}
+	return leave(r, st) ;
+}
+
+
+/* An operation whose result isn't wanted: set and delete. */
+static ugly_status map_do(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name, const ugly_val *key, const ugly_val *v){
+	jsrt *r = RT(rt) ;
+	JSValue res ;
+	ugly_status st = UGLY_OK ;
+	enter(r) ;
+	if (map_op(ctx, r, ref, name, key, v, &res, &st)){
+		if (JS_IsException(res)){
+			st = js_failure(ctx, r) ;
+		}
+		JS_FreeValue(r->c, res) ;
+	}
+	return leave(r, st) ;
+}
+
+
+static ugly_status js_set_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_val v){
+	return map_do(ctx, rt, ref, "set", &key, &v) ;
+}
+
+
+/* m.delete(key): false for a key that isn't there, which is not an error. */
+static ugly_status js_delete_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key){
+	return map_do(ctx, rt, ref, "delete", &key, NULL) ;
+}
+
+
+static ugly_status js_entry_count(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out){
+	jsrt *r = RT(rt) ;
+	JSContext *c = r->c ;
+	JSValueConst m = ((jsbox *)ref)->v ;
+	enter(r) ;
+	if (! is_map(r, m)){
+		return leave(r, fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "value has no entries")) ;
+	}
+	JSValue size = JS_GetPropertyStr(c, m, "size") ;
+	ugly_status st = UGLY_OK ;
+	if (JS_IsException(size)||(JS_ToInt64Ext(c, out, size) < 0)){
+		st = js_failure(ctx, r) ;
+	}
+	JS_FreeValue(c, size) ;
+	return leave(r, st) ;
+}
+
+
+/* m.keys(): in insertion order, and live, as a Map's iterator is. */
+static ugly_status js_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out){
+	jsrt *r = RT(rt) ;
+	JSValue res ;
+	ugly_status st = UGLY_OK ;
+	enter(r) ;
+	if (map_op(ctx, r, ref, "keys", NULL, NULL, &res, &st)){
+		if ((! JS_IsException(res))&&(! JS_IsObject(res))){
+			JS_FreeValue(r->c, res) ;
+			res = JS_ThrowTypeError(r->c, "keys() didn't return an object") ;
+		}
+		st = (JS_IsException(res) ? js_failure(ctx, r) : export_val(ctx, r, res, out)) ;
+		JS_FreeValue(r->c, res) ;
+	}
+	return leave(r, st) ;
+}
+
+
 /* String(v): toString(), through Symbol.toPrimitive if it has one. */
 static ugly_status js_to_string(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val *out){
 	jsrt *r = RT(rt) ;
@@ -2584,6 +2734,7 @@ static void setup(jsrt *r){
 	JS_FreeValue(c, error_proto) ;
 	JS_FreeValue(c, error) ;
 	r->array_buffer = JS_GetPropertyStr(c, global, "ArrayBuffer") ;
+	r->map = JS_GetPropertyStr(c, global, "Map") ;
 	JSValue symbol = JS_GetPropertyStr(c, global, "Symbol") ;
 	JSValue tag = JS_GetPropertyStr(c, symbol, "toStringTag") ;
 	r->to_string_tag = JS_ValueToAtom(c, tag) ;
@@ -2659,6 +2810,7 @@ static ugly_status js_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 	will_run++ ;
 	JS_FreeValueRT(r->rt, r->error_proto) ;
 	JS_FreeValueRT(r->rt, r->array_buffer) ;
+	JS_FreeValueRT(r->rt, r->map) ;
 	JS_FreeAtomRT(r->rt, r->to_string_tag) ;
 	JS_FreeAtomRT(r->rt, r->iterator) ;
 	if (r->owns){
@@ -2707,6 +2859,11 @@ static const ugly_plugin plugin = {
 	.iter = js_iter,
 	.next = js_next,
 	.to_string = js_to_string,
+	.get_entry = js_get_entry,
+	.set_entry = js_set_entry,
+	.delete_entry = js_delete_entry,
+	.entry_count = js_entry_count,
+	.entry_keys = js_entry_keys,
 	.release = js_release,
 } ;
 
@@ -2756,6 +2913,7 @@ static void binding_mark(JSRuntime *rt, JSValueConst val, JS_MarkFunc *mark_func
 	}
 	JS_MarkValue(rt, r->error_proto, mark_func) ;
 	JS_MarkValue(rt, r->array_buffer, mark_func) ;
+	JS_MarkValue(rt, r->map, mark_func) ;
 }
 
 

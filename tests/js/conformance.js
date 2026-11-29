@@ -122,3 +122,7 @@ export function take_iter(xs, n) {
 }
 
 export function stringify(x) { return String(x); }
+
+// Entries (contract §2): a Map, and a method every Map has.
+export function make_table() { return new Map([["one", 1], ["two", 2], [3, "three"]]); }
+export function table_method() { return "keys"; }

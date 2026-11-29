@@ -433,6 +433,19 @@ table["count"] = 99
 ok(table["count"] == 99 and table.count() == 4 and len(table) == 4 and sorted(map(str, table)) == ["3", "count", "one", "two"],
     f"p['count'] is the entry, p.count() the method; iterating gives the keys: {sorted(map(str, table))}")
 
+# A JS Map is a keyed collection: its keys are any value, and its methods are still its members.
+if "js" in built:
+    m = ugly.eval("js", "new Map([['one', 1], [3, 'three'], ['get', 'an entry']])")
+    m["four"] = 4
+    del m["one"]
+    ok(m[3] == "three" and "one" not in m and len(m) == 3 and list(m.keys()) == [3, "get", "four"],
+        f"a JS Map as a dict: p[3], p[k] = v, del p[k], len(p), and keys() in insertion order: {list(m.keys())}")
+    ok(m["get"] == "an entry" and m.get("four") == 4 and m.size == 3,
+        "  ... p['get'] is the entry, p.get('four') reads one, and p.size is the Map's own property")
+else:
+    skip("a JS Map as a dict", "js")
+    skip("a JS Map's entries and members", "js")
+
 # Options took effect, and can't change once a language has started.
 ok(ugly.module("lua", "ugly_configured").where == "configured", "configure('lua', path=...): Lua finds the module")
 ok(ugly.eval("lua", "return package.cpath").startswith("/configured/?.so;"), "  ... and cpath comes first in package.cpath")
