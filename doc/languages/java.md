@@ -51,6 +51,9 @@ Java has no operator overloading, so it's all methods:
 | `get("x")`, `set("x", v)` | members |
 | `get(i)`, `set(i, v)`, `length()` | elements, 0-based |
 | `names()`, `traits()` | member names; `UGLY_TRAIT_*` bits |
+| `getEntry(key)`, `hasEntry(key)`, `setEntry(key, v)`, `deleteEntry(key)` | a keyed collection's entries, by any key; `getEntry` is null for one that isn't there |
+| `entryCount()`, `entryKeys()`, `hasEntries()` | how many; an `Iterator<Object>` over the keys; whether it is a keyed collection |
+| `asMap()` | the collection as a live `Map<Object, Object>` |
 | `iterator()`, for-each | the value's own iteration (`Foreign` is an `Iterable<Object>`) |
 | `toString()` | its own language's string for it |
 
@@ -58,6 +61,13 @@ Results are `Object`: cast them. A foreign value passed to a Java method
 that expects an interface becomes a dynamic proxy for it: its single
 abstract method calls the value, and its other methods invoke the value's
 by name. So a Lua or Python function works as a `Function<Object, Object>`.
+
+**Entries** (contract §2): a foreign keyed collection (a Python dict, a Lua
+table, a Perl hash, a JS `Map`) keeps its entries apart from its members:
+`d.getEntry("keys")` is a dict's entry, `d.get("keys")` its method.
+`asMap()` gives a `java.util.Map` view for code that takes one; it is live,
+so `put` and `remove` change the foreign collection, and keys compare by
+its language's rules.
 
 **Iteration** (contract §2): `Foreign` is an `Iterable<Object>`, so
 for-each, `forEach` and anything taking an `Iterable` run the foreign
@@ -88,7 +98,16 @@ for (Object x : (Foreign)itertools.invoke("count", 1)){     // an infinite Pytho
 | anything else | a handle | the original object |
 
 - Members are public fields and methods, then bean getters (`getX()`,
-  `isX()` for `x`), or a `Map`'s keys. Elements are arrays and `List`s.
+  `isX()` for `x`). Elements are arrays and `List`s.
+- **A `Map` is a keyed collection** (`ENTRIES`): its keys are its entries,
+  and its members are any object's (`size`, `get`, `isEmpty`), so a Python
+  program reads `m["k"]` and `m.size()`. Keys are any object and compare by
+  `equals()`. An integer arrives as a `Long`, which equals no `Integer`: it
+  finds the `Long` key, then the `Integer` one, which is what
+  `map.put(3, ...)` stored; a new integer key is stored as a `Long`. An
+  unmodifiable map refuses to change (`NOT_CAPABLE`). Keys come in the
+  map's order, from its own iterator, which fails fast if the map changes
+  meanwhile.
 - `invoke` calls an instance method on the object, or a static method of a
   class.
 - A class with a public constructor is a `class` (INSTANTIABLE); one without

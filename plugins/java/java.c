@@ -47,7 +47,7 @@ static struct {
 	jclass Boolean, Long, Integer, Short, Byte, Double, Float, Character, String, BigInteger, Number, ByteArray ;
 	jmethodID b_importClass, b_traits, b_typeName, b_getMember, b_setMember, b_memberNames, b_length,
 		b_getIndex, b_setIndex, b_deleteMember, b_splice, b_hint, b_call, b_invoke, b_newInstance, b_acquireId, b_releaseId, b_foreignOf, b_kind,
-		b_iter, b_next ;
+		b_iter, b_next, b_getEntry, b_setEntry, b_deleteEntry, b_entryCount, b_entryKeys ;
 	jmethodID f_of ;
 	jfieldID f_handle ;
 	jmethodID fe_new, fe_take, fe_payload ;
@@ -908,6 +908,12 @@ static jobject JNICALL n_iter(JNIEnv *env, jclass cls, jlong h) ;
 static jboolean JNICALL n_next(JNIEnv *env, jclass cls, jlong h, jobjectArray slot) ;
 static jstring JNICALL n_to_str(JNIEnv *env, jclass cls, jlong h) ;
 
+static jobject JNICALL n_get_entry(JNIEnv *env, jclass cls, jlong h, jobject key, jobject missing) ;
+static void JNICALL n_set_entry(JNIEnv *env, jclass cls, jlong h, jobject key, jobject value) ;
+static void JNICALL n_delete_entry(JNIEnv *env, jclass cls, jlong h, jobject key) ;
+static jint JNICALL n_entry_count(JNIEnv *env, jclass cls, jlong h) ;
+static jobject JNICALL n_entry_keys(JNIEnv *env, jclass cls, jlong h) ;
+
 static JNINativeMethod natives[] = {
 	{ "call", "(J[Ljava/lang/Object;)Ljava/lang/Object;", (void *)n_call },
 	{ "invoke", "(JLjava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;", (void *)n_invoke },
@@ -931,7 +937,97 @@ static JNINativeMethod natives[] = {
 	{ "iter", "(J)Ljava/lang/Object;", (void *)n_iter },
 	{ "next", "(J[Ljava/lang/Object;)Z", (void *)n_next },
 	{ "toStr", "(J)Ljava/lang/String;", (void *)n_to_str },
+	{ "getEntry", "(JLjava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", (void *)n_get_entry },
+	{ "setEntry", "(JLjava/lang/Object;Ljava/lang/Object;)V", (void *)n_set_entry },
+	{ "deleteEntry", "(JLjava/lang/Object;)V", (void *)n_delete_entry },
+	{ "entryCount", "(J)I", (void *)n_entry_count },
+	{ "entryKeys", "(J)Ljava/lang/Object;", (void *)n_entry_keys },
 } ;
+
+
+/* Entries (contract §2). The entry under key, or 'missing' if it isn't there. */
+static jobject JNICALL n_get_entry(JNIEnv *env, jclass cls, jlong h, jobject key, jobject missing){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	if (ctx == NULL){
+		return NULL ;
+	}
+	ugly_val k, out = ugly_null() ;
+	ugly_status st = to_val(env, ctx, key, UGLY_ANY, &k) ;
+	if (st == UGLY_OK){
+		st = ugly_get_entry(ctx, (ugly_handle)h, k, UGLY_ANY, &out) ;
+		ugly_val_release(ctx, &k) ;
+	}
+	if (st == UGLY_ERR_NOT_FOUND){
+		return missing ;
+	}
+	return native_result(env, ctx, st, &out) ;
+}
+
+
+static void JNICALL n_set_entry(JNIEnv *env, jclass cls, jlong h, jobject key, jobject value){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	if (ctx == NULL){
+		return ;
+	}
+	ugly_val k, v ;
+	ugly_status st = to_val(env, ctx, key, UGLY_ANY, &k) ;
+	if (st == UGLY_OK){
+		if ((st = to_val(env, ctx, value, UGLY_ANY, &v)) == UGLY_OK){
+			st = ugly_set_entry(ctx, (ugly_handle)h, k, v) ;
+			ugly_val_release(ctx, &v) ;
+		}
+		ugly_val_release(ctx, &k) ;
+	}
+	if (st != UGLY_OK){
+		throw_ugly(env, ctx, st) ;
+	}
+}
+
+
+static void JNICALL n_delete_entry(JNIEnv *env, jclass cls, jlong h, jobject key){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	if (ctx == NULL){
+		return ;
+	}
+	ugly_val k ;
+	ugly_status st = to_val(env, ctx, key, UGLY_ANY, &k) ;
+	if (st == UGLY_OK){
+		st = ugly_delete_entry(ctx, (ugly_handle)h, k) ;
+		ugly_val_release(ctx, &k) ;
+	}
+	if (st != UGLY_OK){
+		throw_ugly(env, ctx, st) ;
+	}
+}
+
+
+static jint JNICALL n_entry_count(JNIEnv *env, jclass cls, jlong h){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	int64_t n = 0 ;
+	ugly_status st = (ctx != NULL ? ugly_entry_count(ctx, (ugly_handle)h, &n) : UGLY_ERR_USAGE) ;
+	if ((ctx != NULL)&&(st != UGLY_OK)){
+		throw_ugly(env, ctx, st) ;
+	}
+	return (jint)n ;
+}
+
+
+/* The iterator over its keys: a Foreign, or a Java Iterator come home. */
+static jobject JNICALL n_entry_keys(JNIEnv *env, jclass cls, jlong h){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	if (ctx == NULL){
+		return NULL ;
+	}
+	ugly_handle it = UGLY_NO_HANDLE ;
+	ugly_status st = ugly_entry_keys(ctx, (ugly_handle)h, &it) ;
+	ugly_val v = ugly_hval(it) ;
+	return native_result(env, ctx, st, &v) ;
+}
 
 
 /* Its iterator (a Foreign, or a Java Iterator come home); null, with nothing thrown, if its language doesn't iterate it. */
@@ -1362,6 +1458,79 @@ static ugly_status jv_iter(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *o
 }
 
 
+/* Entries (ABI 6): a Map's, by key. */
+static ugly_status jv_get_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_kind want, ugly_val *out){
+	JNIEnv *env = ENV(rt) ;
+	FRAME_IN(env) ;
+	ugly_status st ;
+	jobject k = to_java(env, ctx, key, &st) ;
+	if (st == UGLY_OK){
+		jobject v = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_getEntry, (jobject)ref, k) ;
+		st = out_val(env, ctx, v, want, out) ;
+	}
+	FRAME_OUT(env) ;
+	return st ;
+}
+
+
+static ugly_status jv_set_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_val v){
+	JNIEnv *env = ENV(rt) ;
+	FRAME_IN(env) ;
+	ugly_status st ;
+	jobject k = to_java(env, ctx, key, &st) ;
+	jobject jv = (st == UGLY_OK ? to_java(env, ctx, v, &st) : NULL) ;
+	if (st == UGLY_OK){
+		(*env)->CallStaticVoidMethod(env, J.Bridge, J.b_setEntry, (jobject)ref, k, jv) ;
+		if ((*env)->ExceptionCheck(env)){
+			st = java_failure(env, ctx) ;
+		}
+	}
+	FRAME_OUT(env) ;
+	return st ;
+}
+
+
+static ugly_status jv_delete_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key){
+	JNIEnv *env = ENV(rt) ;
+	FRAME_IN(env) ;
+	ugly_status st ;
+	jobject k = to_java(env, ctx, key, &st) ;
+	if (st == UGLY_OK){
+		(*env)->CallStaticVoidMethod(env, J.Bridge, J.b_deleteEntry, (jobject)ref, k) ;
+		if ((*env)->ExceptionCheck(env)){
+			st = java_failure(env, ctx) ;
+		}
+	}
+	FRAME_OUT(env) ;
+	return st ;
+}
+
+
+static ugly_status jv_entry_count(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out){
+	JNIEnv *env = ENV(rt) ;
+	jint n = (*env)->CallStaticIntMethod(env, J.Bridge, J.b_entryCount, (jobject)ref) ;
+	if ((*env)->ExceptionCheck(env)){
+		return java_failure(env, ctx) ;
+	}
+	*out = (int64_t)n ;
+	return UGLY_OK ;
+}
+
+
+static ugly_status jv_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out){
+	JNIEnv *env = ENV(rt) ;
+	FRAME_IN(env) ;
+	jobject it = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_entryKeys, (jobject)ref) ;
+	ugly_val v = ugly_null() ;
+	ugly_status st = out_val(env, ctx, it, UGLY_HANDLE, &v) ;
+	if (st == UGLY_OK){
+		*out = v.as.h ;
+	}
+	FRAME_OUT(env) ;
+	return st ;
+}
+
+
 /*
  * Bridge.next, in chunks of up to 256 (one crossing each): hasNext() and
  * next() only as many times as asked. If the iterator throws, the values it
@@ -1511,6 +1680,16 @@ static int lookup(JNIEnv *env){
 	J.b_iter = (*env)->GetStaticMethodID(env, J.Bridge, "iter", sig) ;
 	snprintf(sig, sizeof(sig), "(%s[%s[I)I", O, O) ;
 	J.b_next = (*env)->GetStaticMethodID(env, J.Bridge, "next", sig) ;
+	snprintf(sig, sizeof(sig), "(%s%s)%s", O, O, O) ;
+	J.b_getEntry = (*env)->GetStaticMethodID(env, J.Bridge, "getEntry", sig) ;
+	snprintf(sig, sizeof(sig), "(%s%s%s)V", O, O, O) ;
+	J.b_setEntry = (*env)->GetStaticMethodID(env, J.Bridge, "setEntry", sig) ;
+	snprintf(sig, sizeof(sig), "(%s%s)V", O, O) ;
+	J.b_deleteEntry = (*env)->GetStaticMethodID(env, J.Bridge, "deleteEntry", sig) ;
+	snprintf(sig, sizeof(sig), "(%s)I", O) ;
+	J.b_entryCount = (*env)->GetStaticMethodID(env, J.Bridge, "entryCount", sig) ;
+	snprintf(sig, sizeof(sig), "(%s)%s", O, O) ;
+	J.b_entryKeys = (*env)->GetStaticMethodID(env, J.Bridge, "entryKeys", sig) ;
 	J.o_toString = (*env)->GetMethodID(env, J.Object, "toString", "()Ljava/lang/String;") ;
 
 	J.f_of = (*env)->GetStaticMethodID(env, J.Foreign, "of", "(J)Lugly/Foreign;") ;
@@ -1674,6 +1853,11 @@ static const ugly_plugin plugin = {
 	.iter = jv_iter,
 	.next = jv_next,
 	.to_string = jv_to_string,
+	.get_entry = jv_get_entry,
+	.set_entry = jv_set_entry,
+	.delete_entry = jv_delete_entry,
+	.entry_count = jv_entry_count,
+	.entry_keys = jv_entry_keys,
 	.release = jv_release,
 } ;
 

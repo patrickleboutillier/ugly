@@ -13,11 +13,11 @@ The goal: people can play with UGLY from several languages. In this order.
    end of the day and its CI wasn't checked.
 2. **Finish the members/entries split** (contract §2, "Entries"; the design
    and what's done are under "Design questions" below). Left:
-   - Java `Map` as a keyed
-     collection in its own plugin (JS `Map`, Perl hashes and C# dictionaries are done): `ENTRIES`, the five operations, the
-     `make_table()` and `table_method()` fixtures, and their keys taken out
-     of `MEMBERS`.
-   - The Java and Haskell bindings' side (reading a foreign collection's
+   - Done: JS `Map`, Perl hashes, C# dictionaries and Java `Map` as keyed
+     collections in their own plugins, and the Java binding. Each took
+     `ENTRIES`, the five operations, the `make_table()` and
+     `table_method()` fixtures, and its keys taken out of `MEMBERS`.
+   - The Haskell binding's side (reading a foreign collection's
      entries), and Haskell's `Map`.
    - Pairwise checks for entries, once every language has them.
    - Taking a plugin's keys out of `MEMBERS` breaks any binding that still
@@ -130,9 +130,8 @@ plugins do.
   are in (libugly 2.8, plugin ABI 6; contract §2 "Entries"). Left, a
   language at a time: Lua, Python, JS (`Map`) and Perl (hashes; an object's keys stay
   members too) and C# (dictionaries; an `ExpandoObject`'s keys stay
-  members too) are done. Still to do:
-  Java (`Map`) as a collection, the
-  Java and Haskell bindings, Haskell's `Map`. Each
+  members too) and Java (`Map`, and the binding: `getEntry`, `asMap()`) are done. Still to do:
+  the Haskell binding and Haskell's `Map`. Each
   with its plugin's entries, its dictionaries' keys taken out of `MEMBERS`,
   its binding's syntax, and pairwise checks at the end.
   *The recommendation it follows:* split them. A new

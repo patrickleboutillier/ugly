@@ -13,7 +13,7 @@ import ugly.Ugly;
  * when UGLY tears down at JVM exit.
  */
 public class test_binding {
-	static final int PLAN = 45;
+	static final int PLAN = 52;
 	static int count = 0;
 
 	static void ok(boolean cond, String what){
@@ -196,6 +196,49 @@ public class test_binding {
 		check("js", () -> {
 			Foreign a = (Foreign)Ugly.eval("js", "[1, 2, 3].map(x => x * 2)");
 			ok(a.length() == 3 && Long.valueOf(4).equals(a.get(1)), "a JavaScript array: length and elements");
+		});
+
+		// Entries (contract §2): a foreign keyed collection by key, and as a java.util.Map.
+		check("entries", () -> {
+			Foreign d = (Foreign)Ugly.eval("python", "{'name': 'ugly', 3: 'three', 'keys': 'an entry'}");
+			ok(d.hasEntries() && "ugly".equals(d.getEntry("name")) && "three".equals(d.getEntry(3)) && d.entryCount() == 3
+				&& d.getEntry("missing") == null && ! d.hasEntry("missing"),
+				"a Python dict's entries: getEntry(\"name\"), getEntry(3), and null for one that isn't there");
+			ok("an entry".equals(d.getEntry("keys")) && d.get("keys") instanceof Foreign,
+				"getEntry(\"keys\") is the entry, get(\"keys\") the dict's method");
+			d.setEntry(2.5, "a float key");
+			d.deleteEntry("name");
+			d.deleteEntry("name");
+			java.util.Map<Object, Object> m = d.asMap();
+			ok(m.size() == 3 && "a float key".equals(m.get(2.5)) && ! m.containsKey("name") && m.containsKey(3L),
+				"setEntry, deleteEntry (twice), and asMap(): size, get, containsKey");
+			m.put("added", 1L);
+			Object old = m.remove(3L);
+			java.util.List<String> keys = new java.util.ArrayList<>();
+			for (java.util.Map.Entry<Object, Object> e : m.entrySet()) keys.add(String.valueOf(e.getKey()));
+			ok("three".equals(old) && Long.valueOf(1).equals(d.getEntry("added")) && keys.equals(java.util.List.of("keys", "2.5", "added")),
+				"asMap() is a live view: put, remove, and entrySet in the dict's order: " + keys);
+			Foreign plain = (Foreign)Ugly.eval("python", "[1, 2]");
+			boolean refused = false;
+			try { plain.asMap(); } catch (UnsupportedOperationException e){ refused = true; }
+			ok(! plain.hasEntries() && refused, "a value that isn't a keyed collection has no asMap()");
+		});
+
+		// A Java Map in Python: its keys are entries, by equals(); its methods are its members.
+		check("maps", () -> {
+			java.util.Map<Object, Object> table = new java.util.LinkedHashMap<>();
+			table.put("one", 1);
+			table.put("two", 2);
+			table.put(3, "three");
+			Foreign use = (Foreign)Ugly.eval("python", "lambda t: (t.__setitem__('four', 4), t.__delitem__('one'), "
+				+ "[t[3], t['four'], 'one' in t, len(t), t.size(), list(t.keys()), 'size' in t])[2]");
+			Foreign seen = (Foreign)use.call(table);
+			ok("three".equals(seen.get(0)) && Long.valueOf(4).equals(seen.get(1)) && Boolean.FALSE.equals(seen.get(2))
+				&& Long.valueOf(3).equals(seen.get(3)) && Long.valueOf(3).equals(seen.get(4))
+				&& "['two', 3, 'four']".equals(String.valueOf(seen.get(5))) && Boolean.FALSE.equals(seen.get(6)),
+				"a Java Map as a Python dict: p[3], p[k] = v, del p[k], len(p), keys() in the map's order; p.size() is its method: " + seen);
+			ok(table.size() == 3 && ! table.containsKey("one") && Long.valueOf(4).equals(table.get("four")) && "three".equals(table.get(3)),
+				"  ... and the Map itself changed: an integer key found the Integer, a new value is a Long");
 		});
 
 		check("perl", () -> {

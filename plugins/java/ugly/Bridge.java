@@ -38,7 +38,7 @@ public final class Bridge {
 	private Bridge(){ }
 
 	/* Traits, as in ugly.h. */
-	static final int MEMBERS = 1, ELEMENTS = 2, CALLABLE = 4, INSTANTIABLE = 8, ITERABLE = 32;
+	static final int MEMBERS = 1, ELEMENTS = 2, CALLABLE = 4, INSTANTIABLE = 8, ITERABLE = 32, ENTRIES = 64;
 
 	public static final class NotFound extends RuntimeException {
 		private static final long serialVersionUID = 1L;
@@ -120,6 +120,7 @@ public final class Bridge {
 		if (o.getClass().isArray()||(o instanceof List)) t |= ELEMENTS;
 		if (sam(o.getClass()) != null) t |= CALLABLE;
 		if ((o instanceof Iterable)||(o instanceof Iterator)||(o instanceof BaseStream)||o.getClass().isArray()) t |= ITERABLE;
+		if (o instanceof Map) t |= ENTRIES;
 		return t;
 	}
 
@@ -201,12 +202,8 @@ public final class Bridge {
 	/* Members                                                          */
 	/* ---------------------------------------------------------------- */
 
+	/* A Map's keys are its entries (below); its members are any object's: size, get, isEmpty. */
 	public static Object getMember(Object o, String name) throws Throwable {
-		if (o instanceof Map){
-			Map<?, ?> m = (Map<?, ?>)o;
-			if (m.containsKey(name)) return m.get(name);
-			throw new NotFound(name);
-		}
 		if (o instanceof Class){
 			Class<?> c = (Class<?>)o;
 			for (Class<?> n : c.getClasses()){
@@ -232,11 +229,6 @@ public final class Bridge {
 	}
 
 	public static void setMember(Object o, String name, Object v) throws Throwable {
-		if (o instanceof Map){
-			@SuppressWarnings("unchecked") Map<Object, Object> m = (Map<Object, Object>)o;
-			m.put(name, v);
-			return;
-		}
 		boolean isStatic = (o instanceof Class);
 		Class<?> c = (isStatic ? (Class<?>)o : o.getClass());
 		Field f = field(c, name, isStatic);
@@ -244,32 +236,94 @@ public final class Bridge {
 		f.set(isStatic ? null : o, coerce(v, f.getType()));
 	}
 
-	/** A Map's entry; fields can't be removed. A missing key is not an error. */
+	/** Fields and methods can't be removed. */
 	public static void deleteMember(Object o, String name){
-		if (! (o instanceof Map)) throw new NotCapable("only a Map's members can be deleted");
+		throw new NotCapable("a Java object's members can't be deleted");
+	}
+
+	public static String[] memberNames(Object o){
+		Set<String> names = new LinkedHashSet<>();
+		boolean isStatic = (o instanceof Class);
+		Class<?> c = (isStatic ? (Class<?>)o : o.getClass());
+		if (isStatic) for (Class<?> n : c.getClasses()) names.add(n.getSimpleName());
+		for (Field f : c.getFields()) if (Modifier.isStatic(f.getModifiers()) == isStatic) names.add(f.getName());
+		for (Method m : c.getMethods()){
+			if ((Modifier.isStatic(m.getModifiers()) == isStatic)&&(m.getDeclaringClass() != Object.class)) names.add(m.getName());
+		}
+		return names.toArray(new String[0]);
+	}
+
+	/* ---------------------------------------------------------------- */
+	/* Entries (contract §2): a Map's, by key                           */
+	/* ---------------------------------------------------------------- */
+
+	private static final Object MISSING = new Object();
+
+	@SuppressWarnings("unchecked")
+	private static Map<Object, Object> map(Object o){
+		if (! (o instanceof Map)) throw new NotCapable("value has no entries");
+		return (Map<Object, Object>)o;
+	}
+
+	/**
+	 * The key as the map holds it, by equals(), or MISSING. An integer
+	 * arrives as a Long, which equals no Integer: it is tried as the Long,
+	 * then as the Integer Java code stored for map.put(3, ...). A key the
+	 * map can't compare (a TreeMap's ClassCastException, a null) isn't there.
+	 */
+	private static Object key(Map<Object, Object> m, Object key){
 		try {
-			((Map<?, ?>)o).remove(name);
+			if (m.containsKey(key)) return key;
+			if (key instanceof Long){
+				long n = (Long)key;
+				if ((n >= Integer.MIN_VALUE)&&(n <= Integer.MAX_VALUE)&&m.containsKey((int)n)) return (int)n;
+			}
+		}
+		catch (ClassCastException | NullPointerException e){
+		}
+		return MISSING;
+	}
+
+	public static Object getEntry(Object o, Object key){
+		Map<Object, Object> m = map(o);
+		Object k = key(m, key);
+		if (k == MISSING) throw new NotFound("no such entry");
+		return m.get(k);
+	}
+
+	public static void setEntry(Object o, Object key, Object v){
+		Map<Object, Object> m = map(o);
+		Object k = key(m, key);
+		try {
+			m.put(k == MISSING ? key : k, v);
+		}
+		catch (UnsupportedOperationException e){
+			throw new NotCapable("the map is unmodifiable");
+		}
+		catch (ClassCastException | NullPointerException e){
+			throw new TypeMismatch("the map can't hold that key");
+		}
+	}
+
+	/** A key that isn't there is not an error. */
+	public static void deleteEntry(Object o, Object key){
+		Map<Object, Object> m = map(o);
+		Object k = key(m, key);
+		try {
+			if (k != MISSING) m.remove(k);
 		}
 		catch (UnsupportedOperationException e){
 			throw new NotCapable("the map is unmodifiable");
 		}
 	}
 
-	public static String[] memberNames(Object o){
-		Set<String> names = new LinkedHashSet<>();
-		if (o instanceof Map){
-			for (Object k : ((Map<?, ?>)o).keySet()) if (k instanceof String) names.add((String)k);
-		}
-		else {
-			boolean isStatic = (o instanceof Class);
-			Class<?> c = (isStatic ? (Class<?>)o : o.getClass());
-			if (isStatic) for (Class<?> n : c.getClasses()) names.add(n.getSimpleName());
-			for (Field f : c.getFields()) if (Modifier.isStatic(f.getModifiers()) == isStatic) names.add(f.getName());
-			for (Method m : c.getMethods()){
-				if ((Modifier.isStatic(m.getModifiers()) == isStatic)&&(m.getDeclaringClass() != Object.class)) names.add(m.getName());
-			}
-		}
-		return names.toArray(new String[0]);
+	public static int entryCount(Object o){
+		return map(o).size();
+	}
+
+	/** The keys' own iterator: in the map's order, and failing fast if the map changes meanwhile, as Java has it. */
+	public static Object entryKeys(Object o){
+		return map(o).keySet().iterator();
 	}
 
 	/* ---------------------------------------------------------------- */
