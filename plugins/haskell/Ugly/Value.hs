@@ -27,11 +27,11 @@
 -- are refused, never wrapped; Maybe is flattened unless Just x is itself
 -- null.
 module Ugly.Value
-  ( Value (..), Box (..), Info (..), Members (..), Elems (..), Iteration (..), Arg (..), Conv
+  ( Value (..), Box (..), Info (..), Members (..), Elems (..), Entries (..), Iteration (..), Arg (..), Conv
   , Foreign, ForeignError (..), Want (..), Call (..), Refused (..), plainCall
   , ToUgly (..), FromUgly (..), Result (..), Collect (..)
   , Instance, instantiation, overloaded, parseHint
-  , info, boxShow, boxOpaque, boxWith, boxRecord, constructor, moduleBox, fixedMembers, fixedElems
+  , info, boxShow, boxOpaque, boxWith, boxRecord, constructor, moduleBox, fixedMembers, fixedElems, fixedEntries
   , iterator, iterSteps
   , typeName, validText, describeArg, home, fromValue, valueArg, callValue
   , UglyException, uglyToException, uglyFromException
@@ -50,8 +50,9 @@ import Data.Word
 import Numeric.Natural (Natural)
 import System.IO.Unsafe (unsafeInterleaveIO, unsafePerformIO)
 
-import Ugly.Marshal (foreignCall, foreignIndex, foreignLength, foreignList, foreignTraits, throwConv, validText)
-import Ugly.Native (traitElements, traitIterable)
+import Ugly.Marshal (foreignCall, foreignEntry, foreignEntryKeys, foreignIndex, foreignLength, foreignList, foreignTraits
+  , throwConv, validText)
+import Ugly.Native (traitElements, traitEntries, traitIterable)
 import Data.Bits ((.&.))
 import Ugly.Types
 
@@ -408,10 +409,14 @@ instance (ToUgly a, ToUgly b, ToUgly c) => ToUgly (a, b, c) where
     where at i = lookup i [(0, toUgly a), (1, toUgly b), (2, toUgly c)]
   textOf (a, b, c) = (\x y z -> "(" ++ x ++ "," ++ y ++ "," ++ z ++ ")") <$> textOf a <*> textOf b <*> textOf c
 
--- | A map with string keys: its entries are members (read-only).
-instance ToUgly v => ToUgly (M.Map String v) where
-  toUgly m = VBox (Box m (info (typeName m)) { infoMembers = Just members })
-    where members = fixedMembers (M.keys m) (\k -> toUgly <$> M.lookup k m)
+-- | A map is a keyed collection (read-only): its keys are its entries, in
+-- ascending order, found by converting the key asked for to the map's key
+-- type and comparing as Ord does. A key that doesn't convert isn't there.
+instance (Ord k, ToUgly k, FromUgly k, ToUgly v) => ToUgly (M.Map k v) where
+  toUgly m = VBox (Box m (info (typeName m)) { infoEntries = Just (fixedEntries (map toUgly (M.keys m)) get) })
+    where get arg = case fromUgly arg of
+            Right (_, key) -> (\k -> toUgly <$> M.lookup k m) <$> key
+            Left _ -> return Nothing
 
 instance ToUgly Value where
   toUgly = id
@@ -604,7 +609,20 @@ instance {-# OVERLAPPING #-} FromUgly [Value] where
   fromUgly arg = home arg
 instance (Typeable a, Typeable b) => FromUgly (a, b)
 instance (Typeable a, Typeable b, Typeable c) => FromUgly (a, b, c)
-instance Typeable v => FromUgly (M.Map String v)
+-- | A map: a Haskell map coming home, or a foreign keyed collection (a
+-- dict, a table, a hash), read when the call runs: its keys, then each
+-- entry, converted (one that doesn't convert is a TypeError).
+instance (Ord k, FromUgly k, FromUgly v) => FromUgly (M.Map k v) where
+  fromUgly (AForeign take') = Right (3, do
+    f <- take'
+    traits <- foreignTraits f
+    if traits .&. traitEntries == 0
+      then throwConv "a foreign value that isn't a keyed collection isn't a Map"
+      else do
+        keys <- foreignEntryKeys f
+        pairs <- mapM (\k -> (,) <$> fromValue k <*> (foreignEntry f k >>= fromValue . maybe VNull id)) keys
+        return (M.fromList pairs))
+  fromUgly arg = home arg
 -- | A function: a Haskell function coming home, or a foreign callable,
 -- which becomes a Haskell function ('Collect').
 instance (Typeable a, Typeable b, Collect (a -> b)) => FromUgly (a -> b) where

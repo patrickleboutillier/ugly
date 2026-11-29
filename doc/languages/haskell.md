@@ -48,6 +48,7 @@ ghc -dynamic -threaded -package-db /usr/local/lib/x86_64-linux-gnu/ugly/haskell/
 | `call f args`, `invoke f "m" args` | call a foreign value; invoke its method with its language's receiver rules |
 | `call_`, `invoke_`, `callValue_` | the same, dropping the result (a call made for its effect) |
 | `get f "x"`, `index f i`, `size f`, `members f`, `typeOf f` | members; elements, 0-based; their count; member names; its type's name |
+| `entry f key`, `setEntry f key v`, `deleteEntry f key`, `entryCount f`, `entryKeys f` | a keyed collection's entries (a dict's, a table's, a hash's), by any `Value` as the key; `entry` is `Nothing` for one that isn't there |
 | `callValue v args` | call any callable `Value`, Haskell's own or foreign |
 | `toList f` | its own iteration as a lazy list, like `hGetContents`: each cell is one step when it's forced |
 | `iter f`, `next it` | its iterator, and the next value (`Nothing` at the end), for stepping by hand |
@@ -175,10 +176,17 @@ result is forced) unless its result is in `IO`.
 | `ByteString` | BYTES | `ByteString` |
 | `Just x` | `x` (a box, if `x` is itself null) | |
 | a list, a tuple | a handle: read-only elements | the original value |
-| a `Map String v` | a handle: read-only members | the original value |
+| a `Map k v` | a handle: a keyed collection, read-only | the original value, or a foreign keyed collection, read whole |
 | a function, an `IO` action | a handle: callable | the original function |
 | anything else | a handle: a type name, a text if it has `Show` | the original value |
 
+- **A `Map k v` is a keyed collection** (`ENTRIES`), read-only: its keys
+  are its entries, not its members, so a Python program reads `m["k"]`,
+  `len(m)` and `m.keys()`. The key asked for is converted to `k`, as an
+  argument would be, and compared by `Ord`; one that doesn't convert (an
+  int for a `Map String v`) isn't there. Keys come in ascending order.
+  Going the other way, a foreign keyed collection is taken as a `Map k v`
+  where one is expected, read whole when the call runs.
 - **Haskell values are immutable**: setting a member or an element is
   `UGLY_ERR_NOT_CAPABLE`, except on a mutable value a module makes itself.
   An immutable sequence reports `UGLY_TRAIT_FIXED_SIZE`, so the core

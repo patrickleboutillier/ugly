@@ -157,10 +157,12 @@ int main(void){
 	ok((get("pair", UGLY_STRING, &v) == UGLY_OK)&&is_string(v, "(1,\"one\")"), "its text: (1,\"one\")") ;
 	ugly_val_release(ctx, &v) ;
 	get("table", UGLY_ANY, &v) ;
-	ok(type_is(v.as.h, UGLY_TRAIT_MEMBERS, "Map [Char] Int"), "a Map String Int: MEMBERS") ;
-	ok((ugly_get_member(ctx, v.as.h, "b", UGLY_ANY, &w) == UGLY_OK)&&(w.as.i == 2), "its b is 2") ;
-	ok(ugly_get_member(ctx, v.as.h, "c", UGLY_ANY, &w) == UGLY_ERR_NOT_FOUND, "no c: NOT_FOUND") ;
-	ok(ugly_set_member(ctx, v.as.h, "c", ugly_int(3)) == UGLY_ERR_NOT_CAPABLE, "set_member: NOT_CAPABLE") ;
+	ok(type_is(v.as.h, UGLY_TRAIT_ENTRIES, "Map [Char] Int"), "a Map String Int: ENTRIES") ;
+	ok((ugly_get_entry(ctx, v.as.h, ugly_str("b", 1), UGLY_ANY, &w) == UGLY_OK)&&(w.as.i == 2), "its entry b is 2") ;
+	ok(ugly_get_entry(ctx, v.as.h, ugly_str("c", 1), UGLY_ANY, &w) == UGLY_ERR_NOT_FOUND, "no c: NOT_FOUND") ;
+	ok(ugly_get_entry(ctx, v.as.h, ugly_int(1), UGLY_ANY, &w) == UGLY_ERR_NOT_FOUND, "a key that isn't a String: NOT_FOUND") ;
+	ok(ugly_set_entry(ctx, v.as.h, ugly_str("c", 1), ugly_int(3)) == UGLY_ERR_NOT_CAPABLE, "set_entry: NOT_CAPABLE") ;
+	ok(ugly_get_member(ctx, v.as.h, "b", UGLY_ANY, &w) == UGLY_ERR_NOT_CAPABLE, "its keys aren't members: NOT_CAPABLE") ;
 	ugly_val_release(ctx, &v) ;
 
 	/* Exceptions are raised where a value is forced, never later. */

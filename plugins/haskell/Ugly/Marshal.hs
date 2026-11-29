@@ -22,6 +22,7 @@ module Ugly.Marshal
     -- * Calling out
   , foreignCall, foreignInvoke, foreignGet, foreignIndex, foreignLength, foreignNames, foreignType
   , foreignTraits, foreignIter, foreignNext, foreignList, foreignString
+  , foreignEntry, foreignSetEntry, foreignDeleteEntry, foreignEntryCount, foreignEntryKeys
   , throwConv
     -- * The binding
   , attach, detach, moduleIn, evalIn
@@ -531,6 +532,51 @@ foreignNext f = bound $ do
 foreignList :: Foreign -> IO [Value]
 foreignList f = foreignIter f >>= steps
   where steps it = unsafeInterleaveIO (foreignNext it >>= maybe (return []) (\v -> (v :) <$> steps it))
+
+-- | Entries (contract §2): a foreign keyed collection's entry under a key,
+-- or Nothing if it isn't there.
+foreignEntry :: Foreign -> Value -> IO (Maybe Value)
+foreignEntry f key = bound $ do
+  ctx <- currentCtx
+  size <- fromIntegral <$> c_val_size
+  withArgs ctx [key] $ \kp _ -> withHandle f $ \h -> allocaBytes size $ \out -> do
+    c_set_null out
+    st <- c_get_entry ctx h kp kAny out
+    if st == errNotFound then return Nothing
+      else if st /= ok then failed ctx st else Just <$> readResult ctx out
+
+foreignSetEntry :: Foreign -> Value -> Value -> IO ()
+foreignSetEntry f key v = bound $ do
+  ctx <- currentCtx
+  withArgs ctx [key, v] $ \kp _ -> withHandle f $ \h -> do
+    vp <- c_val_at kp 1
+    st <- c_set_entry ctx h kp vp
+    when (st /= ok) (failed ctx st)
+
+-- | Removes an entry; one that isn't there is not an error.
+foreignDeleteEntry :: Foreign -> Value -> IO ()
+foreignDeleteEntry f key = bound $ do
+  ctx <- currentCtx
+  withArgs ctx [key] $ \kp _ -> withHandle f $ \h -> do
+    st <- c_delete_entry ctx h kp
+    when (st /= ok) (failed ctx st)
+
+foreignEntryCount :: Foreign -> IO Int
+foreignEntryCount f = bound $ do
+  ctx <- currentCtx
+  withHandle f $ \h -> alloca $ \np -> do
+    st <- c_ugly_entry_count ctx h np
+    if st /= ok then failed ctx st else fromIntegral <$> (peek np :: IO Int64)
+
+-- | Its keys, all of them, read now: a collection may not change while its keys are listed.
+foreignEntryKeys :: Foreign -> IO [Value]
+foreignEntryKeys f = bound $ do
+  ctx <- currentCtx
+  it <- withHandle f $ \h -> alloca $ \hp -> do
+    st <- c_ugly_entry_keys ctx h hp
+    if st /= ok then failed ctx st else peek hp >>= newForeign
+  let steps = foreignNext it >>= maybe (return []) (\v -> (v :) <$> steps)
+  steps
 
 -- | Its own language's string for it (ugly_to_string; bytes decoded leniently).
 foreignString :: Foreign -> IO String

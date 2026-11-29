@@ -13,13 +13,14 @@ module Conformance
   ( Counter, List, Point (..), ConformanceError (..), Over (..)
   , echo, kind_of, make_counter, apply, call_twice, raise_error, catch_and_return, rethrow, finalized
   , norm2, bench, bench_self
-  , count_to, naturals, fail_after, produced, sum_iter, take_iter, stringify
+  , count_to, naturals, fail_after, produced, sum_iter, take_iter, stringify, make_table, table_method
   ) where
 
 import Control.Exception
 import Control.Monad (filterM, forM_)
 import Data.Int (Int64)
 import Data.IORef
+import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Text as T
 import System.IO.Unsafe (unsafeInterleaveIO, unsafePerformIO)
@@ -223,6 +224,15 @@ stringify v = case v of
   VNull -> return "()"
 
 
+-- Entries (contract §2): a Map, whose keys are of one type (strings here)
+-- and which doesn't change. A Map has no methods.
+make_table :: IO (M.Map String Value)
+make_table = return (M.fromList [("one", VInt 1), ("two", VInt 2), ("3", VString (T.pack "three"))])
+
+table_method :: IO Value
+table_method = return VNull
+
+
 -- Call options (tests/options.c): a hint chooses the instantiation.
 
 class Over a where
@@ -241,4 +251,4 @@ uglyModule "conformance"
   [ ''Counter, ''List, ''Point, ''ConformanceError
   , 'echo, 'kind_of, 'make_counter, 'apply, 'call_twice, 'raise_error, 'catch_and_return, 'rethrow
   , 'finalized, 'Point, 'norm2, 'bench, 'bench_self, 'over
-  , 'count_to, 'naturals, 'fail_after, 'produced, 'sum_iter, 'take_iter, 'stringify ]
+  , 'count_to, 'naturals, 'fail_after, 'produced, 'sum_iter, 'take_iter, 'stringify, 'make_table, 'table_method ]

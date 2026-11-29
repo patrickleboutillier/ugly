@@ -17,8 +17,8 @@ The goal: people can play with UGLY from several languages. In this order.
      collections in their own plugins, and the Java binding. Each took
      `ENTRIES`, the five operations, the `make_table()` and
      `table_method()` fixtures, and its keys taken out of `MEMBERS`.
-   - The Haskell binding's side (reading a foreign collection's
-     entries), and Haskell's `Map`.
+   - Done too: Haskell's `Map` and its binding (`Ugly.entry`, a foreign
+     collection taken as a `Map`). Every language has entries.
    - Pairwise checks for entries, once every language has them.
    - Taking a plugin's keys out of `MEMBERS` breaks any binding that still
      reads them as members: run the whole suite after each plugin, and fix
@@ -126,14 +126,13 @@ plugins do.
   the other half of this split: once it exists, a string key of a dict has
   two routes. Decide which is canonical before writing it, and whether
   `get_member` on a dict keeps reaching its keys.
-  **Under way** (2026-11-27): the core, the mock and the `entries` group
-  are in (libugly 2.8, plugin ABI 6; contract §2 "Entries"). Left, a
-  language at a time: Lua, Python, JS (`Map`) and Perl (hashes; an object's keys stay
-  members too) and C# (dictionaries; an `ExpandoObject`'s keys stay
-  members too) and Java (`Map`, and the binding: `getEntry`, `asMap()`) are done. Still to do:
-  the Haskell binding and Haskell's `Map`. Each
-  with its plugin's entries, its dictionaries' keys taken out of `MEMBERS`,
-  its binding's syntax, and pairwise checks at the end.
+  **Done in every language** (2026-11-29; libugly 2.8, plugin ABI 6;
+  contract §2 "Entries"): Lua tables, Python mappings, JS `Map`, Perl
+  hashes (an object's keys stay members too), C# dictionaries (an
+  `ExpandoObject`'s keys stay members too), Java `Map` and Haskell `Map k v`
+  (read-only) have `ENTRIES`, their keys are out of `MEMBERS`, and every
+  binding reads a foreign collection's entries. Still to do: pairwise
+  checks.
   *The recommendation it follows:* split them. A new
   trait `ENTRIES` with `get_entry`, `set_entry`, `delete_entry` and
   iteration over keys, the keys any `ugly_val`: this is the hash protocol,
