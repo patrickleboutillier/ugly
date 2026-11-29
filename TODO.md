@@ -13,8 +13,8 @@ The goal: people can play with UGLY from several languages. In this order.
    end of the day and its CI wasn't checked.
 2. **Finish the members/entries split** (contract §2, "Entries"; the design
    and what's done are under "Design questions" below). Left:
-   - Perl hashes, Java `Map` and C# dictionaries as keyed
-     collections in their own plugins (JS `Map` is done): `ENTRIES`, the five operations, the
+   - Java `Map` and C# dictionaries as keyed
+     collections in their own plugins (JS `Map` and Perl hashes are done): `ENTRIES`, the five operations, the
      `make_table()` and `table_method()` fixtures, and their keys taken out
      of `MEMBERS`.
    - The Java and Haskell bindings' side (reading a foreign collection's
@@ -128,9 +128,10 @@ plugins do.
   `get_member` on a dict keeps reaching its keys.
   **Under way** (2026-11-27): the core, the mock and the `entries` group
   are in (libugly 2.8, plugin ABI 6; contract §2 "Entries"). Left, a
-  language at a time: Lua, Python and JS (`Map`) are done, and the Perl and C#
-  bindings read a foreign collection's entries. Still to do:
-  Perl (hashes), Java (`Map`) and C# (dictionaries) as collections, the
+  language at a time: Lua, Python, JS (`Map`) and Perl (hashes; an object's keys stay
+  members too) are done, and the C#
+  binding reads a foreign collection's entries. Still to do:
+  Java (`Map`) and C# (dictionaries) as collections, the
   Java and Haskell bindings, Haskell's `Map`. Each
   with its plugin's entries, its dictionaries' keys taken out of `MEMBERS`,
   its binding's syntax, and pairwise checks at the end.

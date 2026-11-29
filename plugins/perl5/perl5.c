@@ -1588,12 +1588,12 @@ static ugly_status pl_describe(ugly_ctx *ctx, ugly_rt *rt, void *ref, uint32_t *
 		SV *target = SvRV(sv) ;
 		switch (SvTYPE(target)){
 			case SVt_PVAV: t = UGLY_TRAIT_ELEMENTS ; name = "ARRAY" ; break ;
-			case SVt_PVHV: t = UGLY_TRAIT_MEMBERS ; name = "HASH" ; break ;
+			case SVt_PVHV: t = UGLY_TRAIT_ENTRIES ; name = "HASH" ; break ;     /* an object's keys are members too, below */
 			case SVt_PVCV: t = UGLY_TRAIT_CALLABLE ; name = "CODE" ; break ;
 			default: break ;
 		}
 		if (SvOBJECT(target)){
-			t |= UGLY_TRAIT_MEMBERS ;     /* methods */
+			t |= UGLY_TRAIT_MEMBERS ;     /* methods, and a hash's keys */
 			snprintf(buf, sizeof(buf), "%s", HvNAME(SvSTASH(target))) ;
 			name = buf ;
 		}
@@ -1630,8 +1630,12 @@ static ugly_status pl_get_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ch
 	}
 	else if (SvROK(sv)){
 		SV *target = SvRV(sv) ;
-		/* A hash's entries, then an object's methods. */
-		if (SvTYPE(target) == SVt_PVHV){
+		/*
+		 * An object's: its hash's keys (its fields, which are its entries
+		 * too), then its methods. A hash that isn't an object has entries
+		 * only (pl_get_entry).
+		 */
+		if ((SvTYPE(target) == SVt_PVHV)&&SvOBJECT(target)){
 			SV **v = hv_fetch((HV *)target, name, member_len(aTHX_ (HV *)target, name), 0) ;
 			if (v != NULL){
 				st = to_val(aTHX_ ctx, r, *v, want, out) ;
@@ -1643,7 +1647,7 @@ static ugly_status pl_get_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ch
 				st = to_val(aTHX_ ctx, r, sv_2mortal(newRV_inc((SV *)GvCV(gv))), want, out) ;
 			}
 		}
-		if ((st == UGLY_ERR_NOT_FOUND)&&(SvTYPE(target) != SVt_PVHV)&&(! SvOBJECT(target))){
+		if ((st == UGLY_ERR_NOT_FOUND)&&(! SvOBJECT(target))){
 			st = UGLY_ERR_NOT_CAPABLE ;
 		}
 	}
@@ -1661,18 +1665,33 @@ static ugly_status pl_get_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ch
 }
 
 
+/*
+ * $h->{k} = v, taking the reference to v. A tied hash keeps nothing:
+ * hv_store returns NULL, the value's set magic is its STORE, and the value
+ * is ours to free.
+ */
+static void store(pTHX_ HV *hv, const char *k, I32 klen, SV *v){
+	if (hv_store(hv, k, klen, v, 0) == NULL){
+		if (SvRMAGICAL((SV *)hv)){
+			SvSETMAGIC(v) ;
+		}
+		SvREFCNT_dec(v) ;
+	}
+}
+
+
 static ugly_status pl_set_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name, ugly_val v){
 	plrt *r = RT(rt) ;
 	ENTER_PERL(r) ;
 	SV *sv = ref ;
 	ugly_status st = UGLY_OK ;
-	if ((! SvROK(sv))||IS_PACKAGE(sv)||(SvTYPE(SvRV(sv)) != SVt_PVHV)){
-		st = fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "only hashes take members") ;
+	if ((! SvROK(sv))||IS_PACKAGE(sv)||(SvTYPE(SvRV(sv)) != SVt_PVHV)||(! SvOBJECT(SvRV(sv)))){
+		st = fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "only objects that are hashes take members") ;
 	}
 	else {
 		SV *pv = from_val(aTHX_ ctx, r, v, &st) ;
 		if (pv != NULL){
-			(void)hv_store((HV *)SvRV(sv), name, member_len(aTHX_ (HV *)SvRV(sv), name), pv, 0) ;
+			store(aTHX_ (HV *)SvRV(sv), name, member_len(aTHX_ (HV *)SvRV(sv), name), pv) ;
 		}
 	}
 	LEAVE_PERL() ;
@@ -1686,8 +1705,8 @@ static ugly_status pl_delete_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const
 	ENTER_PERL(r) ;
 	SV *sv = ref ;
 	ugly_status st = UGLY_OK ;
-	if ((! SvROK(sv))||IS_PACKAGE(sv)||(SvTYPE(SvRV(sv)) != SVt_PVHV)){
-		st = fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "only hashes have members to delete") ;
+	if ((! SvROK(sv))||IS_PACKAGE(sv)||(SvTYPE(SvRV(sv)) != SVt_PVHV)||(! SvOBJECT(SvRV(sv)))){
+		st = fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "only objects that are hashes have members to delete") ;
 	}
 	else {
 		(void)hv_delete((HV *)SvRV(sv), name, member_len(aTHX_ (HV *)SvRV(sv), name), G_DISCARD) ;
@@ -1706,7 +1725,7 @@ static ugly_status pl_member_names(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_h
 	if (package){
 		hv = gv_stashpv(PACKAGE_NAME(sv), 0) ;
 	}
-	else if (SvROK(sv)&&(SvTYPE(SvRV(sv)) == SVt_PVHV)){
+	else if (SvROK(sv)&&(SvTYPE(SvRV(sv)) == SVt_PVHV)&&SvOBJECT(SvRV(sv))){
 		hv = (HV *)SvRV(sv) ;
 	}
 	ugly_status st ;
@@ -1760,6 +1779,178 @@ static ugly_status pl_member_names(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_h
 		}
 		free(keep) ;
 		free(names) ;
+	}
+	LEAVE_PERL() ;
+	return st ;
+}
+
+
+/* ---------------------------------------------------------------- */
+/* Entries (ABI 6): a hash's, by key                                */
+/* ---------------------------------------------------------------- */
+
+static HV *hash_of(pTHX_ SV *sv){
+	return ((SvROK(sv)&&(! IS_PACKAGE(sv))&&(SvTYPE(SvRV(sv)) == SVt_PVHV)) ? (HV *)SvRV(sv) : NULL) ;
+}
+
+
+/*
+ * A key for hv_fetch and friends, from a value: a hash's keys are strings,
+ * so 0 for any other kind. The length is negative for a UTF-8 key, as
+ * key_len has it, and the name's bytes when only that key exists
+ * (member_len).
+ */
+static int entry_key(pTHX_ HV *hv, ugly_val key, const char **k, I32 *klen){
+	if (key.kind != UGLY_STRING){
+		return 0 ;
+	}
+	size_t n = key.as.str.len, i ;
+	*k = key.as.str.ptr ;
+	*klen = (I32)n ;
+	for (i = 0 ; i < n ; i++){
+		if ((unsigned char)(*k)[i] >= 0x80){
+			if (hv_exists(hv, *k, -(I32)n)||(! hv_exists(hv, *k, (I32)n))){
+				*klen = -(I32)n ;
+			}
+			break ;
+		}
+	}
+	return 1 ;
+}
+
+
+static ugly_status no_entries(ugly_ctx *ctx, plrt *r){
+	return fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "value has no entries") ;
+}
+
+
+/* $h->{key}, if it exists: a key that isn't a string isn't there. */
+static ugly_status pl_get_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_kind want, ugly_val *out){
+	plrt *r = RT(rt) ;
+	ENTER_PERL(r) ;
+	HV *hv = hash_of(aTHX_ (SV *)ref) ;
+	const char *k ;
+	I32 klen ;
+	ugly_status st ;
+	if (hv == NULL){
+		st = no_entries(ctx, r) ;
+	}
+	else {
+		SV **v = ((entry_key(aTHX_ hv, key, &k, &klen)&&hv_exists(hv, k, klen)) ? hv_fetch(hv, k, klen, 0) : NULL) ;
+		st = (v != NULL ? to_val(aTHX_ ctx, r, *v, want, out) : fail(ctx, r, UGLY_ERR_NOT_FOUND, "Error", "no such entry")) ;
+	}
+	LEAVE_PERL() ;
+	return st ;
+}
+
+
+/* $h->{key} = v: a key that isn't a string is UGLY_ERR_TYPE (Perl would stringify it, and lose it). */
+static ugly_status pl_set_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_val v){
+	plrt *r = RT(rt) ;
+	ENTER_PERL(r) ;
+	HV *hv = hash_of(aTHX_ (SV *)ref) ;
+	const char *k ;
+	I32 klen ;
+	ugly_status st = UGLY_OK ;
+	if (hv == NULL){
+		st = no_entries(ctx, r) ;
+	}
+	else if (! entry_key(aTHX_ hv, key, &k, &klen)){
+		st = fail(ctx, r, UGLY_ERR_TYPE, "TypeError", "a hash's keys are strings") ;
+	}
+	else {
+		SV *pv = from_val(aTHX_ ctx, r, v, &st) ;
+		if (pv != NULL){
+			store(aTHX_ hv, k, klen, pv) ;
+		}
+	}
+	LEAVE_PERL() ;
+	return st ;
+}
+
+
+/* delete $h->{key}: one that isn't there, or isn't a string, is not an error. */
+static ugly_status pl_delete_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key){
+	plrt *r = RT(rt) ;
+	ENTER_PERL(r) ;
+	HV *hv = hash_of(aTHX_ (SV *)ref) ;
+	const char *k ;
+	I32 klen ;
+	ugly_status st = UGLY_OK ;
+	if (hv == NULL){
+		st = no_entries(ctx, r) ;
+	}
+	else if (entry_key(aTHX_ hv, key, &k, &klen)){
+		(void)hv_delete(hv, k, klen, G_DISCARD) ;
+	}
+	LEAVE_PERL() ;
+	return st ;
+}
+
+
+/*
+ * The keys now, as a Perl array (a new reference): what keys %$h gives, as
+ * text (pl_member_names): a byte key that isn't UTF-8 is its Latin-1
+ * characters, which find it again.
+ */
+static AV *hash_keys(pTHX_ HV *hv){
+	AV *av = newAV() ;
+	HE *he ;
+	hv_iterinit(hv) ;
+	while ((he = hv_iternext(hv)) != NULL){
+		SV *k = newSVsv(hv_iterkeysv(he)) ;
+		STRLEN len ;
+		const char *s = SvPV(k, len) ;
+		if ((! SvUTF8(k))&&(! valid_utf8((const unsigned char *)s, len))){
+			sv_utf8_upgrade(k) ;
+		}
+		av_push(av, k) ;
+	}
+	return av ;
+}
+
+
+/* scalar keys %$h; a tied hash's are counted by walking them. */
+static ugly_status pl_entry_count(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out){
+	plrt *r = RT(rt) ;
+	ENTER_PERL(r) ;
+	HV *hv = hash_of(aTHX_ (SV *)ref) ;
+	ugly_status st = UGLY_OK ;
+	if (hv == NULL){
+		st = no_entries(ctx, r) ;
+	}
+	else if (SvRMAGICAL((SV *)hv)){
+		AV *keys = hash_keys(aTHX_ hv) ;
+		*out = (int64_t)(av_len(keys) + 1) ;
+		SvREFCNT_dec((SV *)keys) ;
+	}
+	else {
+		*out = (int64_t)HvUSEDKEYS(hv) ;
+	}
+	LEAVE_PERL() ;
+	return st ;
+}
+
+
+/*
+ * An Ugly::Iterator over the keys as they are now: Perl's own each() keeps
+ * its place in the hash itself, which a second walk, or a store, resets.
+ */
+static ugly_status pl_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out){
+	plrt *r = RT(rt) ;
+	ENTER_PERL(r) ;
+	HV *hv = hash_of(aTHX_ (SV *)ref) ;
+	ugly_status st ;
+	if (hv == NULL){
+		st = no_entries(ctx, r) ;
+	}
+	else {
+		HV *state = newHV() ;
+		SV *it = sv_2mortal(newRV_noinc((SV *)state)) ;
+		hv_stores(state, "of", newRV_noinc((SV *)hash_keys(aTHX_ hv))) ;
+		hv_stores(state, "at", newSViv(0)) ;
+		sv_bless(it, gv_stashpv("Ugly::Iterator", GV_ADD)) ;
+		st = export_sv(aTHX_ ctx, r, it, out) ;
 	}
 	LEAVE_PERL() ;
 	return st ;
@@ -2269,7 +2460,7 @@ typedef struct guard {
 	size_t len ;
 	ugly_kind want ;
 	ugly_val *out ;
-	ugly_val v ;
+	ugly_val v, key ;
 	int64_t i, j ;
 	int64_t *length ;
 	const ugly_val *args ;
@@ -2479,6 +2670,37 @@ static ugly_status g_to_string(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val *
 }
 
 
+static ugly_status run_get_entry(guard *g){ return pl_get_entry(g->ctx, g->rt, g->ref, g->key, g->want, g->out) ; }
+static ugly_status g_get_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_kind want, ugly_val *out){
+	GUARD(g, run_get_entry, ctx, rt, ref) ; g.key = key ; g.want = want ; g.out = out ;
+	return protect(&g) ;
+}
+
+static ugly_status run_set_entry(guard *g){ return pl_set_entry(g->ctx, g->rt, g->ref, g->key, g->v) ; }
+static ugly_status g_set_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_val v){
+	GUARD(g, run_set_entry, ctx, rt, ref) ; g.key = key ; g.v = v ;
+	return protect(&g) ;
+}
+
+static ugly_status run_delete_entry(guard *g){ return pl_delete_entry(g->ctx, g->rt, g->ref, g->key) ; }
+static ugly_status g_delete_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key){
+	GUARD(g, run_delete_entry, ctx, rt, ref) ; g.key = key ;
+	return protect(&g) ;
+}
+
+static ugly_status run_entry_count(guard *g){ return pl_entry_count(g->ctx, g->rt, g->ref, g->length) ; }
+static ugly_status g_entry_count(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out){
+	GUARD(g, run_entry_count, ctx, rt, ref) ; g.length = out ;
+	return protect(&g) ;
+}
+
+static ugly_status run_entry_keys(guard *g){ return pl_entry_keys(g->ctx, g->rt, g->ref, g->h) ; }
+static ugly_status g_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out){
+	GUARD(g, run_entry_keys, ctx, rt, ref) ; g.h = out ;
+	return protect(&g) ;
+}
+
+
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
 	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_EVAL | UGLY_CAP_ATTACH,
@@ -2510,6 +2732,11 @@ static const ugly_plugin plugin = {
 	.iter = g_iter,
 	.next = g_next,
 	.to_string = g_to_string,
+	.get_entry = g_get_entry,
+	.set_entry = g_set_entry,
+	.delete_entry = g_delete_entry,
+	.entry_count = g_entry_count,
+	.entry_keys = g_entry_keys,
 } ;
 
 
