@@ -168,6 +168,16 @@ public final class conformance {
 
 	public static String stringify(Object x){ return String.valueOf(x); }
 
+	// Entries (contract §2): a Map, and a method every Map has.
+	public static Object make_table(){
+		java.util.Map<Object, Object> m = new java.util.LinkedHashMap<>();
+		m.put("one", 1);
+		m.put("two", 2);
+		m.put(3, "three");
+		return m;
+	}
+	public static String table_method(){ return "size"; }
+
 	public static long finalized(){
 		for (int round = 0 ; round < 5 ; round++){
 			System.gc();

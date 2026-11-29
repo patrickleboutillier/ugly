@@ -2,10 +2,13 @@ package ugly;
 
 import java.lang.ref.Cleaner;
 import java.lang.ref.WeakReference;
+import java.util.AbstractMap;
+import java.util.AbstractSet;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 
 /**
  * A value from another language: one owned UGLY handle, released when this
@@ -120,7 +123,13 @@ public final class Foreign implements Iterable<Object> {
 				}
 			};
 		}
-		if (it instanceof Iterator) return (Iterator<Object>)it;     // a Java iterator, come home
+		return stepper(it);
+	}
+
+	/** A foreign iterator as a Java one, a value per step; a Java Iterator come home is itself. */
+	@SuppressWarnings("unchecked")
+	private static Iterator<Object> stepper(Object it){
+		if (it instanceof Iterator) return (Iterator<Object>)it;
 		final Foreign f = (Foreign)it;
 		return new Iterator<Object>(){
 			final Object[] slot = new Object[1];
@@ -135,6 +144,72 @@ public final class Foreign implements Iterable<Object> {
 				slot[0] = null;
 				state = 0;
 				return v;
+			}
+		};
+	}
+
+	/*
+	 * Entries (contract §2): a keyed collection's (a Python dict, a Lua
+	 * table, a Perl hash, a JS Map), by any key, apart from its members.
+	 */
+	private static final Object MISSING = new Object();
+
+	/** Whether it is a keyed collection. */
+	public boolean hasEntries(){ return (traits() & Bridge.ENTRIES) != 0; }
+	/** The entry under key, or null if it isn't there (as Map.get has it: hasEntry tells a null entry from none). */
+	public Object getEntry(Object key){
+		Object v = getEntry(handle, key, MISSING);
+		return (v == MISSING ? null : v);
+	}
+	public boolean hasEntry(Object key){ return getEntry(handle, key, MISSING) != MISSING; }
+	public void setEntry(Object key, Object value){ setEntry(handle, key, value); }
+	/** Removes the entry under key; one that isn't there is not an error. */
+	public void deleteEntry(Object key){ deleteEntry(handle, key); }
+	public int entryCount(){ return entryCount(handle); }
+	/** Its keys, in its own order, one per step. */
+	public Iterator<Object> entryKeys(){ return stepper(entryKeys(handle)); }
+
+	/**
+	 * The collection as a java.util.Map: a live view, not a copy. Every
+	 * operation goes to the foreign collection, with its language's rules
+	 * for comparing keys.
+	 */
+	public Map<Object, Object> asMap(){
+		if (! hasEntries()) throw new UnsupportedOperationException("ugly: the foreign value is not a keyed collection");
+		return new AbstractMap<Object, Object>(){
+			@Override public int size(){ return entryCount(); }
+			@Override public boolean containsKey(Object key){ return hasEntry(key); }
+			@Override public Object get(Object key){ return getEntry(key); }
+			@Override public Object put(Object key, Object value){
+				Object old = getEntry(key);
+				setEntry(key, value);
+				return old;
+			}
+			@Override public Object remove(Object key){
+				Object old = getEntry(key);
+				deleteEntry(key);
+				return old;
+			}
+			@Override public Set<Map.Entry<Object, Object>> entrySet(){
+				return new AbstractSet<Map.Entry<Object, Object>>(){
+					@Override public int size(){ return entryCount(); }
+					@Override public Iterator<Map.Entry<Object, Object>> iterator(){
+						final Iterator<Object> keys = entryKeys();
+						return new Iterator<Map.Entry<Object, Object>>(){
+							@Override public boolean hasNext(){ return keys.hasNext(); }
+							@Override public Map.Entry<Object, Object> next(){
+								final Object k = keys.next();
+								return new AbstractMap.SimpleEntry<Object, Object>(k, getEntry(k)){
+									private static final long serialVersionUID = 1L;
+									@Override public Object setValue(Object value){
+										setEntry(k, value);
+										return super.setValue(value);
+									}
+								};
+							}
+						};
+					}
+				};
 			}
 		};
 	}
@@ -161,4 +236,9 @@ public final class Foreign implements Iterable<Object> {
 	static native Object iter(long h);
 	static native boolean next(long h, Object[] slot);
 	static native String toStr(long h);
+	static native Object getEntry(long h, Object key, Object missing);
+	static native void setEntry(long h, Object key, Object value);
+	static native void deleteEntry(long h, Object key);
+	static native int entryCount(long h);
+	static native Object entryKeys(long h);
 }
