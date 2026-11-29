@@ -102,9 +102,20 @@ the framework's assemblies, then from any assembly on the module path.
 
 - A static class is a `module`; a type with a public constructor is a
   `class` (INSTANTIABLE). Public nested types are members.
-- Members are public fields, properties and methods, or a dictionary's
-  string keys (`IDictionary`, `ExpandoObject`). Elements are arrays and
-  `IList`s.
+- Members are public fields, properties and methods.
+- **A dictionary is a keyed collection** (`ENTRIES`: any `IDictionary`, so
+  `Dictionary<K, V>` and `Hashtable`): its keys are its entries, and its
+  members are any object's (`Count`, `ContainsKey`), so a Python program
+  reads `d["k"]` and `d.Count`. A key is converted to the dictionary's key
+  type (an integer arrives as a `long`, and a `Dictionary<int, V>` gets an
+  `int`); one it can't hold isn't there to read, and is an error to store.
+  Where keys are `object`, an integer finds the `long` key, then the `int`
+  one, which is what `[3] = ...` stored. Changing a dictionary while its
+  keys are being listed ends the listing with C#'s
+  `InvalidOperationException`.
+- **An `ExpandoObject` has both**: its keys are its entries and also its
+  members, as `dynamic`'s dot reaches them.
+- Elements are arrays and `IList`s.
 - `invoke` calls an instance method on the object, or a static method of a
   type. A member that holds a delegate is called.
 

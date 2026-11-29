@@ -78,6 +78,11 @@ static const struct { const char *method ; void **slot ; } entries[] = {
 	{ "Iter", (void **)&plugin.iter },
 	{ "Next", (void **)&plugin.next },
 	{ "ToStr", (void **)&plugin.to_string },
+	{ "GetEntry", (void **)&plugin.get_entry },
+	{ "SetEntry", (void **)&plugin.set_entry },
+	{ "DeleteEntry", (void **)&plugin.delete_entry },
+	{ "EntryCount", (void **)&plugin.entry_count },
+	{ "EntryKeys", (void **)&plugin.entry_keys },
 	{ "Release", (void **)&plugin.release },
 } ;
 

@@ -12,6 +12,7 @@
 // optional arguments.
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Dynamic;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -56,6 +57,7 @@ static class Protocol {
         if (o is Delegate) traits |= CALLABLE;
         if ((o is Array a && a.Rank == 1) || (o is IList)) traits |= ELEMENTS;
         if ((o is IEnumerable) || (o is IEnumerator)) traits |= ITERABLE;
+        if (Keyed(o)) traits |= ENTRIES;
         return traits;
     }
 
@@ -138,13 +140,15 @@ static class Protocol {
     // Static methods as callable values: one per (type, name), so they keep an identity.
     static readonly ConcurrentDictionary<(Type, string), MethodRef> statics = new();
 
+    /*
+     * A dictionary's keys are its entries (below), and its members are what
+     * any object's are: Count, Keys, ContainsKey. An ExpandoObject is the
+     * exception: its keys are what C#'s dot reaches (through dynamic), so
+     * they are its members too.
+     */
     public static object? GetMember(object o, string name) {
-        if (o is IDictionary d) {
-            if (d.Contains(name)) return d[name];
-            throw Fail.NotFound(name);
-        }
-        if (o is IDictionary<string, object?> gd) {
-            if (gd.TryGetValue(name, out object? v)) return v;
+        if (o is ExpandoObject x) {
+            if (((IDictionary<string, object?>)x).TryGetValue(name, out object? v)) return v;
             throw Fail.NotFound(name);
         }
         bool isStatic = o is Type;
@@ -159,13 +163,8 @@ static class Protocol {
     }
 
     public static void SetMember(object o, string name, object? v) {
-        if (o is IDictionary d) {
-            if (d.IsReadOnly) throw Fail.NotCapable("the dictionary is read-only");
-            d[name] = Coerce(v, ValueType(o.GetType(), typeof(IDictionary<,>), 1));
-            return;
-        }
-        if (o is IDictionary<string, object?> gd) {
-            gd[name] = v;
+        if (o is ExpandoObject x) {
+            ((IDictionary<string, object?>)x)[name] = v;
             return;
         }
         bool isStatic = o is Type;
@@ -185,18 +184,13 @@ static class Protocol {
         throw Fail.NotFound(name);
     }
 
-    // A dictionary's entry; fields and properties can't be removed. A missing key is not an error.
+    // An ExpandoObject's; fields and properties can't be removed. A missing one is not an error.
     public static void DeleteMember(object o, string name) {
-        if (o is IDictionary d) {
-            if (d.IsReadOnly || d.IsFixedSize) throw Fail.NotCapable("the dictionary can't change size");
-            d.Remove(name);
+        if (o is ExpandoObject x) {
+            ((IDictionary<string, object?>)x).Remove(name);
             return;
         }
-        if (o is IDictionary<string, object?> gd) {
-            gd.Remove(name);
-            return;
-        }
-        throw Fail.NotCapable("only a dictionary's members can be deleted");
+        throw Fail.NotCapable("only an ExpandoObject's members can be deleted");
     }
 
     public static List<string> MemberNames(object o) {
@@ -204,12 +198,8 @@ static class Protocol {
         var seen = new HashSet<string>();
         void Add(string n) { if (seen.Add(n)) names.Add(n); }
 
-        if (o is IDictionary d) {
-            foreach (object k in d.Keys) if (k is string s) Add(s);
-            return names;
-        }
-        if (o is IDictionary<string, object?> gd) {
-            foreach (string k in gd.Keys) Add(k);
+        if (o is ExpandoObject x) {
+            foreach (string k in ((IDictionary<string, object?>)x).Keys) Add(k);
             return names;
         }
         bool isStatic = o is Type;
@@ -223,6 +213,89 @@ static class Protocol {
         }
         return names;
     }
+
+    /* ---------------------------------------------------------------- */
+    /* Entries (contract §2): a dictionary's, by key                    */
+    /* ---------------------------------------------------------------- */
+
+    // A keyed collection: an IDictionary (Dictionary<K, V>, Hashtable...), or an IDictionary<string, object> (ExpandoObject).
+    public static bool Keyed(object o) => (o is IDictionary) || (o is IDictionary<string, object?>);
+
+    /*
+     * The key as the dictionary takes it: coerced to its key type (an
+     * integer arrives as a long, and a Dictionary<int, V> wants an int).
+     * Where keys are objects, an integer is tried as the long it is, then
+     * as an int, which is what C# code stored for a literal 3. False for a
+     * key the dictionary can't hold.
+     */
+    static bool Key(IDictionary d, object? key, out object k) {
+        k = "";
+        if (key == null) return false;
+        Type kt = ValueType(d.GetType(), typeof(IDictionary<,>), 0);
+        if (Score(key, kt) == NO) return false;
+        k = Coerce(key, kt)!;
+        if ((kt == typeof(object)) && (k is long n) && (n >= int.MinValue) && (n <= int.MaxValue) && !d.Contains(k) && d.Contains((int)n)) {
+            k = (int)n;
+        }
+        return true;
+    }
+
+    public static object? GetEntry(object o, object? key) {
+        if (o is IDictionary d) {
+            if (Key(d, key, out object k) && d.Contains(k)) return d[k];
+            throw Fail.NotFound("no such entry");
+        }
+        if (o is IDictionary<string, object?> gd) {
+            if ((key is string s) && gd.TryGetValue(s, out object? v)) return v;
+            throw Fail.NotFound("no such entry");
+        }
+        throw Fail.NotCapable("value has no entries");
+    }
+
+    public static void SetEntry(object o, object? key, object? v) {
+        if (o is IDictionary d) {
+            if (d.IsReadOnly) throw Fail.NotCapable("the dictionary is read-only");
+            if (!Key(d, key, out object k)) throw Fail.Type("the dictionary can't hold that key");
+            if (d.IsFixedSize && !d.Contains(k)) throw Fail.NotCapable("the dictionary can't change size");
+            d[k] = Coerce(v, ValueType(o.GetType(), typeof(IDictionary<,>), 1));
+            return;
+        }
+        if (o is IDictionary<string, object?> gd) {
+            if (gd.IsReadOnly) throw Fail.NotCapable("the dictionary is read-only");
+            if (key is not string s) throw Fail.Type("the dictionary's keys are strings");
+            gd[s] = v;
+            return;
+        }
+        throw Fail.NotCapable("value has no entries");
+    }
+
+    // A key that isn't there, or that the dictionary can't hold, is not an error.
+    public static void DeleteEntry(object o, object? key) {
+        if (o is IDictionary d) {
+            if (d.IsReadOnly || d.IsFixedSize) throw Fail.NotCapable("the dictionary can't change size");
+            if (Key(d, key, out object k)) d.Remove(k);
+            return;
+        }
+        if (o is IDictionary<string, object?> gd) {
+            if (gd.IsReadOnly) throw Fail.NotCapable("the dictionary is read-only");
+            if (key is string s) gd.Remove(s);
+            return;
+        }
+        throw Fail.NotCapable("value has no entries");
+    }
+
+    public static long EntryCount(object o) => o switch {
+        IDictionary d => d.Count,
+        IDictionary<string, object?> gd => gd.Count,
+        _ => throw Fail.NotCapable("value has no entries"),
+    };
+
+    // The keys' own enumerator: changing the dictionary meanwhile ends it, as C# has it (an InvalidOperationException).
+    public static object EntryKeys(object o) => o switch {
+        IDictionary d => Iter(d.Keys),
+        IDictionary<string, object?> gd => Iter(gd.Keys),
+        _ => throw Fail.NotCapable("value has no entries"),
+    };
 
     /* ---------------------------------------------------------------- */
     /* Elements                                                         */

@@ -145,6 +145,10 @@ public static class conformance {
 
     public static string stringify(object? x) => x?.ToString() ?? "null";
 
+    // Entries (contract §2): a dictionary, and a method every dictionary has.
+    public static object make_table() => new Dictionary<object, object?> { ["one"] = 1, ["two"] = 2, [3] = "three" };
+    public static string table_method() => "ToString";
+
     public static long finalized() {
         for (int round = 0; round < 3; round++) {
             GC.Collect();

@@ -238,6 +238,57 @@ public static unsafe class Bridge {
         catch (Exception e) { return Errors.Fail(ctx, e); }
     }
 
+    // Entries (ABI 6): a dictionary's, by key.
+    [UnmanagedCallersOnly]
+    public static int GetEntry(nint ctx, nint rt, nint r, Val key, int want, Val* o) {
+        try {
+            Enter();
+            Conv.ToVal(ctx, Protocol.GetEntry(Obj(r), Conv.FromVal(ctx, &key)), (Kind)want, o);
+            return 0;
+        }
+        catch (Exception e) { return Errors.Fail(ctx, e); }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int SetEntry(nint ctx, nint rt, nint r, Val key, Val v) {
+        try {
+            Enter();
+            Protocol.SetEntry(Obj(r), Conv.FromVal(ctx, &key), Conv.FromVal(ctx, &v));
+            return 0;
+        }
+        catch (Exception e) { return Errors.Fail(ctx, e); }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int DeleteEntry(nint ctx, nint rt, nint r, Val key) {
+        try {
+            Enter();
+            Protocol.DeleteEntry(Obj(r), Conv.FromVal(ctx, &key));
+            return 0;
+        }
+        catch (Exception e) { return Errors.Fail(ctx, e); }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int EntryCount(nint ctx, nint rt, nint r, long* o) {
+        try {
+            Enter();
+            *o = Protocol.EntryCount(Obj(r));
+            return 0;
+        }
+        catch (Exception e) { return Errors.Fail(ctx, e); }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int EntryKeys(nint ctx, nint rt, nint r, ulong* o) {
+        try {
+            Enter();
+            *o = Conv.Export(ctx, Protocol.EntryKeys(Obj(r)));
+            return 0;
+        }
+        catch (Exception e) { return Errors.Fail(ctx, e); }
+    }
+
     // ToString().
     [UnmanagedCallersOnly]
     public static int ToStr(nint ctx, nint rt, nint r, Val* o) {
