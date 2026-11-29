@@ -75,8 +75,14 @@ Perl's own.
 | string without it | STRING if valid UTF-8, else BYTES | BYTES: a byte string |
 | reference (hash, array, code, object) | a handle | the original reference |
 
-- A hash's members are its keys; an object's are its keys, then its
-  methods. An array has elements. A code ref is callable.
+- **A hash is a keyed collection** (`ENTRIES`): its keys are its entries,
+  not its members, so a Python program reads `h["k"]` and a Lua or JS one
+  `h.k`. A key is a string: an integer key isn't there to read (`h["3"]`,
+  not `h[3]`), and is an error to store. Keys come in Perl's own order.
+- **An object that is a hash has both**: its keys are its entries and also
+  its members, before its methods, so `obj.count` in Python is
+  `$obj->{count}`, and `obj["count"]` too.
+- An array has elements. A code ref is callable.
 - Modules and classes are packages (`Ugly::Package` objects): their members
   are subs and nested packages, and `new` instantiates.
 - `invoke` passes the invocant for an object, and none for a package's

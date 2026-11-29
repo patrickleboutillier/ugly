@@ -248,6 +248,24 @@ if "perl5" in built:
         ok(False, "a tied hash whose FETCH dies raises ugly.Error")
     except ugly.Error as e:
         ok(e.message == "no k\n", f"a tied hash whose FETCH dies raises ugly.Error: {e.message.strip()}")
+    # Entries (contract §2): a hash's keys are its entries, and strings; an object's are its members too.
+    h = ugly.eval("perl5", "{ one => 1, 3 => 'three', keys => 'an entry' }")
+    h["café"] = "é"
+    del h["one"]
+    ok(h["3"] == "three" and h["keys"] == "an entry" and h["café"] == "é" and "one" not in h and len(h) == 3,
+        f"a Perl hash as a dict: p[k], p[k] = v, del p[k], len(p): {sorted(h.keys())}")
+    try:
+        h[3] = "an integer key"
+        ok(False, "a key that isn't a string is a TypeError to store in a Perl hash")
+    except (TypeError, ugly.Error) as e:
+        ok(3 not in h and h.get(3) is None, f"a key that isn't a string isn't in a Perl hash, and can't be stored: {type(e).__name__}")
+    obj = ugly.eval("perl5", "package Boxed ; sub new { bless { value => 7 }, shift } sub double { 2 * $_[0]{value} } Boxed->new")
+    obj.value = 8
+    ok(obj.value == 8 and obj["value"] == 8 and obj.double() == 16, "a Perl object's keys are its members and its entries: p.value, p['value']")
+    ugly.eval("perl5", "package Upper ; require Tie::Hash ; our @ISA = ('Tie::StdHash') ; sub STORE { $_[0]{$_[1]} = uc $_[2] } 1")
+    up = ugly.eval("perl5", "tie my %u, 'Upper' ; \\%u")
+    up["k"] = "loud"
+    ok(up["k"] == "LOUD" and len(up) == 1 and list(up.keys()) == ["k"], f"a tied hash: STORE, FETCH and its keys: {up['k']}")
     ugly.eval("perl5", "package Mute ; use overload '\"\"' => sub { die qq(can't say\\n) } ; 1")
     try:
         ugly.eval("perl5", "die bless [], 'Mute'")
@@ -256,6 +274,8 @@ if "perl5" in built:
         ok(e.type == "Mute" and e.message == "Mute", f"an exception whose stringification dies is still an ugly.Error: {e.type}")
     ok(ugly.eval("perl5", "6 * 7") == 42, "  ... and Perl still runs")
 else:
+    for what in ("a hash as a dict", "a key that isn't a string", "an object's keys", "a tied hash's entries"):
+        skip("Perl's entries: " + what, "perl5")
     for what in ("a restricted hash", "a tied hash", "an exception's string", "Perl after them"):
         skip("Perl croaks: " + what, "perl5")
     skip("Perl's temporaries, calls", "perl5")
