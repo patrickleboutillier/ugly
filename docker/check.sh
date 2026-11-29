@@ -1,0 +1,63 @@
+#!/bin/sh
+# Runs docker/hello/ in the image's environment, each language's program
+# through its own interpreter or compiler, and compares what it prints. The
+# Dockerfile runs it last, so an image that builds is one where these work.
+set -eu
+cd "$(dirname "$0")/hello"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+failed=0
+
+check() {    # check NAME EXPECTED COMMAND...
+    name=$1 expected=$2
+    shift 2
+    if actual=$("$@" 2>"$tmp/err") && [ "$actual" = "$expected" ]; then
+        echo "ok   $name"
+    else
+        echo "FAIL $name"
+        printf 'expected:\n%s\ngot:\n%s\n' "$expected" "${actual:-}"
+        cat "$tmp/err"
+        failed=1
+    fi
+}
+
+check python 'HELLO FROM LUA
+Hello World
+2-4-6-8-10' python3 hello.py
+
+check lua 'ugly	5	3
+HELLO FROM JS!!!' lua5.4 hello.lua
+
+check perl '4
+[1, 2, 3, 4]
+1 from perl' perl hello.pl
+
+check js '120
+2026-11-25 2026
+ababab' qjs hello.js
+
+check java '4.0
+6
+HELLO FROM LUA' java Hello.java
+
+check dotnet '3
+{
+  "scores": [
+    3,
+    1,
+    4
+  ]
+}
+6
+HELLO FROM LUA' dotnet run --project dotnet --artifacts-path "$tmp/dotnet"
+
+ghc -v0 -dynamic -threaded -package ugly -outputdir "$tmp/hs" -o "$tmp/hello" Hello.hs
+check haskell '6
+42' "$tmp/hello"
+
+# A C host: the example, compiled against the headers and the library.
+cc -o "$tmp/polyglot" ../../examples/polyglot.c -I../../include -L../../build/src -lugly
+check c 'sqrt(2) = 1.4142135623731
+[python] ValueError: math domain error' "$tmp/polyglot"
+
+exit $failed

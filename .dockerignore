@@ -1,0 +1,14 @@
+# What a clean checkout doesn't have (see .gitignore): the image builds from
+# the sources alone, as CI does.
+.git
+build*/
+_build*/
+.artifacts/
+stuff/
+# Docker's patterns don't tell directories from files: keep the wraps.
+subprojects/*
+!subprojects/*.wrap
+!subprojects/packagefiles
+**/__pycache__/
+**/bin/
+**/obj/
