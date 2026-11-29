@@ -740,6 +740,12 @@ language, in `tests/<lang>/` (the mock's are built in). v1's
   without them.
 - `stringify(x)` is the language's stringification of x, and a counter's
   is `counter(<count>)` (§2).
+- Entries (§2): `make_table()` is the language's dictionary holding
+  `{ "one": 1, "two": 2, 3: "three" }` (the last under `"3"` where keys are
+  strings); `table_method()` names a method every such table has, or is
+  null where tables have none; `entry_of(t, k)` reads t's entry under k in
+  the language's own idiom for a foreign collection (`t[k]`, `$t->{$k}`,
+  `getEntry`).
 
 Type names are whatever `describe` reports, in the language's own terms.
 Lua uses each metatable's `__name`, so the fixtures set them.
@@ -761,7 +767,7 @@ pairwise run is where "2N composes" actually gets proven. The groups:
 | lifecycle | capabilities are honoured; runtime delete makes outstanding handles stale; unload is refused while runtimes are alive; restart is tested only with `RESTARTABLE` |
 | entries | core maps (entries are members, string keys); a table's `ENTRIES`, `entry_count`, `get_entry` (a string key, one that isn't there, one that isn't a string), `entry_keys`; `set_entry` (new and existing), `delete_entry` (twice), an object as a key, or all refused where tables don't change; an entry named like the table's method is apart from it; an object that isn't a table has none |
 | iterators | core lists; `ITERABLE`; one at a time, then the end (twice); batches; nothing produced ahead (`produced()`); `want`; an infinite iterator, freed when released early; the values before an error, then the error; the language's loop over its own and over a core list, stopping early; `to_string` and `stringify` of a counter |
-| pairwise | values, identity, calls, caught and rethrown errors, and alternating recursion between two languages; deleting one language's runtime while the other holds its values |
+| pairwise | values, identity, calls, caught and rethrown errors, iteration, entries (A's idiom reads B's table, and sees an entry set since) and alternating recursion between two languages; deleting one language's runtime while the other holds its values |
 | memory | the whole suite under the valgrind setup: no errors and no leaks |
 
 ## 10. The languages

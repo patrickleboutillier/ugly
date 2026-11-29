@@ -90,6 +90,8 @@ sub stringify { return "$_[0]" }
 # Entries (contract §2): a hash, whose keys are strings. A hash that isn't an object has no methods.
 sub make_table { return { one => 1, two => 2, 3 => 'three' } }
 sub table_method { return undef }
+# A keyed collection's entry, Perl's way: a hash's, or a foreign collection's through the same syntax.
+sub entry_of { my ($t, $k) = @_ ; return $t->{$k} }
 
 
 package conformance::Point ;

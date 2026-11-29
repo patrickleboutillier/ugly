@@ -908,6 +908,36 @@ static ugly_status mock_str(ugly_ctx *ctx, mock_rt *m, const mval *v, mval *out)
 }
 
 
+/* entry_of(t, k): t's entry under k, a table's own or a foreign collection's. */
+static ugly_status f_entry_of(ugly_ctx *ctx, mock_rt *m, mval *a, size_t n, mval *ret){
+	ARGS(2) ;
+	if ((a[0].kind == UGLY_HANDLE)&&(a[0].as.o->kind == M_TABLE)){
+		long i = table_find(ctx, a[0].as.o, &a[1]) ;
+		if (i < 0){
+			return raise(ctx, m, "KeyError", "no such entry") ;
+		}
+		*ret = mval_copy(&a[0].as.o->vals[i]) ;
+		return UGLY_OK ;
+	}
+	if ((a[0].kind != UGLY_HANDLE)||(a[0].as.o->kind != M_PROXY)){
+		return raise(ctx, m, "TypeError", "entry_of wants a keyed collection") ;
+	}
+	ugly_val k, r = ugly_null() ;
+	ugly_status st = from_native(ctx, m, &a[1], UGLY_ANY, &k) ;
+	if (st != UGLY_OK){
+		return st ;
+	}
+	st = ugly_get_entry(ctx, a[0].as.o->h, k, UGLY_ANY, &r) ;
+	ugly_val_release(ctx, &k) ;
+	if (st != UGLY_OK){
+		return st ;     /* the error stays in ctx, unchanged (rule 7) */
+	}
+	st = to_native(ctx, m, r, ret) ;
+	ugly_val_release(ctx, &r) ;
+	return st ;
+}
+
+
 /* stringify(x): x as the mock makes it a string. */
 static ugly_status f_stringify(ugly_ctx *ctx, mock_rt *m, mval *a, size_t n, mval *ret){
 	ARGS(1) ;
@@ -938,6 +968,7 @@ static const struct { const char *name ; mock_fn fn ; } functions[] = {
 	{ "stringify", f_stringify },
 	{ "make_table", f_make_table },
 	{ "table_method", f_table_method },
+	{ "entry_of", f_entry_of },
 } ;
 #define NFUNCTIONS (sizeof(functions) / sizeof(functions[0]))
 

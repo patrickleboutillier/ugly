@@ -126,3 +126,5 @@ export function stringify(x) { return String(x); }
 // Entries (contract §2): a Map, and a method every Map has.
 export function make_table() { return new Map([["one", 1], ["two", 2], [3, "three"]]); }
 export function table_method() { return "keys"; }
+// A keyed collection's entry, JS's way: a Map's get(), a foreign collection's as a property.
+export function entry_of(t, k) { return t instanceof Map ? t.get(k) : t[k]; }
