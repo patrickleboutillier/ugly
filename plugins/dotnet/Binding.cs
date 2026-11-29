@@ -126,7 +126,7 @@ unsafe struct PluginTable {
     public byte** Options;
     public nint CallOpts, InvokeOpts, NewOpts;
     public nint Iter, Next, ToStr;     // ABI 5
-    public nint GetEntry, SetEntry, DeleteEntry, EntryCount, EntryKeys;     // ABI 6 (not implemented yet: null)
+    public nint GetEntry, SetEntry, DeleteEntry, EntryCount, EntryKeys;     // ABI 6
 }
 
 static unsafe class Binding {
@@ -245,6 +245,11 @@ static unsafe class Binding {
         t->Iter = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, int>)&Bridge.Iter;
         t->Next = (nint)(delegate* unmanaged<nint, nint, nint, int, Val*, nuint, nuint*, int>)&Bridge.Next;
         t->ToStr = (nint)(delegate* unmanaged<nint, nint, nint, Val*, int>)&Bridge.ToStr;
+        t->GetEntry = (nint)(delegate* unmanaged<nint, nint, nint, Val, int, Val*, int>)&Bridge.GetEntry;
+        t->SetEntry = (nint)(delegate* unmanaged<nint, nint, nint, Val, Val, int>)&Bridge.SetEntry;
+        t->DeleteEntry = (nint)(delegate* unmanaged<nint, nint, nint, Val, int>)&Bridge.DeleteEntry;
+        t->EntryCount = (nint)(delegate* unmanaged<nint, nint, nint, long*, int>)&Bridge.EntryCount;
+        t->EntryKeys = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, int>)&Bridge.EntryKeys;
         return t;
     }
 }

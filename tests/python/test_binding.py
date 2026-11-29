@@ -466,6 +466,26 @@ else:
     skip("a JS Map as a dict", "js")
     skip("a JS Map's entries and members", "js")
 
+# A C# dictionary is a keyed collection, with the members any object has; an ExpandoObject's keys are both.
+if "dotnet" in built:
+    t = ugly.module("dotnet", "conformance").make_table()
+    t["four"] = 4
+    del t["one"]
+    ok(t[3] == "three" and t["four"] == 4 and "one" not in t and len(t) == 3 and t.Count == 3 and t.ContainsKey("two"),
+        f"a C# dictionary as a dict: p[3], p[k] = v, del p[k], len(p); p.Count and p.ContainsKey are its members: {list(t.keys())}")
+    try:
+        t["Count"]
+        ok(False, "a C# dictionary's property isn't an entry")
+    except KeyError:
+        ok(True, "a C# dictionary's property isn't an entry")
+    x = ugly.module("dotnet", "System.Dynamic.ExpandoObject")()
+    x.name = "ugly"
+    x["size"] = 3
+    ok(x["name"] == "ugly" and x.size == 3 and len(x) == 2, "an ExpandoObject's keys are its members and its entries: p.name, p['name']")
+else:
+    for what in ("a C# dictionary as a dict", "a C# dictionary's property", "an ExpandoObject"):
+        skip(what, "dotnet")
+
 # Options took effect, and can't change once a language has started.
 ok(ugly.module("lua", "ugly_configured").where == "configured", "configure('lua', path=...): Lua finds the module")
 ok(ugly.eval("lua", "return package.cpath").startswith("/configured/?.so;"), "  ... and cpath comes first in package.cpath")
