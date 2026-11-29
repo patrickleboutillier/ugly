@@ -68,6 +68,14 @@ A foreign value is a proxy object, one per value (`===` is identity).
   `ugly.setEntry(p, key, value)` and `ugly.deleteEntry(p, key)` take any
   key and mean the entry, and `ugly.entries(p)` is an array of
   `[key, value]` (`new Map(ugly.entries(p))`).
+- **A `Map` is a keyed collection** to the other languages (`ENTRIES`), and
+  so is an instance of a class that extends it: a Python program reads
+  `m[3]`, a Perl one `$m->{k}`. Its keys are any value and compare as a
+  `Map` compares them (3 and 3.0 are one key, 3 and `"3"` two, an object
+  only itself); `entry_keys` gives them in insertion order. Its methods
+  and `size` stay its members: the key `"get"` is an entry, `get` the
+  method. A plain object has members only: `{a: 1}` is a record, not a
+  dictionary.
 - A symbol names no foreign member: `p[Symbol()] = v` is a `TypeError`.
 - `delete p.k` removes the foreign member (false, so a `TypeError` in
   strict code, where its members are fixed). `delete p[0]` is refused: it
