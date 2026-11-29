@@ -24,7 +24,7 @@
 
 #include "ugly_plugin.h"
 
-#define BRIDGE_ABI 7     /* Ugly.Plugin.bridgeAbi */
+#define BRIDGE_ABI 8     /* Ugly.Plugin.bridgeAbi */
 
 #ifndef UGLY_BINDING
 /* libugly_rts.so */
@@ -58,6 +58,11 @@ extern ugly_status ugly_hs_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind
 	size_t *got) ;
 extern ugly_status ugly_hs_to_string(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val *out) ;
 /* Mutable values (an IORef behind a box), and constructors. */
+extern ugly_status ugly_hs_get_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ugly_val *key, ugly_kind want,
+	ugly_val *out) ;
+extern ugly_status ugly_hs_put_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ugly_val *key, const ugly_val *v) ;
+extern ugly_status ugly_hs_entry_count(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out) ;
+extern ugly_status ugly_hs_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out) ;
 extern ugly_status ugly_hs_set_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name, const ugly_val *v) ;
 extern ugly_status ugly_hs_set_index(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t i, const ugly_val *v) ;
 extern ugly_status ugly_hs_splice(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t offset, int64_t remove,
@@ -401,6 +406,16 @@ static ugly_status hs_set_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ch
 static ugly_status hs_set_index(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t i, ugly_val v){
 	return ugly_hs_set_index(ctx, rt, ref, i, &v) ;
 }
+/* Entries: a key and a value too; a delete is a put of no value. */
+static ugly_status hs_get_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_kind want, ugly_val *out){
+	return ugly_hs_get_entry(ctx, rt, ref, &key, want, out) ;
+}
+static ugly_status hs_set_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_val v){
+	return ugly_hs_put_entry(ctx, rt, ref, &key, &v) ;
+}
+static ugly_status hs_delete_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key){
+	return ugly_hs_put_entry(ctx, rt, ref, &key, NULL) ;
+}
 static ugly_status hs_delete_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name){
 	(void)ref ;
 	(void)name ;
@@ -445,6 +460,11 @@ static const ugly_plugin plugin = {
 	.iter = ugly_hs_iter,
 	.next = ugly_hs_next,
 	.to_string = ugly_hs_to_string,
+	.get_entry = hs_get_entry,
+	.set_entry = hs_set_entry,
+	.delete_entry = hs_delete_entry,
+	.entry_count = ugly_hs_entry_count,
+	.entry_keys = ugly_hs_entry_keys,
 } ;
 
 

@@ -3,10 +3,10 @@
 -- | The types values cross as, both ways (Ugly.Value has the classes,
 -- Ugly.Marshal the conversions to and from C).
 module Ugly.Types
-  ( Value (..), Box (..), Info (..), Members (..), Elems (..), Iteration (..), Arg (..), Conv
+  ( Value (..), Box (..), Info (..), Members (..), Elems (..), Entries (..), Iteration (..), Arg (..), Conv
   , Want (..), Call (..), Refused (..), plainCall
   , Foreign (..), ForeignError (..), UglyException (..)
-  , info, fixedMembers, fixedElems
+  , info, fixedMembers, fixedElems, fixedEntries
   ) where
 
 import Control.Exception (Exception (..), evaluate)
@@ -83,6 +83,7 @@ data Info = Info
   , infoMethods :: Maybe (String -> Maybe Value)   -- ^ for invoke: functions taking this value last
   , infoNew :: Bool                 -- ^ INSTANTIABLE: a constructor, which new calls
   , infoIter :: Maybe Iteration     -- ^ ITERABLE
+  , infoEntries :: Maybe Entries    -- ^ ENTRIES
   }
 
 -- | Iteration (contract §2): an iterable makes an iterator (a list does,
@@ -92,7 +93,7 @@ data Iteration = Iterable (IO Box) | Iterator (IO (Maybe Value))
 
 -- | A box with nothing but a type name.
 info :: String -> Info
-info ty = Info ty Nothing Nothing Nothing Nothing Nothing False Nothing
+info ty = Info ty Nothing Nothing Nothing Nothing Nothing False Nothing Nothing
 
 -- | Members, read (and, for a mutable value, written) in IO.
 data Members = Members
@@ -120,6 +121,22 @@ data Elems = Elems
 -- when asked: an infinite list has none, but its elements can be read.
 fixedElems :: Int -> (Int -> Maybe Value) -> Elems
 fixedElems n at = Elems (evaluate n) (return . at) Nothing
+
+-- | Entries (contract §2): a keyed collection's, by key, apart from its
+-- members. A key is an argument, converted to the collection's key type; one
+-- it can't hold isn't there.
+data Entries = Entries
+  { entriesCount :: IO Int
+  , entriesKeys :: IO [Value]                  -- ^ in the collection's own order
+  , entriesGet :: Arg -> IO (Maybe Value)      -- ^ Nothing: no such entry
+    -- | Nothing: immutable. Otherwise, for a key: set it to a value, or
+    -- delete it (Nothing; a key that isn't there is not an error).
+  , entriesPut :: Maybe (Arg -> Maybe Arg -> Conv (IO ()))
+  }
+
+-- | An immutable collection's entries.
+fixedEntries :: [Value] -> (Arg -> IO (Maybe Value)) -> Entries
+fixedEntries keys get = Entries (evaluate (length keys)) (return keys) get Nothing
 
 -- | An argument, as passed: a primitive, a Haskell value (a handle whose
 -- home is this runtime, or a value already in Haskell), or a foreign

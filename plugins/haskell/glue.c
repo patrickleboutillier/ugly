@@ -14,7 +14,8 @@ _Static_assert(UGLY_OK == 0 && UGLY_ERR_RAISED == 1 && UGLY_ERR_TYPE == 2 && UGL
 _Static_assert(UGLY_ANY == 0 && UGLY_NULL == 1 && UGLY_BOOL == 2 && UGLY_INT == 3 && UGLY_DOUBLE == 4
 	&& UGLY_STRING == 5 && UGLY_BYTES == 6 && UGLY_HANDLE == 7, "Ugly.Native's kinds") ;
 _Static_assert(UGLY_TRAIT_MEMBERS == 1 && UGLY_TRAIT_ELEMENTS == 2 && UGLY_TRAIT_CALLABLE == 4
-	&& UGLY_TRAIT_INSTANTIABLE == 8 && UGLY_TRAIT_FIXED_SIZE == 16 && UGLY_TRAIT_ITERABLE == 32, "Ugly.Native's traits") ;
+	&& UGLY_TRAIT_INSTANTIABLE == 8 && UGLY_TRAIT_FIXED_SIZE == 16 && UGLY_TRAIT_ITERABLE == 32
+	&& UGLY_TRAIT_ENTRIES == 64, "Ugly.Native's traits") ;
 
 
 void ugly_hs_set_null(ugly_val *v){
@@ -154,6 +155,19 @@ size_t ugly_hs_val_size(void){
 
 ugly_val *ugly_hs_val_at(ugly_val *vals, size_t i){
 	return &vals[i] ;
+}
+
+/* Entries: the core takes a key and a value by value, Haskell passes pointers. */
+ugly_status ugly_hs_out_get_entry(ugly_ctx *ctx, ugly_handle h, const ugly_val *key, ugly_kind want, ugly_val *out){
+	return ugly_get_entry(ctx, h, *key, want, out) ;
+}
+
+ugly_status ugly_hs_out_set_entry(ugly_ctx *ctx, ugly_handle h, const ugly_val *key, const ugly_val *v){
+	return ugly_set_entry(ctx, h, *key, *v) ;
+}
+
+ugly_status ugly_hs_out_delete_entry(ugly_ctx *ctx, ugly_handle h, const ugly_val *key){
+	return ugly_delete_entry(ctx, h, *key) ;
 }
 
 /* Borrowed: for arguments, valid during the call. */

@@ -11,6 +11,7 @@ import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar
 import Control.Monad (forM, forM_, unless)
 import Data.IORef
+import qualified Data.Map as M
 import Foreign.C.Types (CInt (..))
 import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
@@ -103,6 +104,34 @@ main = do
       d <- Ugly.eval "python" "{'a': 1}"
       txt <- Ugly.toString d
       ok tap (txt == "{'a': 1}") "Ugly.toString: Python's str() of a dict"
+      -- Entries (contract §2): a foreign keyed collection by key, and as a Map.
+      dict <- Ugly.eval "python" "{'one': 1, 'two': 2, 3: 'three', 'keys': 4}"
+      one <- Ugly.entry dict "one"
+      three <- Ugly.entry dict 3
+      none <- Ugly.entry dict "nope"
+      ok tap (one == Just (1 :: Int) && three == Just ("three" :: String) && none == (Nothing :: Maybe Int))
+        "Ugly.entry: a Python dict's entries by a string and by an int; Nothing for one that isn't there"
+      Ugly.deleteEntry dict 3
+      Ugly.deleteEntry dict 3
+      Ugly.setEntry dict "five" 5
+      count <- Ugly.entryCount dict
+      ks <- Ugly.entryKeys dict
+      shadowed <- Ugly.entry dict "keys"
+      ok tap (count == 4 && ks == ["one", "two", "keys", "five" :: String] && shadowed == Just (4 :: Int))
+        ("setEntry, deleteEntry (twice), entryCount, entryKeys; the key \"keys\" is an entry: " ++ show ks)
+      (asMap :: M.Map String Int) <- Ugly.fromValue (Ugly.toValue dict)
+      ok tap (M.toList asMap == [("five", 5), ("keys", 4), ("one", 1), ("two", 2 :: Int)])
+        "a Python dict taken as a Map String Int"
+      notMap <- throws (\(_ :: SomeException) -> True) (Ugly.eval "python" "[1, 2]" >>= \(m :: M.Map String Int) -> evaluate (M.size m))
+      ok tap notMap "a value that isn't a keyed collection isn't a Map"
+      look <- Ugly.eval "python" "lambda m: [m['b'], len(m), sorted(m.keys()), 'c' in m]"
+      seen <- Ugly.callValue look [Ugly.toValue (M.fromList [("a", 1), ("b", 2 :: Int)] :: M.Map String Int)]
+      seenText <- Ugly.toString (seen :: Ugly.Foreign)
+      ok tap (seenText == "[2, 2, ['a', 'b'], False]") ("a Haskell Map in Python: m['b'], len(m), keys(), in: " ++ seenText)
+      byInt <- Ugly.eval "python" "lambda m: m[2]"
+      two <- Ugly.callValue byInt [Ugly.toValue (M.fromList [(1, "one"), (2, "two")] :: M.Map Int String)]
+      ok tap (two == ("two" :: String)) "a Map Int String: its keys are ints"
+
       total <- Ugly.eval "python" "lambda xs: sum(xs)"
       s' <- Ugly.callValue total [Ugly.toValue [1 .. 4 :: Int]]
       ok tap (s' == (10 :: Int)) "Python's sum() over a Haskell list: its iteration"

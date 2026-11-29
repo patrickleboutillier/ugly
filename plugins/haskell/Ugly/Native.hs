@@ -12,7 +12,7 @@ module Ugly.Native
   , ok, errRaised, errType, errNotFound, errNotCapable, errStale, errNotSupported, errNotImplemented, errNoMem
   , noHandle
   , kAny, kNull, kBool, kInt, kDouble, kString, kBytes, kHandle
-  , traitMembers, traitElements, traitCallable, traitInstantiable, traitFixedSize, traitIterable
+  , traitMembers, traitElements, traitCallable, traitInstantiable, traitFixedSize, traitIterable, traitEntries
   , c_ugly_export, c_ugly_fail, c_ugly_raise_native
   , c_ugly_val_set_string, c_ugly_val_set_bytes
   , c_set_null, c_set_bool, c_set_int, c_set_double, c_set_handle, c_names
@@ -23,6 +23,7 @@ module Ugly.Native
   , c_ugly_dup, c_ugly_release, c_ugly_val_release
   , c_ugly_call, c_ugly_invoke, c_ugly_get_member, c_ugly_get_index, c_ugly_length, c_ugly_member_names
   , c_ugly_describe, c_ugly_iter, c_ugly_next, c_ugly_to_string
+  , c_get_entry, c_set_entry, c_delete_entry, c_ugly_entry_count, c_ugly_entry_keys
   , c_ugly_take_error, c_ugly_restore_error, c_ugly_error_free, c_ugly_error_payload, c_ugly_raise_handle
   , c_ugly_error_status, c_ugly_error_language, c_ugly_error_type, c_ugly_error_message
     -- the binding
@@ -69,13 +70,14 @@ kHandle = 7
 noHandle :: Handle
 noHandle = 0
 
-traitMembers, traitElements, traitCallable, traitInstantiable, traitFixedSize, traitIterable :: Word32
+traitMembers, traitElements, traitCallable, traitInstantiable, traitFixedSize, traitIterable, traitEntries :: Word32
 traitMembers = 1
 traitElements = 2
 traitCallable = 4
 traitInstantiable = 8
 traitFixedSize = 16
 traitIterable = 32
+traitEntries = 64
 
 foreign import ccall safe "ugly_export"
   c_ugly_export :: Ptr Ctx -> Ptr Rt -> Ptr () -> CUIntPtr -> Ptr Handle -> IO Status
@@ -140,6 +142,13 @@ foreign import ccall safe "ugly_iter" c_ugly_iter :: Ptr Ctx -> Handle -> Ptr Ha
 foreign import ccall safe "ugly_next"
   c_ugly_next :: Ptr Ctx -> Handle -> Kind -> Ptr Val -> CSize -> Ptr CSize -> IO Status
 foreign import ccall safe "ugly_to_string" c_ugly_to_string :: Ptr Ctx -> Handle -> Ptr Val -> IO Status
+-- Entries: glue.c passes the key and the value, which the core takes by value.
+foreign import ccall safe "ugly_hs_out_get_entry"
+  c_get_entry :: Ptr Ctx -> Handle -> Ptr Val -> Kind -> Ptr Val -> IO Status
+foreign import ccall safe "ugly_hs_out_set_entry" c_set_entry :: Ptr Ctx -> Handle -> Ptr Val -> Ptr Val -> IO Status
+foreign import ccall safe "ugly_hs_out_delete_entry" c_delete_entry :: Ptr Ctx -> Handle -> Ptr Val -> IO Status
+foreign import ccall safe "ugly_entry_count" c_ugly_entry_count :: Ptr Ctx -> Handle -> Ptr Int64 -> IO Status
+foreign import ccall safe "ugly_entry_keys" c_ugly_entry_keys :: Ptr Ctx -> Handle -> Ptr Handle -> IO Status
 
 foreign import ccall unsafe "ugly_take_error" c_ugly_take_error :: Ptr Ctx -> IO (Ptr Err)
 foreign import ccall unsafe "ugly_restore_error" c_ugly_restore_error :: Ptr Ctx -> Ptr Err -> IO Status

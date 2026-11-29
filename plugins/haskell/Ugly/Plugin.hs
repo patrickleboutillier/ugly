@@ -40,7 +40,7 @@ import Ugly.Value
 
 -- | haskell.c's BRIDGE_ABI: the two sides must come from the same build.
 bridgeAbi :: CInt
-bridgeAbi = 7
+bridgeAbi = 8
 
 -- | A runtime. Modules are libraries, loaded once per process (haskell.c),
 -- so a runtime has no state yet.
@@ -73,7 +73,7 @@ hsDescribe ctx rt ref traits typeName' = guarded ctx rt $ do
   -- before asking for a length that may not return ([0..]).
   let fixed = maybe 0 (maybe traitFixedSize (const 0) . elemsSplice) (infoElems i)
   poke traits (has infoMembers traitMembers + has infoElems traitElements + has infoCall traitCallable
-    + (if infoNew i then traitInstantiable else 0) + fixed + has infoIter traitIterable)
+    + (if infoNew i then traitInstantiable else 0) + fixed + has infoIter traitIterable + has infoEntries traitEntries)
   setText ctx typeName' (T.pack (infoType i))
 
 -- | A box's members, or a refusal.
@@ -262,6 +262,50 @@ hsNext ctx rt ref want out maxN got = do
               st <- put ctx rt want v p
               if st /= ok then return st else poke got (n + 1) >> loop step (n + 1)
 
+-- Entries (contract §2): a keyed collection's, by key.
+
+withEntries :: Ptr Ctx -> Ptr Rt -> Ptr () -> (Entries -> IO Status) -> IO Status
+withEntries ctx rt ref k = do
+  Box _ inf <- deref ref
+  case infoEntries inf of
+    Just es -> k es
+    Nothing -> failWith ctx rt errNotCapable "TypeError" ("a value of type " ++ infoType inf ++ " has no entries")
+
+hsGetEntry :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Val -> Kind -> Ptr Val -> IO Status
+hsGetEntry ctx rt ref key want out = guarded ctx rt $ withEntries ctx rt ref $ \es -> do
+  arg <- readArg ctx rt key
+  r <- either (const (return Nothing)) (entriesGet es) arg
+  case r of
+    Just v -> put ctx rt want v out
+    Nothing -> failWith ctx rt errNotFound "KeyError" "no such entry"
+
+-- | Sets an entry, or deletes it (v is NULL). An immutable collection
+-- refuses both (NOT_CAPABLE); a key it can't hold is a TypeError to set,
+-- and not an error to delete.
+hsPutEntry :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Val -> Ptr Val -> IO Status
+hsPutEntry ctx rt ref key v = guarded ctx rt $ withEntries ctx rt ref $ \es -> case entriesPut es of
+  Nothing -> failWith ctx rt errNotCapable "TypeError" "Haskell values are immutable"
+  Just change -> do
+    k <- readArg ctx rt key
+    val <- if v == nullPtr then return (Right Nothing) else fmap Just <$> readArg ctx rt v
+    case (do k' <- k; v' <- val; change k' v') of
+      Left why
+        | v == nullPtr -> return ok
+        | otherwise -> failWith ctx rt errType "TypeError" why
+      Right (_, run) -> run >> return ok
+
+hsEntryCount :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Int64 -> IO Status
+hsEntryCount ctx rt ref out = guarded ctx rt $ withEntries ctx rt ref $ \es -> do
+  n <- entriesCount es
+  poke out (fromIntegral n)
+  return ok
+
+-- | An iterator over the keys as they are now.
+hsEntryKeys :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Handle -> IO Status
+hsEntryKeys ctx rt ref out = guarded ctx rt $ withEntries ctx rt ref $ \es -> do
+  it <- entriesKeys es >>= iterator
+  export ctx rt it out
+
 -- | show: a box's text. A type without Show has none (NOT_SUPPORTED).
 hsToString :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Val -> IO Status
 hsToString ctx rt ref out = guarded ctx rt $ do
@@ -307,4 +351,8 @@ foreign export ccall "ugly_hs_call" hsCall :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr
 foreign export ccall "ugly_hs_iter" hsIter :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Handle -> IO Status
 foreign export ccall "ugly_hs_next" hsNext :: Ptr Ctx -> Ptr Rt -> Ptr () -> Kind -> Ptr Val -> CSize -> Ptr CSize -> IO Status
 foreign export ccall "ugly_hs_to_string" hsToString :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Val -> IO Status
+foreign export ccall "ugly_hs_get_entry" hsGetEntry :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Val -> Kind -> Ptr Val -> IO Status
+foreign export ccall "ugly_hs_put_entry" hsPutEntry :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Val -> Ptr Val -> IO Status
+foreign export ccall "ugly_hs_entry_count" hsEntryCount :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Int64 -> IO Status
+foreign export ccall "ugly_hs_entry_keys" hsEntryKeys :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Handle -> IO Status
 foreign export ccall "ugly_hs_invoke" hsInvoke :: Ptr Ctx -> Ptr Rt -> Ptr () -> CString -> Ptr Val -> CSize -> CString -> Kind -> Ptr Val -> IO Status

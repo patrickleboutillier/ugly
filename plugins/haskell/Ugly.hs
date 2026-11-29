@@ -24,6 +24,8 @@ module Ugly
   , Value (..), Foreign, ToUgly (..), FromUgly, toValue, fromValue
     -- * Operations on a foreign value
   , call, call_, invoke, invoke_, get, index, size, members, typeOf
+    -- * A foreign keyed collection's entries
+  , entry, setEntry, deleteEntry, entryCount, entryKeys
     -- * Iteration and strings
   , toList, iter, next, toString
     -- * Any callable value, Haskell's own or foreign
@@ -124,6 +126,34 @@ members = foreignNames
 -- | Its type's name, in its own language.
 typeOf :: Foreign -> IO String
 typeOf = foreignType
+
+-- | A keyed collection's entry under a key (contract §2: a Python dict's,
+-- a Lua table's, a Perl hash's, a JS Map's), or Nothing if it isn't there.
+-- The key is any Value, compared by the collection's own language. Entries
+-- are apart from members: a dict's key "keys" is an entry, its method a
+-- member ('get').
+--
+-- > d <- Ugly.eval "python" "{'one': 1, 2: 'two'}" :: IO Foreign
+-- > one <- Ugly.entry d "one" :: IO (Maybe Int)       -- Just 1
+-- > m <- Ugly.fromValue (Ugly.toValue d) :: IO (Map String Int)   -- or the whole of it, as a Map
+entry :: FromUgly r => Foreign -> Value -> IO (Maybe r)
+entry f key = foreignEntry f key >>= traverse fromValue
+
+-- | Sets the entry under a key.
+setEntry :: Foreign -> Value -> Value -> IO ()
+setEntry = foreignSetEntry
+
+-- | Removes the entry under a key; one that isn't there is not an error.
+deleteEntry :: Foreign -> Value -> IO ()
+deleteEntry = foreignDeleteEntry
+
+-- | How many entries it has.
+entryCount :: Foreign -> IO Int
+entryCount = foreignEntryCount
+
+-- | Its keys, in its own order.
+entryKeys :: FromUgly k => Foreign -> IO [k]
+entryKeys f = foreignEntryKeys f >>= mapM fromValue
 
 -- | Its own iteration (ugly_iter, contract §2) as a lazy list, like
 -- hGetContents: each cell, when forced, is one step, its element converted
