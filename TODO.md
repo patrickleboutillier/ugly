@@ -8,18 +8,19 @@ behind each item; what's done is listed at the end. The contract,
 
 The goal: people can play with UGLY from several languages. In this order.
 
-1. **A Docker image**, rather than a binary package per distribution: one
-   image with every language built, from what CI already installs
-   (`.github/workflows/ci.yml`). It replaces the "Packages" item under
-   "Engineering", and makes "Install layout" matter less.
-2. **A release** (2.8.0: the API grew, and behaviour changed) once the split
-   is whole, so that what people download has the review's fixes. Only when
-   the author asks.
+1. **A release** (2.8.0: the API grew, and behaviour changed), so that what
+   people download has the review's fixes, and so that the Docker image is
+   published (`ghcr.io/patrickleboutillier/ugly`; a package pushed for the
+   first time is private until it's made public in its settings on
+   GitHub). Only when the author asks.
 
 Done from the same list: the first-hour papercuts (#82), resizing and
 deleting from Python and JS (#83), and the members/entries split (#84 and
 the pull requests after it, done 2026-11-29: every language has `ENTRIES`,
-every binding reads them, and the pairwise suite checks each pair).
+every binding reads them, and the pairwise suite checks each pair), and the
+Docker image (2026-11-29: `Dockerfile`, `docker/`, built by
+`.github/workflows/docker.yml`; it keeps the build tree and installs
+nothing, so "Install layout" below is still open).
 
 Still open by choice, to decide when they come up: `isa`, `can`, `DOES` and
 `VERSION` on a Perl proxy are Perl's own; `bool()` of an empty foreign
@@ -215,7 +216,10 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 - [ ] **NuGet packages for .NET modules.** A .NET program has its packages
   already; C# reached from another language finds assemblies on the module
   path only. Resolving a package's dependencies (`*.deps.json`) would let
-  `ugly.module("dotnet", ...)` use NuGet libraries directly.
+  `ugly.module("dotnet", ...)` use NuGet libraries directly. Until then,
+  `dotnet publish` of a project that references the package makes a
+  directory the module path takes (doc/languages/dotnet.md, "Using a NuGet
+  package").
 - [ ] **.NET's lazy signal handlers.** Starting the CLR leaves the host's
   signals alone, but C# code that uses `Console` or `Process` makes .NET's
   System.Native install terminal and child-process handlers (SIGCHLD,
@@ -252,14 +256,17 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   8 µs per call with 4 threads). Nothing UGLY can do short of a
   free-threaded CPython (3.13t), but a binding could offer a batch call
   (many calls under one GIL hold).
-- [ ] **Packages**: `.deb` per Ubuntu LTS (binaries are valid per distro
-  release), then a LuaRocks rock or a Python wheel per binding, if anyone
-  wants them. Releases are source tarballs today.
+- [ ] **Packages**: the Docker image stands in for them. A `.deb` per
+  Ubuntu LTS (binaries are valid per distro release), a LuaRocks rock or a
+  Python wheel per binding, if anyone wants them.
 - [ ] **Install layout.** `meson install` warns that the Python extension's
   destination may not be on `sys.path` under `/usr/local` (set
   `python.platlibdir`, or document `-Dpython.install_env`). The Lua
   bindings go to Lua's own C-module directory from pkg-config
-  (`/usr/lib/<triplet>/lua/<version>`), outside `--prefix`.
+  (`/usr/lib/<triplet>/lua/<version>`), outside `--prefix`. The JS binding
+  and `qjs` aren't installed at all. The Docker image sidesteps all of it
+  with environment variables over the build tree; an install that worked
+  would make it smaller (a build stage, then a runtime stage).
 - [ ] **Attach tests in C.** Attach mode is tested through the binding
   scripts only; a C test that creates a Lua state and attaches to it would
   bring it into the conformance suite.

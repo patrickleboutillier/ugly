@@ -14,6 +14,7 @@ Treat the author as a domain expert on language interop. Discuss design tradeoff
 - `plugins/<lang>/` holds the plugins (mock, lua, python, js, perl5, java, dotnet, haskell), each with its binding in `binding/`. Notes: `plugins/CLAUDE.md` and `plugins/<lang>/CLAUDE.md`. Read a plugin's notes before changing it.
 - `tests/` is the conformance suite (11 groups × 8 plugins), pairwise, the binding tests and the benchmarks; `examples/` are programs run as tests. Notes: `tests/CLAUDE.md`.
 - `doc/languages/<lang>.md` are the user guides, `doc/plugin-guide.md` is for plugin authors, `doc/benchmarks.md` has the measurements, and `doc/design-essay.md` is in the author's first-person voice. `README.md` is the only README.
+- `Dockerfile` and `docker/` are the image with every language built: it keeps the build tree and sets each language's paths in `ENV`, and its build runs the tests and `docker/check.sh` (the hello programs, with their expected output). `.github/workflows/docker.yml` builds it when those files change, and publishes it on a release tag.
 - `TODO.md` has the open work, the 2026-11-27 review's findings, and what's done. `doc/history.md` has the tags, the releases and how to make one, decisions revised, and the 2026 landscape.
 
 ## Rules that are easy to get wrong

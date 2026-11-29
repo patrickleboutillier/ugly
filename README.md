@@ -317,6 +317,52 @@ if (ugly_call(ctx, show.as.h, args, 2, UGLY_STRING, &out) == UGLY_ERR_RAISED){
 }
 ```
 
+## Trying it: the Docker image
+
+The [Dockerfile](Dockerfile) builds UGLY with every language on Ubuntu
+24.04, runs the test suite, and leaves each language pointed at the build:
+
+```sh
+docker build -t ugly .          # about two minutes, once the packages are down; 2.9 GB
+docker run --rm -it ugly        # a shell in /opt/ugly
+```
+
+Inside, `python3`, `lua5.4`, `perl`, `qjs`, `java`, `dotnet` and `ghc` all
+find UGLY with no flags. [docker/hello/](docker/hello/) has a short program
+in each language, using two of the others:
+
+```sh
+cd docker/hello
+python3 hello.py                # Python using Lua and Perl
+lua5.4 hello.lua                # Lua using Python and JavaScript
+perl hello.pl                   # Perl using Python and Java
+qjs hello.js                    # JavaScript using Python and Lua
+java Hello.java                 # Java using Python and Lua
+dotnet run --project dotnet     # C# using Python and Lua
+ghc -dynamic -threaded -package ugly Hello.hs && ./Hello    # Haskell using Python
+```
+
+The image's build runs them and compares what they print
+([docker/check.sh](docker/check.sh)), along with the C example above built
+against the headers and the library. To run your own files, mount them:
+
+```sh
+docker run --rm -it -v "$PWD":/work -w /work ugly python3 script.py
+```
+
+Nothing is installed in the image: it keeps the build tree, in
+`/opt/ugly/build`, and the Dockerfile's `ENV` lists what points each
+language at it (`UGLY_PLUGIN_PATH`, `PYTHONPATH`, `LUA_CPATH`, `PERL5LIB`,
+`CLASSPATH`, `LD_LIBRARY_PATH`, `GHC_PACKAGE_PATH`). Two things aren't on a
+path: `qjs` imports its binding by file name
+(`/opt/ugly/build/plugins/js/binding/ugly.so`), and a .NET project
+references `/opt/ugly/build/plugins/dotnet/Ugly.dll`. It's a full
+development tree too: `meson test -C build` works there.
+
+A release publishes the image as `ghcr.io/patrickleboutillier/ugly`, tagged
+with its version and `latest` ([.github/workflows/docker.yml](.github/workflows/docker.yml)).
+The first one will be 2.8.0; until then, build it from a clone.
+
 ## Languages
 
 Each language has a guide: using UGLY from it, how its values look to the
@@ -420,6 +466,7 @@ laptop (i7-1365U):
 | `plugins/java/` | Java through JNI. One JVM per process; classes are imported by name and their overloads chosen by how well the arguments convert. The helper classes (`ugly.Foreign`, `ugly.ForeignException`, `ugly.Kw`, `ugly.Opts`, `ugly.Bridge`) are `ugly.jar`. `binding/` builds the same source as `libugly_jni.so`, which `ugly.Foreign` loads in a plain `java` program. |
 | `plugins/dotnet/` | C# and .NET, on the CLR through its hosting API (`hostfxr`). One CLR per process; types are imported by full name from loaded assemblies or the module path, overloads are chosen as in Java, and keyword arguments bind to parameters by name. Most of it is C# (`Ugly.dll`), which calls the core through P/Invoke; `Ugly.Foreign` is a `DynamicObject`. `Ugly.dll` is also the binding: a .NET program that references it uses the other languages through `Ugly.Interop`. |
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
+| `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
 | `examples/` | Example programs, run as tests: Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
 | `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
 
@@ -449,9 +496,10 @@ Releases are source tarballs, on the
 [GitHub Releases](https://github.com/patrickleboutillier/ugly/releases)
 page with their checksums. Each one was built and tested by CI from the
 tarball itself (`meson dist`), and includes QuickJS, so it builds without a
-download. There are no binaries: the Python and Perl plugins are tied to the
-exact interpreter they're built against, so they're built where they're
-used.
+download. There are no binary packages: the Python and Perl plugins are tied
+to the exact interpreter they're built against, so they're built where
+they're used. The [Docker image](#trying-it-the-docker-image) is the built
+version, with its interpreters inside.
 
 ## Building and testing
 
@@ -459,7 +507,8 @@ You need a C toolchain, Meson (0.61 or later) and Ninja. Each language
 plugin, and its binding, is built only if its language is found: Lua 5.4 or
 5.3 (`liblua5.4-dev`, `liblua5.3-dev`), CPython 3.10+ (`python3-dev`), Perl 5 (`libperl-dev`)
 a JDK, 21 or later (`openjdk-21-jdk-headless`, found through `javac`),
-a .NET 10 SDK (`dotnet-sdk-10.0`, found through `dotnet`), and GHC 8.8 or
+a .NET 10 SDK (`dotnet-sdk-10.0`, found through `dotnet`; its `libnethost.a`
+links against the C++ runtime, so `g++` too), and GHC 8.8 or
 later with shared libraries (`ghc`). The Haskell example downloads
 music-diatonic from Hackage at setup, checksummed like QuickJS.
 QuickJS is built from source: Meson downloads its pinned release at setup,
@@ -515,7 +564,8 @@ meson test -C build --setup helgrind threads-lua threads-python   # data races
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of it on
 Ubuntu 22.04 and 24.04, the plugin on Lua 5.3, and builds with each
-language left out.
+language left out. The Docker image is built when its own files change
+([.github/workflows/docker.yml](.github/workflows/docker.yml)).
 
 The valgrind setup fails a test on any memory error and on any definite,
 indirect or possible leak, so the tests delete everything they create.

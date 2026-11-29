@@ -166,6 +166,38 @@ your own) becomes a delegate that calls it, and for an interface a
 `DispatchProxy` whose methods invoke the value's by name (its single
 abstract method calls the value itself).
 
+
+### Using a NuGet package
+
+The plugin loads assemblies from directories, and doesn't resolve packages
+(`*.deps.json`; in [TODO.md](../../TODO.md)). `dotnet publish` does: it
+copies a project's packages and their dependencies into one directory,
+which is a module path. A project with nothing but the reference is enough:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Humanizer.Core" Version="2.14.1" />
+  </ItemGroup>
+</Project>
+```
+
+```sh
+dotnet publish -c Release -o lib
+```
+
+```python
+ugly.configure("dotnet", path=["./lib"])
+ugly.module("dotnet", "Humanizer.NumberToWordsExtension").ToWords(1234)
+# 'one thousand two hundred and thirty-four'
+```
+
+A package's own dependencies are found the same way, being in the same
+directory. An extension method is called as the static method it is.
+
 ## .NET values elsewhere
 
 | C# | goes out as | comes back as |
