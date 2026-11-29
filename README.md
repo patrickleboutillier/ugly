@@ -319,12 +319,19 @@ if (ugly_call(ctx, show.as.h, args, 2, UGLY_STRING, &out) == UGLY_ERR_RAISED){
 
 ## Trying it: the Docker image
 
-The [Dockerfile](Dockerfile) builds UGLY with every language on Ubuntu
-24.04, runs the test suite, and leaves each language pointed at the build:
+Each release is published as an image with every language built, on Ubuntu
+24.04, its test suite run, and each language pointed at the build:
 
 ```sh
-docker build -t ugly .          # about two minutes, once the packages are down; 2.9 GB
-docker run --rm -it ugly        # a shell in /opt/ugly
+docker run --rm -it ghcr.io/patrickleboutillier/ugly    # a shell in /opt/ugly
+```
+
+Or build it from a clone with the [Dockerfile](Dockerfile), which is how
+master is tried (about two minutes once the packages are down; 2.9 GB):
+
+```sh
+docker build -t ugly .
+docker run --rm -it ugly
 ```
 
 Inside, `python3`, `lua5.4`, `perl`, `qjs`, `java`, `dotnet` and `ghc` all
@@ -347,7 +354,7 @@ The image's build runs them and compares what they print
 against the headers and the library. To run your own files, mount them:
 
 ```sh
-docker run --rm -it -v "$PWD":/work -w /work ugly python3 script.py
+docker run --rm -it -v "$PWD":/work -w /work ghcr.io/patrickleboutillier/ugly python3 script.py
 ```
 
 Nothing is installed in the image: it keeps the build tree, in
@@ -359,9 +366,9 @@ path: `qjs` imports its binding by file name
 references `/opt/ugly/build/plugins/dotnet/Ugly.dll`. It's a full
 development tree too: `meson test -C build` works there.
 
-A release publishes the image as `ghcr.io/patrickleboutillier/ugly`, tagged
-with its version and `latest` ([.github/workflows/docker.yml](.github/workflows/docker.yml)).
-The first one will be 2.8.0; until then, build it from a clone.
+The published image is tagged with its version and `latest`
+([.github/workflows/docker.yml](.github/workflows/docker.yml)); 2.8.0 is
+the first.
 
 ## Languages
 
