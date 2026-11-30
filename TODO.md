@@ -350,6 +350,11 @@ contract and in the pull requests.
   a character cut by the end of the text and puts U+FFFD for other bytes
   that aren't UTF-8), so Python no longer raises `UnicodeDecodeError` in
   place of the error; a Perl `die` with Latin-1 text keeps its characters.
+- **The relay** (2026-11-30): `examples/relay/`, one call through all
+  seven languages, each leg calling the next; a Python list goes down and
+  comes back as itself, and an exception raised at the bottom comes up
+  through the six others to Python as itself. In README, `doc/docker.md`
+  and the image's checks.
 - **Review fixes, what was left of the crashes** (2026-11-29): Haskell
   checks the C stack on every entry, not only `call` and `invoke`: a lazy
   value whose evaluation calls back (a list of a foreign function's

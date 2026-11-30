@@ -70,6 +70,11 @@ check 'own modules' 'python greets lua
 perl greets lua
 js greets lua' sh -c "cd '$tmp/own' && lua5.4 main.lua"
 
+# The relay: one call through all seven languages, run from the build tree.
+# Its whole output is in README; it checks itself, so its last line is enough.
+check relay 'Python caught its own exception object: True' \
+    sh -c 'out=$(python3 ../../build/examples/relay/relay.py) && printf "%s\n" "$out" | tail -n 1'
+
 # A C host: the example, compiled against the headers and the library.
 cc -o "$tmp/polyglot" ../../examples/polyglot.c -I../../include -L../../build/src -lugly
 check c 'sqrt(2) = 1.4142135623731
