@@ -35,8 +35,6 @@ The crashes, the leaks, the wrong results and the lost errors are fixed (under "
 The eight crashes are fixed (under "Done"). Seen while fixing them, by
 reading only:
 
-- [ ] **Haskell: only `call` and `invoke` check the stack** (`STACK_CHECK`);
-  `get_member`, `new_instance`, `iter` and `next` enter Haskell unchecked.
 - [ ] **Perl: `&ST(1)` handed to `take_kw`/`xs_args`** while converting an
   argument can run a tied `FETCH` that moves perl's stack.
 - [ ] **Perl: what an entry had allocated in C is lost when it croaks**
@@ -361,6 +359,11 @@ contract and in the pull requests.
   a character cut by the end of the text and puts U+FFFD for other bytes
   that aren't UTF-8), so Python no longer raises `UnicodeDecodeError` in
   place of the error; a Perl `die` with Latin-1 text keeps its characters.
+- **Review fixes, what was left of the crashes** (2026-11-29): Haskell
+  checks the C stack on every entry, not only `call` and `invoke`: a lazy
+  value whose evaluation calls back (a list of a foreign function's
+  results) re-entered through `get_index`, `next`, `to_string` or
+  `get_entry` until the stack ran out (a segfault on a 1 MB thread).
 - **First-hour papercuts** (2026-11-27): Java and C# rank `double` first
   for an integer (`Math.signum(2)`, `Math.Round(5)` were "ambiguous");
   Python's buffered output is flushed when its runtime goes and at exit

@@ -11,41 +11,89 @@ static ugly_handle mod ;
 
 
 /*
- * Re-entry on a small stack: apply(cb, n) calls cb, which calls apply
- * again, on a thread with 1 MB (a JVM thread's default). It must end with
- * Haskell's StackOverflow, not with the stack.
+ * Re-entry on a small stack, on a thread with 1 MB (a JVM thread's
+ * default): a callback that enters Haskell again, through any entry point
+ * that can run Haskell code, must end with Haskell's StackOverflow, not with
+ * the stack. CALL: apply(cb, n) calls cb, which calls apply again. The
+ * others make one lazy value whose evaluation calls cb, cb(n) reading the
+ * part that calls cb(n + 1): mappedEach(cb) is [[cb 0], [cb 1], ...], read
+ * with get_index, next or to_string, and mappedTable(cb) maps "n" to cb n,
+ * read with get_entry.
  */
-static _Thread_local ugly_handle deep_apply, deep_self ;
+enum deep_mode { DEEP_CALL, DEEP_INDEX, DEEP_NEXT, DEEP_STRING, DEEP_ENTRY } ;
+static const char *const deep_names[] = { "call", "get_index", "next", "to_string", "get_entry" } ;
+static _Thread_local ugly_handle deep_fn, deep_self, deep_lazy ;
+static _Thread_local enum deep_mode deep_mode ;
 static ugly_status deep_st ;
 static char deep_type[64] ;
 static int deepest ;
 
 static ugly_status deeper(ugly_ctx *c, void *data, const ugly_val *args, size_t nargs, ugly_kind want, ugly_val *out){
-	(void)data ; (void)nargs ;
-	deepest = (int)args[0].as.i ;
-	ugly_val a[2] = { ugly_hval(deep_self), ugly_int(args[0].as.i + 1) } ;
-	return ugly_call(c, deep_apply, a, 2, want, out) ;
+	(void)data ; (void)nargs ; (void)want ;
+	int64_t n = args[0].as.i + 1 ;
+	deepest = (int)n ;
+	if (deep_mode == DEEP_CALL){
+		ugly_val a[2] = { ugly_hval(deep_self), ugly_int(n) } ;
+		return ugly_call(c, deep_fn, a, 2, UGLY_INT, out) ;
+	}
+	ugly_val inner = ugly_null(), v = ugly_null() ;
+	ugly_handle it = UGLY_NO_HANDLE ;
+	ugly_status st ;
+	size_t got = 0 ;
+	char key[24] ;
+	if (deep_mode == DEEP_ENTRY){
+		snprintf(key, sizeof(key), "%lld", (long long)n) ;
+		st = ugly_get_entry(c, deep_lazy, ugly_str(key, strlen(key)), UGLY_INT, &v) ;
+	}
+	else if ((st = ugly_get_index(c, deep_lazy, n, UGLY_HANDLE, &inner)) == UGLY_OK){
+		switch (deep_mode){
+		case DEEP_INDEX:
+			st = ugly_get_index(c, inner.as.h, 0, UGLY_INT, &v) ;
+			break ;
+		case DEEP_NEXT:
+			if ((st = ugly_iter(c, inner.as.h, &it)) == UGLY_OK){
+				st = ugly_next(c, it, UGLY_INT, &v, 1, &got) ;
+				ugly_release(c, it) ;
+			}
+			break ;
+		default:
+			st = ugly_to_string(c, inner.as.h, &v) ;
+			break ;
+		}
+		ugly_val_release(c, &inner) ;
+	}
+	ugly_val_release(c, &v) ;
+	*out = ugly_int(n) ;
+	return st ;
 }
 
 static void *small_stack(void *arg){
-	(void)arg ;
+	static const char *const producer[] = { "apply", "mappedEach", "mappedEach", "mappedEach", "mappedTable" } ;
 	ugly_ctx *c = NULL ;
 	ugly_rt *rt = NULL ;
 	ugly_handle m = UGLY_NO_HANDLE ;
-	ugly_val v = ugly_null(), out = ugly_null() ;
+	ugly_val v = ugly_null(), lazy = ugly_null(), out = ugly_null() ;
+	deep_mode = *(enum deep_mode *)arg ;
 	deep_st = UGLY_ERR_INTERNAL ;
+	deep_type[0] = 0 ;
+	deepest = 0 ;
 	if ((ugly_ctx_new(&c) == UGLY_OK)&&(ugly_rt_get(c, "haskell", &rt) == UGLY_OK)
 		&&(ugly_rt_import(c, rt, "Smoke", &m) == UGLY_OK)
-		&&(ugly_get_member(c, m, "apply", UGLY_HANDLE, &v) == UGLY_OK)
+		&&(ugly_get_member(c, m, producer[deep_mode], UGLY_HANDLE, &v) == UGLY_OK)
 		&&(ugly_callable_new(c, deeper, NULL, NULL, &deep_self) == UGLY_OK)){
-		deep_apply = v.as.h ;
-		ugly_val a[2] = { ugly_hval(deep_self), ugly_int(1) } ;
-		deep_st = ugly_call(c, deep_apply, a, 2, UGLY_INT, &out) ;
-		const ugly_error *e = ugly_last_error(c) ;
-		snprintf(deep_type, sizeof(deep_type), "%s", e != NULL ? ugly_error_type(e) : "") ;
+		deep_fn = v.as.h ;
+		ugly_val a[1] = { ugly_hval(deep_self) } ;
+		if ((deep_mode == DEEP_CALL)||(ugly_call(c, deep_fn, a, 1, UGLY_HANDLE, &lazy) == UGLY_OK)){
+			deep_lazy = lazy.as.h ;
+			ugly_val zero = ugly_int(-1) ;
+			deep_st = deeper(c, NULL, &zero, 1, UGLY_INT, &out) ;
+			const ugly_error *e = ugly_last_error(c) ;
+			snprintf(deep_type, sizeof(deep_type), "%s", e != NULL ? ugly_error_type(e) : "") ;
+		}
 		ugly_val_release(c, &out) ;
+		ugly_val_release(c, &lazy) ;
 		ugly_release(c, deep_self) ;
-		ugly_release(c, deep_apply) ;
+		ugly_release(c, deep_fn) ;
 	}
 	ugly_release(c, m) ;
 	ugly_ctx_delete(c) ;
@@ -214,16 +262,19 @@ int main(void){
 		"set_index on an infinite list: NOT_CAPABLE, at once") ;
 	ugly_val_release(ctx, &nat) ;
 
-	pthread_attr_t attr ;
-	pthread_t t ;
-	pthread_attr_init(&attr) ;
-	pthread_attr_setstacksize(&attr, 1024 * 1024) ;
-	pthread_create(&t, &attr, small_stack, NULL) ;
-	pthread_join(t, NULL) ;
-	pthread_attr_destroy(&attr) ;
-	printf("# status %d, %s, at depth %d\n", deep_st, deep_type, deepest) ;
-	ok((deep_st == UGLY_ERR_RAISED)&&(strcmp(deep_type, "StackOverflow") == 0)&&(deepest > 5),
-		"re-entry on a 1 MB stack ends with StackOverflow") ;
+	for (enum deep_mode mode = DEEP_CALL ; mode <= DEEP_ENTRY ; mode++){
+		pthread_attr_t attr ;
+		pthread_t t ;
+		pthread_attr_init(&attr) ;
+		pthread_attr_setstacksize(&attr, 1024 * 1024) ;
+		pthread_create(&t, &attr, small_stack, &mode) ;
+		pthread_join(t, NULL) ;
+		pthread_attr_destroy(&attr) ;
+		char what[96] ;
+		printf("# %s: status %d, %s, at depth %d\n", deep_names[mode], deep_st, deep_type, deepest) ;
+		snprintf(what, sizeof(what), "re-entry through %s on a 1 MB stack ends with StackOverflow", deep_names[mode]) ;
+		ok((deep_st == UGLY_ERR_RAISED)&&(strcmp(deep_type, "StackOverflow") == 0)&&(deepest > 5), what) ;
+	}
 
 	ugly_release(ctx, mod) ;
 	ok(ugly_rt_delete(ctx, rt) == UGLY_OK, "runtime deleted") ;
