@@ -167,8 +167,12 @@ A Perl `die` going out has the object's class as its type (and its
 text: a byte string that isn't UTF-8 already is read as Latin-1. An error perl
 itself raises while another language uses a Perl value (a store into a
 restricted hash, a tied `FETCH` that dies) is that operation's error, in
-the same way. An exception object whose `""` overload dies has its class's
-name for a message.
+the same way, and what the operation held is released. An exception object
+whose `""` overload dies has its class's name for a message.
+
+Tied hashes and arrays behave as Perl's own code sees them: another
+language's store runs `STORE`, a splice of a tied array calls `FETCH`,
+`STORESIZE` and `PUSH`, and its keys come from `FIRSTKEY` and `NEXTKEY`.
 
 ## Threads
 

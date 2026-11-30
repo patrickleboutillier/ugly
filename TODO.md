@@ -35,11 +35,6 @@ The crashes, the leaks, the wrong results and the lost errors are fixed (under "
 The eight crashes are fixed (under "Done"). Seen while fixing them, by
 reading only:
 
-- [ ] **Perl: `&ST(1)` handed to `take_kw`/`xs_args`** while converting an
-  argument can run a tied `FETCH` that moves perl's stack.
-- [ ] **Perl: what an entry had allocated in C is lost when it croaks**
-  (the guard catches the croak; the entry's `malloc`s and owned handles at
-  that point leak).
 - [ ] **JS: a finalizer after the binding's teardown releases on the
   spot.** Nothing of ours is left to re-enter then, but another language's
   destructor still runs inside QuickJS's collection.
@@ -364,6 +359,13 @@ contract and in the pull requests.
   value whose evaluation calls back (a list of a foreign function's
   results) re-entered through `get_index`, `next`, `to_string` or
   `get_entry` until the stack ran out (a segfault on a 1 MB thread).
+  Perl: what an entry or an XS function holds while perl may die (a tied
+  `FETCH`, a tied hash's `NEXTKEY`) belongs to perl's scope, so the die
+  frees it; arguments converted before one whose `FETCH` died, and keyword
+  arguments, had leaked. `&ST(1)` was safe: tied and overload calls run on
+  a stack of their own. Found on the way: a store into a tied array from
+  another language never ran `STORE`, a splice of one lost its tail, and
+  both leaked the value.
 - **First-hour papercuts** (2026-11-27): Java and C# rank `double` first
   for an integer (`Math.signum(2)`, `Math.Round(5)` were "ambiguous");
   Python's buffered output is flushed when its runtime goes and at exit

@@ -724,31 +724,53 @@ static ugly_ctx *xs_ctx(pTHX){
 }
 
 
-/* Perl args from 'first' -> owned ugly_vals. */
+/*
+ * What C holds while perl may die: perl's API croaks (a tied FETCH, a
+ * tied hash's NEXTKEY), and a die skips the C that would have freed what
+ * was held at that point. So what is held belongs to perl's scope instead:
+ * memory to a mortal SV (freed by the FREETMPS after the scope, whichever
+ * way it ended), and owned values to the save stack (released by the scope's
+ * LEAVE, or while a die unwinds it). The caller has an ENTER (ENTER_PERL,
+ * or its own in an XS function) and the matching LEAVE.
+ */
+static void *tmp_buf(pTHX_ size_t size){
+	SV *buf = sv_2mortal(newSV(size + 1)) ;
+	memset(SvPVX(buf), 0, size + 1) ;
+	return SvPVX(buf) ;
+}
+
+typedef struct { ugly_ctx *ctx ; size_t n ; ugly_val v[] ; } held_vals ;
+
+static void release_held(pTHX_ void *p){
+	held_vals *h = p ;
+	size_t i ;
+	for (i = 0 ; i < h->n ; i++){
+		ugly_val_release(h->ctx, &h->v[i]) ;
+	}
+	free(h) ;
+}
+
+/* n null values, released when the current scope ends: fill them with owned values. */
+static ugly_val *held(pTHX_ ugly_ctx *ctx, size_t n){
+	held_vals *h = calloc(1, sizeof(held_vals) + (n + 1) * sizeof(ugly_val)) ;
+	h->ctx = ctx ;
+	h->n = n ;
+	SAVEDESTRUCTOR_X(release_held, h) ;
+	return h->v ;
+}
+
+
+/* Perl args from 'first' -> owned ugly_vals, held until the current scope ends. */
 static ugly_val *xs_args(pTHX_ ugly_ctx *ctx, plrt *r, SV **sp_args, int n){
-	ugly_val *a = calloc((size_t)n + 1, sizeof(ugly_val)) ;
+	ugly_val *a = held(aTHX_ ctx, (size_t)n) ;
 	int i ;
 	for (i = 0 ; i < n ; i++){
 		ugly_status st = to_val(aTHX_ ctx, r, sp_args[i], UGLY_ANY, &a[i]) ;
 		if (st != UGLY_OK){
-			int j ;
-			for (j = 0 ; j < i ; j++){
-				ugly_val_release(ctx, &a[j]) ;
-			}
-			free(a) ;
 			croak_ugly(aTHX_ ctx, r, st) ;
 		}
 	}
 	return a ;
-}
-
-
-static void free_args(ugly_ctx *ctx, ugly_val *a, int n){
-	int i ;
-	for (i = 0 ; i < n ; i++){
-		ugly_val_release(ctx, &a[i]) ;
-	}
-	free(a) ;
 }
 
 
@@ -771,11 +793,9 @@ static SV *xs_result(pTHX_ ugly_ctx *ctx, plrt *r, ugly_status st, ugly_val *out
  * Keyword arguments (contract §11): Ugly::kw(name => value, ...) as the last
  * argument, an Ugly::Kw object holding the pairs in order. If it's there,
  * *n shrinks by one and k holds them (names point into the object, which
- * is on the stack; values are owned: free_kw).
+ * is on the stack; values are owned, and held until the scope ends).
  */
 typedef struct { ugly_opts o ; ugly_kwarg *kw ; } perl_kw ;
-
-static void free_kw(ugly_ctx *ctx, perl_kw *k) ;
 
 static int is_marker(pTHX_ SV *sv, const char *cls){
 	return sv_isobject(sv)&&sv_derived_from(sv, cls) ;
@@ -819,30 +839,21 @@ static void take_kw(pTHX_ ugly_ctx *ctx, plrt *r, SV **args, int *n, perl_kw *k)
 	if (len % 2 != 0){
 		croak("Ugly::kw takes name => value pairs") ;
 	}
-	k->kw = calloc((size_t)len / 2 + 1, sizeof(ugly_kwarg)) ;
+	/* The values, held; the pairs (a name, and a copy of its value's ugly_val) in a temporary buffer. */
+	ugly_val *values = held(aTHX_ ctx, (size_t)len / 2) ;
+	k->kw = tmp_buf(aTHX_ ((size_t)len / 2 + 1) * sizeof(ugly_kwarg)) ;
 	for (i = 0 ; i < len ; i += 2){
 		SV **name = av_fetch(av, i, 0), **value = av_fetch(av, i + 1, 0) ;
 		ugly_kwarg *kw = &k->kw[k->o.nkwargs] ;
 		kw->name = (name != NULL ? SvPVutf8_nolen(*name) : "") ;
-		ugly_status st = (value != NULL ? to_val(aTHX_ ctx, r, *value, UGLY_ANY, &kw->value) : UGLY_OK) ;
+		ugly_status st = (value != NULL ? to_val(aTHX_ ctx, r, *value, UGLY_ANY, &values[k->o.nkwargs]) : UGLY_OK) ;
 		if (st != UGLY_OK){
-			free_kw(ctx, k) ;
 			croak_ugly(aTHX_ ctx, r, st) ;
 		}
+		kw->value = values[k->o.nkwargs] ;
 		k->o.nkwargs++ ;
 	}
 	k->o.kwargs = k->kw ;
-}
-
-
-static void free_kw(ugly_ctx *ctx, perl_kw *k){
-	size_t i ;
-	for (i = 0 ; i < k->o.nkwargs ; i++){
-		ugly_val_release(ctx, &k->kw[i].value) ;
-	}
-	free(k->kw) ;
-	k->kw = NULL ;
-	k->o.nkwargs = 0 ;
 }
 
 
@@ -856,12 +867,12 @@ XS(xs_proxy_call){
 	ugly_handle h = PROXY_HANDLE(ST(0)) ;
 	int n = items - 1 ;
 	perl_kw k ;
+	ENTER ;     /* what the arguments hold, released by LEAVE, or by a die unwinding it */
 	take_kw(aTHX_ ctx, r, &ST(1), &n, &k) ;
 	ugly_val *a = xs_args(aTHX_ ctx, r, &ST(1), n) ;
 	ugly_val out = ugly_null() ;
 	ugly_status st = ugly_call_opts(ctx, h, a, (size_t)n, &k.o, UGLY_ANY, &out) ;
-	free_args(ctx, a, n) ;
-	free_kw(ctx, &k) ;
+	LEAVE ;
 	ST(0) = xs_result(aTHX_ ctx, r, st, &out) ;
 	XSRETURN(1) ;
 }
@@ -879,12 +890,12 @@ XS(xs_proxy_invoke){
 	const char *method = SvPV_nolen(ST(1)) ;
 	int n = items - 2 ;
 	perl_kw k ;
+	ENTER ;
 	take_kw(aTHX_ ctx, r, &ST(2), &n, &k) ;
 	ugly_val *a = xs_args(aTHX_ ctx, r, &ST(2), n) ;
 	ugly_val out = ugly_null() ;
 	ugly_status st = ugly_invoke_opts(ctx, h, method, a, (size_t)n, &k.o, UGLY_ANY, &out) ;
-	free_args(ctx, a, n) ;
-	free_kw(ctx, &k) ;
+	LEAVE ;
 	ST(0) = xs_result(aTHX_ ctx, r, st, &out) ;
 	XSRETURN(1) ;
 }
@@ -924,13 +935,14 @@ XS(xs_proxy_set){
 		croak("ugly: not a proxy") ;
 	}
 	ugly_handle h = PROXY_HANDLE(ST(0)) ;
-	ugly_val v ;
-	ugly_status st = to_val(aTHX_ ctx, r, ST(2), UGLY_ANY, &v) ;
+	ENTER ;
+	ugly_val *v = held(aTHX_ ctx, 1) ;
+	ugly_status st = to_val(aTHX_ ctx, r, ST(2), UGLY_ANY, v) ;
 	if (st == UGLY_OK){
-		st = (SvTRUE(ST(3)) ? ugly_set_index(ctx, h, (int64_t)SvIV(ST(1)), v)
-			: ugly_set_member(ctx, h, SvPV_nolen(ST(1)), v)) ;
-		ugly_val_release(ctx, &v) ;
+		st = (SvTRUE(ST(3)) ? ugly_set_index(ctx, h, (int64_t)SvIV(ST(1)), *v)
+			: ugly_set_member(ctx, h, SvPV_nolen(ST(1)), *v)) ;
 	}
+	LEAVE ;
 	if (st != UGLY_OK){
 		croak_ugly(aTHX_ ctx, r, st) ;
 	}
@@ -973,15 +985,13 @@ XS(xs_entry_set){
 	if ((items < 3)||(! IS_PROXY(ST(0)))){
 		croak("ugly: not a proxy") ;
 	}
-	ugly_val key, v = ugly_null() ;
-	ugly_status st = to_val(aTHX_ ctx, r, ST(1), UGLY_ANY, &key) ;
-	if (st == UGLY_OK){
-		if ((st = to_val(aTHX_ ctx, r, ST(2), UGLY_ANY, &v)) == UGLY_OK){
-			st = ugly_set_entry(ctx, PROXY_HANDLE(ST(0)), key, v) ;
-			ugly_val_release(ctx, &v) ;
-		}
-		ugly_val_release(ctx, &key) ;
+	ENTER ;
+	ugly_val *kv = held(aTHX_ ctx, 2) ;     /* the key, then the value */
+	ugly_status st = to_val(aTHX_ ctx, r, ST(1), UGLY_ANY, &kv[0]) ;
+	if ((st == UGLY_OK)&&((st = to_val(aTHX_ ctx, r, ST(2), UGLY_ANY, &kv[1])) == UGLY_OK)){
+		st = ugly_set_entry(ctx, PROXY_HANDLE(ST(0)), kv[0], kv[1]) ;
 	}
+	LEAVE ;
 	if (st != UGLY_OK){
 		croak_ugly(aTHX_ ctx, r, st) ;
 	}
@@ -1100,9 +1110,10 @@ XS(xs_proxy_splice){
 		croak("ugly: not a proxy") ;
 	}
 	int64_t off = (int64_t)SvIV(ST(1)), rm = (int64_t)SvIV(ST(2)) ;
+	ENTER ;
 	ugly_val *a = xs_args(aTHX_ ctx, r, &ST(3), items - 3) ;
 	ugly_status st = ugly_splice(ctx, PROXY_HANDLE(ST(0)), off, rm, a, (size_t)(items - 3)) ;
-	free_args(ctx, a, items - 3) ;
+	LEAVE ;
 	if (st != UGLY_OK){
 		croak_ugly(aTHX_ ctx, r, st) ;
 	}
@@ -1120,12 +1131,12 @@ XS(xs_proxy_new){
 	}
 	int n = items - 1 ;
 	perl_kw k ;
+	ENTER ;
 	take_kw(aTHX_ ctx, r, &ST(1), &n, &k) ;
 	ugly_val *a = xs_args(aTHX_ ctx, r, &ST(1), n) ;
 	ugly_handle h = UGLY_NO_HANDLE ;
 	ugly_status st = ugly_new_opts(ctx, PROXY_HANDLE(ST(0)), a, (size_t)n, &k.o, &h) ;
-	free_args(ctx, a, n) ;
-	free_kw(ctx, &k) ;
+	LEAVE ;
 	ugly_val out = ugly_hval(h) ;
 	ST(0) = xs_result(aTHX_ ctx, r, st, &out) ;
 	XSRETURN(1) ;
@@ -1680,6 +1691,33 @@ static void store(pTHX_ HV *hv, const char *k, I32 klen, SV *v){
 }
 
 
+/*
+ * A tied array takes a value as a tied hash does (store): av_store gives
+ * it tied-element magic and returns NULL, and STORE runs as its set magic;
+ * av_push calls PUSH. Neither takes the reference, which is ours to drop.
+ */
+static int is_tied(pTHX_ SV *sv){
+	return SvRMAGICAL(sv)&&(mg_find(sv, PERL_MAGIC_tied) != NULL) ;
+}
+
+static void store_elem(pTHX_ AV *av, SSize_t i, SV *v){
+	if (av_store(av, i, v) == NULL){
+		if (SvRMAGICAL((SV *)av)){
+			SvSETMAGIC(v) ;
+		}
+		SvREFCNT_dec(v) ;
+	}
+}
+
+static void push_elem(pTHX_ AV *av, SV *v){
+	int tied = is_tied(aTHX_ (SV *)av) ;
+	av_push(av, v) ;
+	if (tied){
+		SvREFCNT_dec(v) ;
+	}
+}
+
+
 static ugly_status pl_set_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name, ugly_val v){
 	plrt *r = RT(rt) ;
 	ENTER_PERL(r) ;
@@ -1733,9 +1771,8 @@ static ugly_status pl_member_names(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_h
 		st = (package ? ugly_list_new(ctx, NULL, 0, out) : fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "value has no members")) ;
 	}
 	else {
-		size_t cap = 16, n = 0 ;
-		ugly_val *names = malloc(cap * sizeof(ugly_val)) ;
-		char **keep = malloc(cap * sizeof(char *)) ;
+		/* The names as mortal SVs first: iterating a tied hash can die. */
+		AV *keep = (AV *)sv_2mortal((SV *)newAV()) ;
 		HE *he ;
 		hv_iterinit(hv) ;
 		while ((he = hv_iternext(hv)) != NULL){
@@ -1750,7 +1787,6 @@ static ugly_status pl_member_names(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_h
 			if ((! SvUTF8(ksv))&&(! valid_utf8((const unsigned char *)k, klen))){
 				k = SvPVutf8(ksv, klen) ;
 			}
-			char *copy ;
 			if (package){
 				/* A package's subs, and its nested packages (Name::). */
 				SV *val = hv_iterval(hv, he) ;
@@ -1758,27 +1794,20 @@ static ugly_status pl_member_names(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_h
 				if (! nested && ! (isGV(val)&&GvCV((GV *)val))){
 					continue ;
 				}
-				copy = strndup(k, (size_t)(nested ? klen - 2 : klen)) ;
+				if (nested){
+					klen -= 2 ;
+				}
 			}
-			else {
-				copy = strndup(k, (size_t)klen) ;
-			}
-			if (n == cap){
-				cap *= 2 ;
-				names = realloc(names, cap * sizeof(ugly_val)) ;
-				keep = realloc(keep, cap * sizeof(char *)) ;
-			}
-			keep[n] = copy ;
-			names[n] = ugly_str(copy, strlen(copy)) ;
-			n++ ;
+			av_push(keep, newSVpvn(k, klen)) ;
+		}
+		size_t n = (size_t)(av_len(keep) + 1), i ;
+		ugly_val *names = tmp_buf(aTHX_ (n + 1) * sizeof(ugly_val)) ;
+		for (i = 0 ; i < n ; i++){
+			STRLEN len ;
+			const char *name = SvPV(*av_fetch(keep, (SSize_t)i, 0), len) ;
+			names[i] = ugly_str(name, strnlen(name, len)) ;     /* as before: a name ends at a NUL */
 		}
 		st = ugly_list_new(ctx, names, n, out) ;
-		size_t i ;
-		for (i = 0 ; i < n ; i++){
-			free(keep[i]) ;
-		}
-		free(keep) ;
-		free(names) ;
 	}
 	LEAVE_PERL() ;
 	return st ;
@@ -1889,12 +1918,12 @@ static ugly_status pl_delete_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_v
 
 
 /*
- * The keys now, as a Perl array (a new reference): what keys %$h gives, as
+ * The keys now, as a mortal Perl array: what keys %$h gives, as
  * text (pl_member_names): a byte key that isn't UTF-8 is its Latin-1
  * characters, which find it again.
  */
 static AV *hash_keys(pTHX_ HV *hv){
-	AV *av = newAV() ;
+	AV *av = (AV *)sv_2mortal((SV *)newAV()) ;     /* mortal: a tied hash's NEXTKEY can die */
 	HE *he ;
 	hv_iterinit(hv) ;
 	while ((he = hv_iternext(hv)) != NULL){
@@ -1920,9 +1949,7 @@ static ugly_status pl_entry_count(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t
 		st = no_entries(ctx, r) ;
 	}
 	else if (SvRMAGICAL((SV *)hv)){
-		AV *keys = hash_keys(aTHX_ hv) ;
-		*out = (int64_t)(av_len(keys) + 1) ;
-		SvREFCNT_dec((SV *)keys) ;
+		*out = (int64_t)(av_len(hash_keys(aTHX_ hv)) + 1) ;
 	}
 	else {
 		*out = (int64_t)HvUSEDKEYS(hv) ;
@@ -1947,7 +1974,7 @@ static ugly_status pl_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_han
 	else {
 		HV *state = newHV() ;
 		SV *it = sv_2mortal(newRV_noinc((SV *)state)) ;
-		hv_stores(state, "of", newRV_noinc((SV *)hash_keys(aTHX_ hv))) ;
+		hv_stores(state, "of", newRV_inc((SV *)hash_keys(aTHX_ hv))) ;
 		hv_stores(state, "at", newSViv(0)) ;
 		sv_bless(it, gv_stashpv("Ugly::Iterator", GV_ADD)) ;
 		st = export_sv(aTHX_ ctx, r, it, out) ;
@@ -2012,7 +2039,7 @@ static ugly_status pl_set_index(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t i
 	else {
 		SV *pv = from_val(aTHX_ ctx, r, v, &st) ;     /* one past the end appends */
 		if (pv != NULL){
-			av_store(av, (SSize_t)i, pv) ;
+			store_elem(aTHX_ av, (SSize_t)i, pv) ;
 		}
 	}
 	LEAVE_PERL() ;
@@ -2020,7 +2047,11 @@ static ugly_status pl_set_index(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t i
 }
 
 
-/* splice(@a, offset, remove, @insert): the tail is kept, the array cut at offset, then refilled. */
+/*
+ * splice(@a, offset, remove, @insert): the tail is kept, the array cut at
+ * offset, then refilled. A tied array's tail is kept as copies of its
+ * values: its elements are proxies of slots that the cut empties.
+ */
 static ugly_status pl_splice(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t offset, int64_t remove,
 	const ugly_val *insert, size_t n){
 
@@ -2034,32 +2065,30 @@ static ugly_status pl_splice(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t offs
 		return st ;
 	}
 	SSize_t len = av_len(av) + 1, off = (SSize_t)offset, tail = len - off - (SSize_t)remove, j ;
-	SV **ins = calloc(n + 1, sizeof(SV *)) ;
-	SV **keep = calloc((size_t)tail + 1, sizeof(SV *)) ;
+	/* Everything mortal until the array takes it: a tied array's FETCH or PUSH can die. */
+	SV **ins = tmp_buf(aTHX_ (n + 1) * sizeof(SV *)) ;
+	SV **keep = tmp_buf(aTHX_ ((size_t)tail + 1) * sizeof(SV *)) ;
 	size_t i ;
 	for (i = 0 ; i < n ; i++){
 		if ((ins[i] = from_val(aTHX_ ctx, r, insert[i], &st)) == NULL){
-			while (i-- > 0){
-				SvREFCNT_dec(ins[i]) ;
-			}
 			break ;
 		}
+		sv_2mortal(ins[i]) ;
 	}
 	if (st == UGLY_OK){
+		int tied = is_tied(aTHX_ (SV *)av) ;
 		for (j = 0 ; j < tail ; j++){
 			SV **e = av_fetch(av, off + (SSize_t)remove + j, 0) ;
-			keep[j] = ((e != NULL) ? SvREFCNT_inc(*e) : newSV(0)) ;
+			keep[j] = ((e == NULL) ? sv_newmortal() : tied ? sv_mortalcopy(*e) : sv_2mortal(SvREFCNT_inc(*e))) ;
 		}
 		av_fill(av, off - 1) ;     /* frees the removed elements (and our tail's slots) */
 		for (i = 0 ; i < n ; i++){
-			av_push(av, ins[i]) ;
+			push_elem(aTHX_ av, SvREFCNT_inc(ins[i])) ;
 		}
 		for (j = 0 ; j < tail ; j++){
-			av_push(av, keep[j]) ;
+			push_elem(aTHX_ av, SvREFCNT_inc(keep[j])) ;
 		}
 	}
-	free(ins) ;
-	free(keep) ;
 	LEAVE_PERL() ;
 	return st ;
 }
@@ -2441,7 +2470,8 @@ static ugly_status pl_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
  * to the host's eval (the binding). So each entry point below runs its
  * pl_* function through Ugly::_guard, an XS sub called with G_EVAL: a croak
  * comes back as $@, and becomes the entry's error like any die (rule 7).
- * What the entry had allocated in C at that point is lost.
+ * What the entry held in C at that point belongs to perl's scope (tmp_buf,
+ * held), so the die frees it.
  *
  * Calls are the exception, since they are the hot path and call_perl runs
  * the callee under eval already (the guard doubled a call's cost,

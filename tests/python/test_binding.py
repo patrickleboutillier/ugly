@@ -266,6 +266,37 @@ if "perl5" in built:
     up = ugly.eval("perl5", "tie my %u, 'Upper' ; \\%u")
     up["k"] = "loud"
     ok(up["k"] == "LOUD" and len(up) == 1 and list(up.keys()) == ["k"], f"a tied hash: STORE, FETCH and its keys: {up['k']}")
+    # A tied array: a store runs STORE, a splice keeps its tail, and neither keeps the value.
+    ugly.eval("perl5", """package TiedArray ; sub TIEARRAY { bless [1, 2, 3], shift } sub FETCHSIZE { scalar @{$_[0]} }
+        sub FETCH { $_[0][$_[1]] } sub STORE { $_[0][$_[1]] = $_[2] } sub STORESIZE { $#{$_[0]} = $_[1] - 1 }
+        sub PUSH { my $s = shift ; push @$s, @_ } sub CLEAR { @{$_[0]} = () } sub EXTEND {} 1""")
+    ta = ugly.eval("perl5", "tie my @a, 'TiedArray' ; \\@a")
+    ta[0] = 10
+    ta[1:1] = [99]
+    ok(list(ta) == [10, 99, 2, 3], f"a tied Perl array: p[i] = v runs STORE, and a splice keeps the tail: {list(ta)}")
+    class Stored: pass
+    x = Stored()
+    stored = weakref.ref(x)
+    ta[0] = x
+    ta[1:1] = [x]
+    ta[0:2] = []
+    del x
+    ugly.eval("python", "0")     # Perl's releases of Python values are queued until Python is entered
+    gc.collect()
+    ok(stored() is None, "a Python value stored in a tied Perl array is freed once the array lets it go")
+    ugly.eval("perl5", "package DiesArray ; our @ISA = ('TiedArray') ; sub FETCH { die qq(fetch dies\\n) } 1")
+    da = ugly.eval("perl5", "tie my @a, 'DiesArray' ; \\@a")
+    x = Stored()
+    stored = weakref.ref(x)
+    try:
+        da[1:1] = [x]
+        ok(False, "a splice into a tied Perl array whose FETCH dies raises ugly.Error")
+    except ugly.Error as e:
+        ok(e.message == "fetch dies\n", f"a splice into a tied Perl array whose FETCH dies raises ugly.Error: {e.message.strip()}")
+    del x
+    ugly.eval("python", "0")
+    gc.collect()
+    ok(stored() is None, "  ... and what it was inserting is freed")
     ugly.eval("perl5", "package Mute ; use overload '\"\"' => sub { die qq(can't say\\n) } ; 1")
     try:
         ugly.eval("perl5", "die bless [], 'Mute'")
@@ -276,7 +307,8 @@ if "perl5" in built:
 else:
     for what in ("a hash as a dict", "a key that isn't a string", "an object's keys", "a tied hash's entries"):
         skip("Perl's entries: " + what, "perl5")
-    for what in ("a restricted hash", "a tied hash", "an exception's string", "Perl after them"):
+    for what in ("a restricted hash", "a tied hash", "a tied array", "a tied array's values", "a tied array's FETCH dying",
+            "what it was inserting", "an exception's string", "Perl after them"):
         skip("Perl croaks: " + what, "perl5")
     skip("Perl's temporaries, calls", "perl5")
     skip("Perl's temporaries, iteration", "perl5")

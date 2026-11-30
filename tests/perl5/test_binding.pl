@@ -275,5 +275,19 @@ if ($built{js}){
 }
 else { skip_test("a JS error and a pending job", "js") }
 
+# An argument whose tied FETCH dies, after others were converted: what they hold is released.
+{
+	package DiesOnFetch ; sub TIESCALAR { bless {}, shift } sub FETCH { die "fetch dies\n" }
+	package Held ; our $gone = 0 ; sub new { bless {}, shift } sub DESTROY { $gone++ }
+	package main ;
+	tie my $dies, 'DiesOnFetch' ;
+	my $f = Ugly::eval("python", "lambda *a, **k: len(a)") ;
+	{ my $o = Held->new ; eval { $f->($o, $dies, 1) } ; }
+	ok($Held::gone == 1, "arguments converted before one whose FETCH dies are released: $Held::gone of 1") ;
+	{ my $o = Held->new ; eval { $f->(1, $dies, Ugly::kw(x => $o)) } ; }
+	ok($Held::gone == 2, "  ... and keyword arguments: $Held::gone of 2") ;
+	ok($f->(1, 2) == 2, "  ... and calls still work") ;
+}
+
 print "1..$count\n" ;
 exit($failures ? 1 : 0) ;

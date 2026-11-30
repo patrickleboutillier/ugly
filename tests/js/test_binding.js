@@ -151,5 +151,17 @@ ok(Object.keys(pd).sort().join(",") === "3,added,keys" && new Map(ugly.entries(p
 ugly.deleteEntry(pd, 2.5);
 ok(ugly.entries(pd).length === 3, "ugly.deleteEntry");
 
+// Perl's member names, when iterating a tied object dies: nothing kept (valgrind checks).
+if ((std.getenv("UGLY_TEST_LANGS") || "").split(",").includes("perl5")) {
+  const tiedObj = ugly.eval("perl5", `package DiesOnNext ; sub TIEHASH { bless {}, shift } sub FIRSTKEY { "a" }
+    sub NEXTKEY { die "nextkey dies\\n" } sub FETCH { 1 } sub EXISTS { 1 }
+    package main ; my %h ; tie %h, 'DiesOnNext' ; bless \\%h, 'TiedObj'`);
+  // JS's ownKeys has no way to fail: names it can't list are none.
+  ok(Object.keys(tiedObj).length === 0, "the keys of a Perl object whose tied NEXTKEY dies: none, and nothing kept");
+} else {
+  count++;
+  console.log("ok " + count + " - the keys of a Perl object whose tied NEXTKEY dies # SKIP perl5 isn't built");
+}
+
 console.log("1.." + count);
 if (failures > 0) throw new Error(failures + " test(s) failed");
