@@ -258,6 +258,43 @@ static module_root search_path(const char *name, const char *sym, char *why, siz
 	return root ;
 }
 
+/*
+ * The C stack. Each call into Haskell from C runs the RTS's scheduler on the
+ * caller's stack, and StgRun reserves 16 KB more: tens of KB a level, so
+ * re-entry (C -> Haskell -> C -> ...) exhausts an 8 MB stack long before
+ * the core's UGLY_MAX_DEPTH. A call is refused, as Haskell's StackOverflow,
+ * once less than STACK_RESERVE is left (other languages have the same
+ * limit: Lua's C calls, QuickJS's stack check, .NET's
+ * EnsureSufficientExecutionStack). On a small stack (a JVM thread's is
+ * 1 MB) the reserve is a quarter of it: the check must still be there.
+ */
+#define STACK_RESERVE (1024 * 1024)
+
+static _Thread_local const char *stack_floor ;     /* lowest address a call may start at; (char *)1 if unknown */
+
+static int stack_left(void){
+	if (stack_floor == NULL){
+		pthread_attr_t attr ;
+		void *low = NULL ;
+		size_t size = 0 ;
+		stack_floor = (const char *)1 ;
+		if (pthread_getattr_np(pthread_self(), &attr) == 0){
+			if ((pthread_attr_getstack(&attr, &low, &size) == 0)&&(low != NULL)&&(size > 0)){
+				stack_floor = (const char *)low + (size > 2 * STACK_RESERVE ? STACK_RESERVE : size / 4) ;
+			}
+			pthread_attr_destroy(&attr) ;
+		}
+	}
+	char here ;
+	return &here > stack_floor ;
+}
+
+#define STACK_CHECK() \
+	if (! stack_left()){ \
+		return ugly_fail(ctx, rt, UGLY_ERR_RAISED, "StackOverflow", \
+			"haskell: the C stack is nearly exhausted (calls nested too deep through Haskell)") ; \
+	}
+
 static ugly_status hs_import(ugly_ctx *ctx, ugly_rt *rt, const char *name, ugly_val *out){
 	module_root root = NULL ;
 	char why[512] = "" ;
@@ -301,6 +338,7 @@ static ugly_status hs_import(ugly_ctx *ctx, ugly_rt *rt, const char *name, ugly_
 		}
 		return ugly_fail(ctx, rt, UGLY_ERR_NOT_FOUND, "ModuleNotFound", msg) ;
 	}
+	STACK_CHECK() ;
 	return ugly_hs_import(ctx, rt, root(), out) ;
 }
 
@@ -312,43 +350,6 @@ static ugly_status hs_import(ugly_ctx *ctx, ugly_rt *rt, const char *name, ugly_
  * overloaded). Haskell has no keyword arguments and no call context: both
  * are refused.
  */
-
-/*
- * The C stack. Each call into Haskell from C runs the RTS's scheduler on the
- * caller's stack, and StgRun reserves 16 KB more: tens of KB a level, so
- * re-entry (C -> Haskell -> C -> ...) exhausts an 8 MB stack long before
- * the core's UGLY_MAX_DEPTH. A call is refused, as Haskell's StackOverflow,
- * once less than STACK_RESERVE is left (other languages have the same
- * limit: Lua's C calls, QuickJS's stack check, .NET's
- * EnsureSufficientExecutionStack). On a small stack (a JVM thread's is
- * 1 MB) the reserve is a quarter of it: the check must still be there.
- */
-#define STACK_RESERVE (1024 * 1024)
-
-static _Thread_local const char *stack_floor ;     /* lowest address a call may start at; (char *)1 if unknown */
-
-static int stack_left(void){
-	if (stack_floor == NULL){
-		pthread_attr_t attr ;
-		void *low = NULL ;
-		size_t size = 0 ;
-		stack_floor = (const char *)1 ;
-		if (pthread_getattr_np(pthread_self(), &attr) == 0){
-			if ((pthread_attr_getstack(&attr, &low, &size) == 0)&&(low != NULL)&&(size > 0)){
-				stack_floor = (const char *)low + (size > 2 * STACK_RESERVE ? STACK_RESERVE : size / 4) ;
-			}
-			pthread_attr_destroy(&attr) ;
-		}
-	}
-	char here ;
-	return &here > stack_floor ;
-}
-
-#define STACK_CHECK() \
-	if (! stack_left()){ \
-		return ugly_fail(ctx, rt, UGLY_ERR_RAISED, "StackOverflow", \
-			"haskell: the C stack is nearly exhausted (calls nested too deep through Haskell)") ; \
-	}
 
 static ugly_status hs_call(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ugly_val *args, size_t nargs, ugly_kind want,
 	ugly_val *out){
@@ -401,20 +402,81 @@ static ugly_status hs_globals(ugly_ctx *ctx, ugly_rt *rt, ugly_val *out){
 
 /* A value passed by value, to Haskell by pointer. */
 static ugly_status hs_set_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name, ugly_val v){
+	STACK_CHECK() ;
 	return ugly_hs_set_member(ctx, rt, ref, name, &v) ;
 }
 static ugly_status hs_set_index(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t i, ugly_val v){
+	STACK_CHECK() ;
 	return ugly_hs_set_index(ctx, rt, ref, i, &v) ;
 }
 /* Entries: a key and a value too; a delete is a put of no value. */
 static ugly_status hs_get_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_kind want, ugly_val *out){
+	STACK_CHECK() ;
 	return ugly_hs_get_entry(ctx, rt, ref, &key, want, out) ;
 }
 static ugly_status hs_set_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key, ugly_val v){
+	STACK_CHECK() ;
 	return ugly_hs_put_entry(ctx, rt, ref, &key, &v) ;
 }
 static ugly_status hs_delete_entry(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key){
+	STACK_CHECK() ;
 	return ugly_hs_put_entry(ctx, rt, ref, &key, NULL) ;
+}
+/*
+ * The rest of the entry points, checked the same way: any of them can force
+ * a thunk, and a thunk can call back out and re-enter (a lazy list of a
+ * foreign function's results, read by get_index or next).
+ */
+static ugly_status hs_describe(ugly_ctx *ctx, ugly_rt *rt, void *ref, uint32_t *traits, ugly_val *type_name){
+	STACK_CHECK() ;
+	return ugly_hs_describe(ctx, rt, ref, traits, type_name) ;
+}
+static ugly_status hs_get_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name, ugly_kind want, ugly_val *out){
+	STACK_CHECK() ;
+	return ugly_hs_get_member(ctx, rt, ref, name, want, out) ;
+}
+static ugly_status hs_member_names(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out){
+	STACK_CHECK() ;
+	return ugly_hs_member_names(ctx, rt, ref, out) ;
+}
+static ugly_status hs_length(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out){
+	STACK_CHECK() ;
+	return ugly_hs_length(ctx, rt, ref, out) ;
+}
+static ugly_status hs_get_index(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t i, ugly_kind want, ugly_val *out){
+	STACK_CHECK() ;
+	return ugly_hs_get_index(ctx, rt, ref, i, want, out) ;
+}
+static ugly_status hs_new_instance(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ugly_val *args, size_t nargs,
+	ugly_handle *out){
+	STACK_CHECK() ;
+	return ugly_hs_new_instance(ctx, rt, ref, args, nargs, out) ;
+}
+static ugly_status hs_splice(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t offset, int64_t remove,
+	const ugly_val *insert, size_t n){
+	STACK_CHECK() ;
+	return ugly_hs_splice(ctx, rt, ref, offset, remove, insert, n) ;
+}
+static ugly_status hs_iter(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out){
+	STACK_CHECK() ;
+	return ugly_hs_iter(ctx, rt, ref, out) ;
+}
+static ugly_status hs_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind want, ugly_val *out, size_t max,
+	size_t *got){
+	STACK_CHECK() ;
+	return ugly_hs_next(ctx, rt, ref, want, out, max, got) ;
+}
+static ugly_status hs_to_string(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val *out){
+	STACK_CHECK() ;
+	return ugly_hs_to_string(ctx, rt, ref, out) ;
+}
+static ugly_status hs_entry_count(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out){
+	STACK_CHECK() ;
+	return ugly_hs_entry_count(ctx, rt, ref, out) ;
+}
+static ugly_status hs_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out){
+	STACK_CHECK() ;
+	return ugly_hs_entry_keys(ctx, rt, ref, out) ;
 }
 static ugly_status hs_delete_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *name){
 	(void)ref ;
@@ -437,18 +499,18 @@ static const ugly_plugin plugin = {
 	.rt_delete = hs_rt_delete,
 	.import = hs_import,
 	.globals = hs_globals,
-	.describe = ugly_hs_describe,
-	.get_member = ugly_hs_get_member,
+	.describe = hs_describe,
+	.get_member = hs_get_member,
 	.set_member = hs_set_member,
-	.member_names = ugly_hs_member_names,
-	.length = ugly_hs_length,
-	.get_index = ugly_hs_get_index,
+	.member_names = hs_member_names,
+	.length = hs_length,
+	.get_index = hs_get_index,
 	.set_index = hs_set_index,
 	.call = hs_call,
 	.invoke = hs_invoke,
-	.new_instance = ugly_hs_new_instance,
+	.new_instance = hs_new_instance,
 	.delete_member = hs_delete_member,
-	.splice = ugly_hs_splice,
+	.splice = hs_splice,
 	.release = ugly_hs_release,
 #ifndef UGLY_BINDING
 	.options = (const char *const []){ "rts", "path", NULL },
@@ -457,14 +519,14 @@ static const ugly_plugin plugin = {
 #endif
 	.call_opts = hs_call_opts,
 	.invoke_opts = hs_invoke_opts,
-	.iter = ugly_hs_iter,
-	.next = ugly_hs_next,
-	.to_string = ugly_hs_to_string,
+	.iter = hs_iter,
+	.next = hs_next,
+	.to_string = hs_to_string,
 	.get_entry = hs_get_entry,
 	.set_entry = hs_set_entry,
 	.delete_entry = hs_delete_entry,
-	.entry_count = ugly_hs_entry_count,
-	.entry_keys = ugly_hs_entry_keys,
+	.entry_count = hs_entry_count,
+	.entry_keys = hs_entry_keys,
 } ;
 
 
