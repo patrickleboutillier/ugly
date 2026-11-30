@@ -62,6 +62,44 @@ arrives as the original object, never as a proxy of a proxy. Errors keep
 their identity too: an exception raised in Python that crosses Lua is caught
 in Python as the same object.
 
+### All seven at once: the relay
+
+[examples/relay/](examples/relay/) is one call through every language.
+Python hands a sentence to Lua, Lua to JS, then on to Perl, Java, C#,
+Haskell and back to Python. Each leg is a function in its own language
+that changes the text and calls the next leg itself, so at the bottom all
+seven have a frame on the same stack:
+
+```
+python   the quick brown fox jumps over the lazy dog
+ lua      The Quick Brown Fox Jumps Over The Lazy Dog              string.gsub and a function
+  js       The Fox The Dog Over Lazy Quick Brown Jumps             sort((a, b) => ...)
+   perl5    The Fox The Dog Over Lazy QUICK BROWN JUMPS            s/(\w{5,})/\U$1/g
+    java     The Fox Dog Over Lazy QUICK BROWN JUMPS               stream().distinct()
+     dotnet   3:The,Fox,Dog 4:Over,Lazy 5:QUICK,BROWN,JUMPS        GroupBy(w => w.Length)
+      haskell  5:QUICK,BROWN,JUMPS / 4:Over,Lazy / 3:The,Fox,Dog   intercalate " / " . reverse . words
+       python   5:QUICK,BROWN,JUMPS / 4:Over,Lazy / 3:The,Fox,Dog  the bottom: seven languages on one stack
+```
+
+Each leg is a few lines in its own module. Java's gets the C# leg as a
+`BiFunction`, and its lambda goes to Perl as something to call. Haskell's
+gets the Python leg as a Haskell function:
+
+```haskell
+make :: (String -> Foreign -> IO String) -> String -> Foreign -> IO String
+make nextLeg s logList = do
+  let t = (intercalate " / " . reverse . words) s
+  Ugly.invoke_ logList "append" [Ugly.toValue ("intercalate \" / \" . reverse . words\t" ++ t)]
+  nextLeg t logList
+```
+
+The Python list each leg appends to reaches the bottom as the list Python
+made. Then the relay runs again with the bottom raising a Python exception:
+it goes up through the six other languages, Perl's `eval` sees it go by and
+rethrows it, and Python catches its own exception object. Run it from a
+build, or in the [Docker image](#trying-it-the-docker-image):
+`python3 build/examples/relay/relay.py`.
+
 ### In HAProxy
 
 HAProxy has Lua built in, and the Lua binding attaches to it, so a Lua
@@ -435,7 +473,7 @@ laptop (i7-1365U):
 | `plugins/dotnet/` | C# and .NET, on the CLR through its hosting API (`hostfxr`). One CLR per process; types are imported by full name from loaded assemblies or the module path, overloads are chosen as in Java, and keyword arguments bind to parameters by name. Most of it is C# (`Ugly.dll`), which calls the core through P/Invoke; `Ugly.Foreign` is a `DynamicObject`. `Ugly.dll` is also the binding: a .NET program that references it uses the other languages through `Ugly.Interop`. |
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
-| `examples/` | Example programs, run as tests: Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
+| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
 | `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
 
 ## Status

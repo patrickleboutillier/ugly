@@ -56,6 +56,21 @@ ghc -dynamic -threaded -package ugly Hello.hs && ./Hello    # Haskell using Pyth
 Each prints what its comments say it does: the image's build runs them all
 and compares their output ([docker/check.sh](../docker/check.sh)).
 
+## The relay
+
+All seven languages in one call: Python to Lua to JS to Perl to Java to C#
+to Haskell and back to Python, each leg calling the next itself
+([examples/relay/](../examples/relay/), shown in the
+[README](../README.md#all-seven-at-once-the-relay)). The build tree has it
+with its legs compiled:
+
+```sh
+docker run --rm ghcr.io/patrickleboutillier/ugly python3 build/examples/relay/relay.py
+```
+
+It's newer than 2.8.2: until the next release, [build the
+image](#building-it) from a clone to run it.
+
 ## Your own programs
 
 Mount your directory and work there:

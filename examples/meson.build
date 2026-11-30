@@ -21,6 +21,16 @@ if test_plugins.contains('haskell')
   subdir('haskell')
 endif
 
+# The relay: one call through all seven languages (examples/relay/).
+relay_langs = ['lua', 'python', 'js', 'perl5', 'java', 'dotnet', 'haskell']
+relay_ok = binding_dirs.has_key('python')
+foreach l : relay_langs
+  relay_ok = relay_ok and test_plugins.contains(l)
+endforeach
+if relay_ok
+  subdir('relay')
+endif
+
 # HAProxy asks Python for a decision on each request (examples/haproxy/), when
 # haproxy is installed and its Lua has a binding here: lua-load on one and on
 # four threads (one state, the threads taking turns), and lua-load-per-thread
