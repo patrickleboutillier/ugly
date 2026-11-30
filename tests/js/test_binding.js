@@ -163,5 +163,30 @@ if ((std.getenv("UGLY_TEST_LANGS") || "").split(",").includes("perl5")) {
   console.log("ok " + count + " - the keys of a Perl object whose tied NEXTKEY dies # SKIP perl5 isn't built");
 }
 
+// Left for qjs's exit: Python and Perl objects whose destructors call back into JS, still
+// held by JS. They're released while qjs frees its context, inside QuickJS's GC, after
+// the teardown: JS is gone by then, so their calls fail, and nothing crashes (valgrind).
+{
+  const back = (x) => x + 1;
+  const langs = (std.getenv("UGLY_TEST_LANGS") || "").split(",");
+  globalThis.heldAtExit = [];
+  const pyCalls = ugly.eval("python", `(lambda g: (exec("""
+class CallsBack:
+    def __init__(self, f): self.f = f
+    def __del__(self):
+        try: self.f(1)
+        except Exception: pass
+""", g), g["CallsBack"])[1])({})`);
+  for (let i = 0; i < 50; i++) heldAtExit.push(pyCalls(back));
+  if (langs.includes("perl5")) {
+    const plCalls = ugly.eval("perl5", "package CallsBack ; sub new { bless { f => $_[1] }, $_[0] } sub DESTROY { eval { $_[0]{f}->(1) } } sub { CallsBack->new($_[0]) }");
+    for (let i = 0; i < 50; i++) heldAtExit.push(plCalls(back), { inner: plCalls(back) });
+  }
+  const it = ugly.eval("python", "[1, 2, 3]")[Symbol.iterator]();
+  it.next();
+  heldAtExit.push(it);
+  ok(heldAtExit.length >= 51, "foreign objects whose destructors call JS, left held for qjs's exit");
+}
+
 console.log("1.." + count);
 if (failures > 0) throw new Error(failures + " test(s) failed");

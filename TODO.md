@@ -32,12 +32,8 @@ The crashes, the leaks, the wrong results and the lost errors are fixed (under "
 
 ### Crashes: what's left
 
-The eight crashes are fixed (under "Done"). Seen while fixing them, by
-reading only:
-
-- [ ] **JS: a finalizer after the binding's teardown releases on the
-  spot.** Nothing of ours is left to re-enter then, but another language's
-  destructor still runs inside QuickJS's collection.
+The eight crashes are fixed (under "Done"), and so are the four seen while
+fixing them.
 
 ### Wrong results: what's left
 
@@ -366,6 +362,11 @@ contract and in the pull requests.
   a stack of their own. Found on the way: a store into a tied array from
   another language never ran `STORE`, a splice of one lost its tail, and
   both leaked the value.
+  JS: a finalizer that runs after the binding's teardown releases on the
+  spot, inside QuickJS's collection, and a foreign destructor may then run
+  there. Not a crash: every JS handle is stale by then and `tearing_down`
+  refuses JS, so a destructor calling back gets an error; the JS binding
+  test now exits holding such objects, under valgrind.
 - **First-hour papercuts** (2026-11-27): Java and C# rank `double` first
   for an integer (`Math.signum(2)`, `Math.Round(5)` were "ambiguous");
   Python's buffered output is flushed when its runtime goes and at exit
