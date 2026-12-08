@@ -87,6 +87,16 @@ public final class conformance {
 		return kept;
 	}
 
+	/* For tests/java/plugin.c: calls f on a thread of its own after ms, with an argument that can't convert. */
+	public static void call_later(Function<Object, Object> f, long ms){
+		Thread t = new Thread(() -> {
+			try { Thread.sleep(ms); f.apply(java.math.BigInteger.TWO.pow(70)); }
+			catch (Throwable e){ /* refused: the runtime is gone */ }
+		});
+		t.setDaemon(true);
+		t.start();
+	}
+
 	public static Object make_counter(){ return new counter(); }
 	public static Object apply(Function<Object, Object> f, Object x){ return f.apply(x); }
 	public static Object call_twice(Function<Object, Object> f, Object x){ return f.apply(f.apply(x)); }

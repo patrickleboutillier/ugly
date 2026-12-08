@@ -20,6 +20,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -92,6 +93,9 @@ public final class Bridge {
 				ids.remove(o);
 				last = true;
 			}
+		}
+		if (last){
+			synchronized (unread){ unread.remove(o); }
 		}
 		if (last && (o instanceof StreamIterator)) ((StreamIterator)o).close();     // outside the lock: it runs onClose handlers
 	}
@@ -167,15 +171,47 @@ public final class Bridge {
 	 * only as many times as asked. got[0] counts them as they come, so an
 	 * exception keeps the values before it.
 	 */
-	public static int next(Object it, Object[] out, int[] got){
+	public static int next(Object it, Object[] out, int[] got) throws Throwable {
 		if (! (it instanceof Iterator)) throw new NotCapable("value is not an iterator");
 		Iterator<?> i = (Iterator<?>)it;
 		int n = 0;
+		LinkedList<Object> back;
+		synchronized (unread){ back = unread.get(it); }
+		if (back != null){
+			synchronized (back){
+				while ((n < out.length)&&! back.isEmpty()){
+					Object v = back.removeFirst();
+					if (v instanceof Thrown) throw ((Thrown)v).t;     // got[0] values first, then the error
+					out[n] = v;
+					got[0] = ++n;
+				}
+				if (back.isEmpty()){
+					synchronized (unread){ unread.remove(it); }
+				}
+			}
+		}
 		while ((n < out.length)&&i.hasNext()){
 			out[n] = i.next();
 			got[0] = ++n;
 		}
 		return n;
+	}
+
+	/*
+	 * Values a batch took from an iterator that the plugin didn't deliver
+	 * (one failed to convert): the next batch gives them first, as one at a
+	 * time would have, then the iterator's error that followed them, if any.
+	 */
+	private static final IdentityHashMap<Object, LinkedList<Object>> unread = new IdentityHashMap<>();
+	private record Thrown(Throwable t) { }
+
+	static void unread(Object it, Object[] vals, int from, int to, Throwable error){
+		LinkedList<Object> back;
+		synchronized (unread){ back = unread.computeIfAbsent(it, k -> new LinkedList<>()); }
+		synchronized (back){
+			if (error != null) back.addFirst(new Thrown(error));
+			for (int i = to - 1 ; i >= from ; i--) back.addFirst(vals[i]);
+		}
 	}
 
 	/**
@@ -222,6 +258,7 @@ public final class Bridge {
 		if (f != null) return f.get(o);
 		if (methods(c, name, false).size() > 0) return new MethodRef(c, o, name);
 		// A bean property: getName() / isName().
+		if (name.isEmpty()) throw new NotFound(name);
 		String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
 		for (String g : new String[] { "get" + cap, "is" + cap }){
 			for (Method m : methods(c, g, false)){
@@ -865,15 +902,24 @@ public final class Bridge {
 		return null;
 	}
 
-	/** A method that can be invoked: the same one on a public supertype if its class isn't public. */
+	/* Public, in a package its module exports: what reflection from here may invoke. */
+	private static boolean reachable(Class<?> c){
+		return Modifier.isPublic(c.getModifiers())&&c.getModule().isExported(c.getPackageName());
+	}
+
+	/**
+	 * A method that can be invoked: the same one on a public supertype if its
+	 * class isn't reachable (not public, or in a package its module doesn't
+	 * export, like sun.management.ThreadImpl behind ThreadMXBean).
+	 */
 	static Method accessible(Method m){
-		if (Modifier.isPublic(m.getDeclaringClass().getModifiers())) return m;
+		if (reachable(m.getDeclaringClass())) return m;
 		for (Class<?> c = m.getDeclaringClass() ; c != null ; c = c.getSuperclass()){
 			for (Class<?> i : c.getInterfaces()){
 				try { return accessible(i.getMethod(m.getName(), m.getParameterTypes())); }
 				catch (NoSuchMethodException e){ /* not there */ }
 			}
-			if ((c != m.getDeclaringClass())&&Modifier.isPublic(c.getModifiers())){
+			if ((c != m.getDeclaringClass())&&reachable(c)){
 				try { return c.getMethod(m.getName(), m.getParameterTypes()); }
 				catch (NoSuchMethodException e){ /* not there */ }
 			}

@@ -13,7 +13,7 @@ import ugly.Ugly;
  * when UGLY tears down at JVM exit.
  */
 public class test_binding {
-	static final int PLAN = 66;
+	static final int PLAN = 68;
 	static int count = 0;
 
 	static void ok(boolean cond, String what){
@@ -138,6 +138,14 @@ public class test_binding {
 			});
 			v.join();
 			ok("v!?".equals(got[0]), "a virtual thread's calls, nested (boxed: its ThreadLocal isn't its carrier's)");
+		});
+
+		check("NUL", () -> {
+			ok("a\0b".equals(Ugly.eval("lua", "return 'a\0b'")), "Ugly.eval passes code whole, NUL bytes and all");
+			boolean refused = false;
+			try { lua.get("echo\0more"); }
+			catch (RuntimeException e){ refused = String.valueOf(e.getMessage()).contains("NUL"); }
+			ok(refused, "a member name with a NUL in it is refused, not cut short");
 		});
 
 		check("objects", () -> {
