@@ -18,6 +18,12 @@ ugly.configure("lua", { path: [std.getenv("UGLY_TEST_CONFIGURED") + "/?.lua"] })
 
 const py = ugly.module("python", "conformance");
 ok(ugly.isProxy(py), "ugly.module('python', ...) gives a Python module, as a proxy");
+const pyList = ugly.eval("python", "[1, 2]");
+ok(ugly.language(pyList) === "python" && ugly.traits(pyList).join(",") === "members,elements,iterable",
+	"ugly.language and ugly.traits of a Python list: python, " + ugly.traits(pyList).join(","));
+let notForeign = false;
+try { ugly.language([1, 2]); } catch (e) { notForeign = e instanceof TypeError; }
+ok(notForeign, "ugly.language of a JS array: TypeError, it isn't foreign");
 ok(py.echo("héllo") === "héllo", "a string goes to Python and back");
 ok(py.apply(x => x * 2, 21) === 42, "Python calls a JS arrow function");
 

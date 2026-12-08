@@ -268,6 +268,12 @@ ugly_status ugly_dup(ugly_ctx *ctx, ugly_handle h, ugly_handle *out) ;
 void ugly_release(ugly_ctx *ctx, ugly_handle h) ;
 /* Whether two handles (owned or borrowed) name the same value. */
 ugly_status ugly_same(ugly_ctx *ctx, ugly_handle a, ugly_handle b, bool *out) ;
+/*
+ * A handle's home runtime: the language its value lives in is
+ * ugly_lang_name(ugly_rt_lang(rt)), "c" for C callables and core lists and
+ * maps (libugly 2.9). UGLY_ERR_STALE_HANDLE once that runtime is gone.
+ */
+ugly_status ugly_handle_rt(ugly_ctx *ctx, ugly_handle h, ugly_rt **out) ;
 
 
 /* ------------------------------------------------------------------ */
@@ -299,6 +305,12 @@ ugly_status ugly_same(ugly_ctx *ctx, ugly_handle a, ugly_handle b, bool *out) ;
 
 /* Traits, plus the type name in the home language's terms ("dict", "HASH", "table"). */
 ugly_status ugly_describe(ugly_ctx *ctx, ugly_handle h, uint32_t *traits, ugly_val *type_name) ;
+/*
+ * One trait's name, the same in every binding: "members", "elements",
+ * "callable", "instantiable", "fixed_size", "iterable", "entries"; NULL for
+ * anything but one known trait (libugly 2.9).
+ */
+const char *ugly_trait_name(uint32_t trait) ;
 
 ugly_status ugly_get_member(ugly_ctx *ctx, ugly_handle h, const char *name, ugly_kind want, ugly_val *out) ;
 ugly_status ugly_set_member(ugly_ctx *ctx, ugly_handle h, const char *name, ugly_val v) ;

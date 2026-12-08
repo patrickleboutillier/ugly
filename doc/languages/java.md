@@ -36,6 +36,7 @@ functools.invoke("reduce", times, List.of(1L, 2L, 3L));   // 6: Python calls a J
 | `kw("name", value, ...)`, `kw(map)` | keyword arguments, passed last |
 | `opts().hint(...).context(...)` | other call options, passed last (beside a `kw`, in either order) |
 | `isForeign(x)` | whether a value is foreign |
+| `language(x)`, `traits(x)` | a foreign value's language (`"lua"`), and what it supports as a `Set<String>` (`[members, elements, entries]`); `IllegalArgumentException` for a Java value. On a `Foreign`: `language()`, `traitNames()` (`traits()` is the bits) |
 
 The binding attaches on the thread that loads `ugly.Foreign`, and tears
 down when the JVM ends (JVMTI's VMDeath, on `main`'s thread).

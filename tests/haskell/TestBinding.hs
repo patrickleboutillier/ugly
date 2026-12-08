@@ -70,6 +70,13 @@ main = do
       ok tap (neg == ("-1.5" :: String)) "json.dumps -1.5: a negative number literal is a Value"
       v <- Ugly.invoke json "loads" ["{\"a\": 1}"]
       ok tap (case v of Ugly.VForeign _ -> True; _ -> False) "json.loads to a Value: the raw result, a Python dict (VForeign)"
+      case v of
+        Ugly.VForeign d -> do
+          l <- Ugly.language d
+          t <- Ugly.traits d
+          ok tap (l == "python" && "entries" `elem` t && "elements" `notElem` t)
+            ("Ugly.language and Ugly.traits of a Python dict: " ++ l ++ " " ++ show t)
+        _ -> ok tap False "Ugly.language and Ugly.traits of a Python dict"
       Ugly.invoke_ json "dumps" [1]
       ok tap True "invoke_: a call made for its effect, its result dropped"
 

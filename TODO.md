@@ -44,13 +44,6 @@ The thirteen are fixed (under "Done"). Seen while fixing them:
 
 ### Smaller
 
-- [ ] **Python binding: a proxy's language and traits can't be reached**
-  (`repr` gives its type only), so a host can't tell a JS array from a Perl
-  one or ask whether a value has entries without trying. ugly-repl
-  remembers which language gave each value back, and guesses a list from a
-  dict with `len()` and `keys()` (found writing it). Needs the core call
-  under "The contract" first, then `ugly.language(p)` and `ugly.traits(p)`
-  in every binding.
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
 - [ ] **Lua: an `ugly.error` kept after it escaped once is empty.**
@@ -176,11 +169,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 - [ ] **Cross-runtime cycles** leak by design (contract §3). Revisit only
   with a real use case.
 - [ ] **Sandboxing**: out of scope unless a host needs it.
-- [ ] **A handle's language.** The core knows the runtime behind every
-  handle, but no call gives it: `ugly_describe` gives the traits and the
-  type's name. Add it (`ugly_handle_lang`, or an argument of
-  `ugly_describe`), then expose it and the traits in the bindings (see
-  "Smaller"). Found writing ugly-repl.
 
 ## Languages
 
@@ -395,6 +383,13 @@ contract and in the pull requests.
   a character cut by the end of the text and puts U+FFFD for other bytes
   that aren't UTF-8), so Python no longer raises `UnicodeDecodeError` in
   place of the error; a Perl `die` with Latin-1 text keeps its characters.
+- **A handle's language** (2026-12-08, libugly 2.9): `ugly_handle_rt`
+  (its home runtime, so its language) and `ugly_trait_name` in the core,
+  and `language` and `traits` in all seven bindings (`ugly.language(p)`
+  in Python, Lua and JS, `Ugly::language($p)` in Perl, `Ugly.language(x)`
+  in Java, `Interop.Language(x)` in C#, `Ugly.language f` in Haskell). ugly-repl asks for
+  them instead of remembering who gave a value back and guessing a list
+  from a dict. Found writing it.
 - **An int subscript on a Lua table** (2026-12-08, contract decision 26):
   an element, 0-based, in Python as in JS; `get(k)` and `items()` read
   Lua's keys. Documented and tested; no code changed.

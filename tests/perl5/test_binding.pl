@@ -24,6 +24,10 @@ sub ok {
 
 my $py = Ugly::module("python", "conformance") ;
 ok(Ugly::is_proxy($py), "Ugly::module('python', ...) gives a Python module, as a proxy") ;
+my $pylist = Ugly::eval("python", "[1, 2]") ;
+ok(Ugly::language($pylist) eq 'python' && join(',', Ugly::traits($pylist)) eq 'members,elements,iterable',
+	"Ugly::language and Ugly::traits of a Python list: python, " . join(',', Ugly::traits($pylist))) ;
+ok(! eval { Ugly::language([1, 2]) ; 1 } && $@ =~ /not a foreign value/, "Ugly::language of a Perl array: dies, it isn't foreign") ;
 my $text = "h\x{e9}llo" ;
 utf8::upgrade($text) ;
 ok($py->echo($text) eq $text, "a character string goes to Python and back") ;

@@ -1214,6 +1214,51 @@ XS(xs_proxy_traits){
 }
 
 
+/* Ugly::language($proxy): the language a foreign value lives in ("python", "java"...). */
+XS(xs_language){
+	dXSARGS ;
+	plrt *r = R(my_perl) ;
+	ugly_ctx *ctx = xs_ctx(aTHX) ;
+	if ((items < 1)||(! IS_PROXY(ST(0)))){
+		croak("Ugly::language: not a foreign value") ;
+	}
+	ugly_rt *home = NULL ;
+	ugly_status st = ugly_handle_rt(ctx, PROXY_HANDLE(ST(0)), &home) ;
+	if (st != UGLY_OK){
+		croak_ugly(aTHX_ ctx, r, st) ;
+	}
+	ST(0) = sv_2mortal(newSVpv(ugly_lang_name(ugly_rt_lang(home)), 0)) ;
+	XSRETURN(1) ;
+}
+
+
+/* Ugly::traits($proxy): what a foreign value supports, as a list of names ('elements', 'entries'...). */
+XS(xs_traits){
+	dXSARGS ;
+	plrt *r = R(my_perl) ;
+	ugly_ctx *ctx = xs_ctx(aTHX) ;
+	if ((items < 1)||(! IS_PROXY(ST(0)))){
+		croak("Ugly::traits: not a foreign value") ;
+	}
+	uint32_t traits = 0 ;
+	ugly_val tn ;
+	ugly_status st = ugly_describe(ctx, PROXY_HANDLE(ST(0)), &traits, &tn) ;
+	if (st != UGLY_OK){
+		croak_ugly(aTHX_ ctx, r, st) ;
+	}
+	ugly_val_release(ctx, &tn) ;
+	SP -= items ;
+	int bit ;
+	for (bit = 0 ; bit < 32 ; bit++){
+		const char *n = ((traits >> bit) & 1u ? ugly_trait_name(1u << bit) : NULL) ;
+		if (n != NULL){
+			XPUSHs(sv_2mortal(newSVpv(n, 0))) ;
+		}
+	}
+	PUTBACK ;
+}
+
+
 /* Ugly::Core::_same($a, $b) */
 XS(xs_proxy_same){
 	dXSARGS ;
@@ -1440,6 +1485,8 @@ static void register_xs(pTHX){
 	newXS("Ugly::Error::_free", xs_error_free, file) ;
 	newXS("Ugly::module", xs_module, file) ;
 	newXS("Ugly::eval", xs_eval, file) ;
+	newXS("Ugly::language", xs_language, file) ;
+	newXS("Ugly::traits", xs_traits, file) ;
 	newXS("Ugly::_configure", xs_configure, file) ;
 	newXS("Ugly::_guard", xs_guard, file) ;
 }

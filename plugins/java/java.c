@@ -813,6 +813,59 @@ static jint JNICALL n_traits(JNIEnv *env, jclass cls, jlong h){
 }
 
 
+/* Foreign.language(h): the name of the language the value lives in. */
+static jstring JNICALL n_language(JNIEnv *env, jclass cls, jlong h){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	if (ctx == NULL){
+		return NULL ;
+	}
+	ugly_rt *home = NULL ;
+	ugly_status st = ugly_handle_rt(ctx, (ugly_handle)h, &home) ;
+	if (st != UGLY_OK){
+		throw_ugly(env, ctx, st) ;
+		return NULL ;
+	}
+	const char *name = ugly_lang_name(ugly_rt_lang(home)) ;
+	return new_string(env, name, strlen(name)) ;
+}
+
+
+/* Foreign.traitNames(h): its traits by name, in the core's order. */
+static jobjectArray JNICALL n_trait_names(JNIEnv *env, jclass cls, jlong h){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	if (ctx == NULL){
+		return NULL ;
+	}
+	uint32_t traits = 0 ;
+	ugly_val tn ;
+	ugly_status st = ugly_describe(ctx, (ugly_handle)h, &traits, &tn) ;
+	if (st != UGLY_OK){
+		throw_ugly(env, ctx, st) ;
+		return NULL ;
+	}
+	ugly_val_release(ctx, &tn) ;
+	const char *names[32] ;
+	jsize n = 0 ;
+	int bit ;
+	for (bit = 0 ; bit < 32 ; bit++){
+		const char *name = ((traits >> bit) & 1u ? ugly_trait_name(1u << bit) : NULL) ;
+		if (name != NULL){
+			names[n++] = name ;
+		}
+	}
+	jobjectArray a = (*env)->NewObjectArray(env, n, J.String, NULL) ;
+	jsize i ;
+	for (i = 0 ; (a != NULL)&&(i < n) ; i++){
+		jstring js = new_string(env, names[i], strlen(names[i])) ;
+		(*env)->SetObjectArrayElement(env, a, i, js) ;
+		(*env)->DeleteLocalRef(env, js) ;
+	}
+	return a ;
+}
+
+
 static jboolean JNICALL n_same(JNIEnv *env, jclass cls, jlong a, jlong b){
 	(void)cls ;
 	ugly_ctx *ctx = native_ctx(env) ;
@@ -928,6 +981,8 @@ static JNINativeMethod natives[] = {
 	{ "length", "(J)I", (void *)n_length },
 	{ "names", "(J)[Ljava/lang/String;", (void *)n_names },
 	{ "traits", "(J)I", (void *)n_traits },
+	{ "language", "(J)Ljava/lang/String;", (void *)n_language },
+	{ "traitNames", "(J)[Ljava/lang/String;", (void *)n_trait_names },
 	{ "same", "(JJ)Z", (void *)n_same },
 	{ "release", "(J)V", (void *)n_release },
 	{ "freeError", "(J)V", (void *)n_free_error },

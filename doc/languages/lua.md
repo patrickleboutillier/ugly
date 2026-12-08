@@ -35,6 +35,7 @@ print(ugly.is_proxy(t), t.a)                         --> true   1
 | `ugly.opts{ hint = ..., context = ... }` | other call options, passed last (beside a `kw`, in either order) |
 | `ugly.iter(v)` | a function for the generic `for` over a foreign value's own iteration: `for x in ugly.iter(p) do` |
 | `ugly.is_proxy(v)`, `ugly.is_error(e)` | whether a value is foreign, or an error from another language |
+| `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"python"`), and what it supports as a set (`{ entries = true, members = true }`); an error for a Lua value |
 | `ugly.shared_by_threads()` | declares a state several host threads take turns in (HAProxy's `lua-load`) |
 
 The binding attaches on the first use of `ugly`, not at `require`, on the

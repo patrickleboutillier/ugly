@@ -13,7 +13,7 @@ import ugly.Ugly;
  * when UGLY tears down at JVM exit.
  */
 public class test_binding {
-	static final int PLAN = 52;
+	static final int PLAN = 54;
 	static int count = 0;
 
 	static void ok(boolean cond, String what){
@@ -69,6 +69,15 @@ public class test_binding {
 		check("strings", () -> {
 			String s = "héllo 😀";
 			ok(s.equals(lua.invoke("echo", s)), "a string with a non-BMP character goes to Lua and back");
+		});
+
+		check("language and traits", () -> {
+			Foreign t = (Foreign)Ugly.eval("lua", "{ 1, 2, n = 3 }");
+			ok("lua".equals(Ugly.language(t)) && Ugly.traits(t).equals(java.util.Set.of("members", "elements", "entries")),
+				"Ugly.language and Ugly.traits of a Lua table: " + Ugly.language(t) + " " + Ugly.traits(t));
+			boolean refused = false;
+			try { Ugly.language("not foreign"); } catch (IllegalArgumentException e){ refused = true; }
+			ok(refused && "lua".equals(t.language()), "Ugly.language of a Java value: IllegalArgumentException");
 		});
 
 		check("callbacks", () -> {

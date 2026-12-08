@@ -44,7 +44,6 @@ import subprocess
 import sys
 import tempfile
 import traceback
-import weakref
 
 # Set by Meson in the build tree's copy; the environment otherwise.
 PLUGIN_PATH = "@PLUGIN_PATH@"
@@ -73,21 +72,9 @@ class ReplError(Exception):
 
 # --- The values: who owns them, and how they look ------------------------
 
-# A proxy doesn't say which language it belongs to (the binding has no such
-# call), so the REPL remembers the language that gave it back.
-owners = weakref.WeakKeyDictionary()
-
-
 def owner(v):
-    if isinstance(v, ugly.Proxy):
-        return owners.get(v, "foreign")
-    return "python"
-
-
-def own(v, lang):
-    if isinstance(v, ugly.Proxy) and v not in owners:
-        owners[v] = lang
-    return v
+    """The language a value lives in: a proxy's own, or Python's."""
+    return ugly.language(v) if isinstance(v, ugly.Proxy) else "python"
 
 
 def type_name(v):
@@ -98,37 +85,18 @@ def type_name(v):
 
 
 def kind(v):
-    """'seq', 'map' or None: how to show a proxy. Python can't ask for its
-    traits, so: a length and an element 0 is a sequence; a length (or none)
-    and keys is a keyed collection. A Haskell list has no length (it may
-    be infinite): it's iterated instead, which doesn't consume it."""
-    if owner(v) == "haskell":
-        t = type_name(v)
-        if t.startswith("["):
-            return "lazy"
-        if t.startswith("Map "):
-            return "map"
-        return "seq" if t.startswith("(") and "->" not in t else None
-    try:
-        n = len(v)
-    except Exception:
-        n = None
-    seq = False
-    if n:
-        try:
-            v[0]
-            seq = True
-        except Exception:
-            pass
-    try:
-        keys = v.keys()
-    except Exception:
-        keys = None
-    if not isinstance(keys, list):     # not a keyed collection (or its own keys())
-        return "seq" if seq or n == 0 else None
-    if seq and keys == list(range(1, n + 1)):
-        return "seq"                    # a Lua table that is only a sequence
-    return "map" if keys or n == 0 else ("seq" if seq else None)
+    """'seq', 'map', 'lazy' or None: how to show a proxy, from its traits. A
+    Haskell list has no length (it may be infinite): it's iterated instead,
+    which doesn't consume it. A Lua table has elements and entries: it's a
+    sequence when its keys are 1..n."""
+    if owner(v) == "haskell" and type_name(v).startswith("["):
+        return "lazy"
+    traits = ugly.traits(v)
+    if "entries" in traits and "elements" in traits:
+        return "seq" if v.keys() == list(range(1, len(v) + 1)) else "map"
+    if "entries" in traits:
+        return "map"
+    return "seq" if "elements" in traits else None
 
 
 USELESS = re.compile(r"^(ARRAY|HASH|CODE|SCALAR|GLOB)\(0x|^table: 0x|^function: |^\[object Object\]$")
@@ -237,7 +205,7 @@ class EvalLang(Lang):
 
     def run(self, line, last):
         self.setter()(last)
-        return own(ugly.eval(self.ugly, self.code(line)), self.ugly)
+        return ugly.eval(self.ugly, self.code(line))
 
 
 class Lua(EvalLang):
@@ -259,7 +227,7 @@ class Lua(EvalLang):
 end"""
 
     def run(self, line, last):
-        return own(self.setter()(last, line), "lua")
+        return self.setter()(last, line)
 
 
 class JS(EvalLang):
@@ -333,7 +301,7 @@ def resolve(lang, name):
     key = (lang, name)
     if key not in _resolved:
         try:
-            _resolved[key] = own(ugly.module(lang, name), lang)
+            _resolved[key] = ugly.module(lang, name)
         except ugly.Error:
             _resolved[key] = Package(lang, name)
     return _resolved[key]
@@ -365,7 +333,7 @@ class Reflective(Lang):
 
     def run(self, line, last):
         self.ns["_"] = last
-        return own(run_python(line, self.ns, f"<{self.name}>"), self.ugly)
+        return run_python(line, self.ns, f"<{self.name}>")
 
 
 class Java(Reflective):
@@ -426,7 +394,7 @@ class Haskell(Lang):
             v = mod.run(last)
             if isinstance(v, ugly.Proxy) and type_name(v).startswith("IO "):
                 v = v()         # an action is run, as GHCi does
-            return own(v, "haskell")
+            return v
         finally:
             mod.flush()         # its stdout is a pipe's: block-buffered
 

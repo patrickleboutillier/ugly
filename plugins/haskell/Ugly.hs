@@ -23,7 +23,7 @@ module Ugly
     -- * Values
   , Value (..), Foreign, ToUgly (..), FromUgly, toValue, fromValue
     -- * Operations on a foreign value
-  , call, call_, invoke, invoke_, get, index, size, members, typeOf
+  , call, call_, invoke, invoke_, get, index, size, members, typeOf, language, traits
     -- * A foreign keyed collection's entries
   , entry, setEntry, deleteEntry, entryCount, entryKeys
     -- * Iteration and strings
@@ -126,6 +126,15 @@ members = foreignNames
 -- | Its type's name, in its own language.
 typeOf :: Foreign -> IO String
 typeOf = foreignType
+
+-- | The language it lives in: "python", "lua", "java"...
+language :: Foreign -> IO String
+language = foreignLanguage
+
+-- | What it supports, by name: "members", "elements", "callable",
+-- "instantiable", "fixed_size", "iterable", "entries".
+traits :: Foreign -> IO [String]
+traits = foreignTraitNames
 
 -- | A keyed collection's entry under a key (contract §2: a Python dict's,
 -- a Lua table's, a Perl hash's, a JS Map's), or Nothing if it isn't there.

@@ -83,6 +83,12 @@ public final class Foreign implements Iterable<Object> {
 	public int length(){ return length(handle); }
 	public String[] names(){ return names(handle); }
 	public int traits(){ return traits(handle); }
+	/** The language it lives in ("python", "lua"...). */
+	public String language(){ return language(handle); }
+	/** What it supports, by name ("elements", "entries"...), in the core's order. */
+	public Set<String> traitNames(){
+		return java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(java.util.Arrays.asList(traitNames(handle))));
+	}
 
 	@Override
 	public boolean equals(Object o){
@@ -227,6 +233,8 @@ public final class Foreign implements Iterable<Object> {
 	static native int length(long h);
 	static native String[] names(long h);
 	static native int traits(long h);
+	static native String language(long h);
+	static native String[] traitNames(long h);
 	static native boolean same(long a, long b);
 	static native void release(long h);
 	static native void freeError(long err);

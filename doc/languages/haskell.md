@@ -48,6 +48,7 @@ ghc -dynamic -threaded -package-db /usr/local/lib/x86_64-linux-gnu/ugly/haskell/
 | `call f args`, `invoke f "m" args` | call a foreign value; invoke its method with its language's receiver rules |
 | `call_`, `invoke_`, `callValue_` | the same, dropping the result (a call made for its effect) |
 | `get f "x"`, `index f i`, `size f`, `members f`, `typeOf f` | members; elements, 0-based; their count; member names; its type's name |
+| `language f`, `traits f` | the language it lives in (`"python"`), and what it supports by name (`["members", "iterable", "entries"]`) |
 | `entry f key`, `setEntry f key v`, `deleteEntry f key`, `entryCount f`, `entryKeys f` | a keyed collection's entries (a dict's, a table's, a hash's), by any `Value` as the key; `entry` is `Nothing` for one that isn't there |
 | `callValue v args` | call any callable `Value`, Haskell's own or foreign |
 | `toList f` | its own iteration as a lazy list, like `hGetContents`: each cell is one step when it's forced |

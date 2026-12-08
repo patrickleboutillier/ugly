@@ -676,6 +676,38 @@ ugly_status ugly_same(ugly_ctx *ctx, ugly_handle a, ugly_handle b, bool *out){
 }
 
 
+ugly_status ugly_handle_rt(ugly_ctx *ctx, ugly_handle h, ugly_rt **out){
+	ugly_status st = ctx_check(ctx) ;
+	if (st != UGLY_OK){
+		return st ;
+	}
+	if (out == NULL){
+		return ctx_fail(ctx, UGLY_ERR_USAGE, "core", "", "ugly_handle_rt: out is required") ;
+	}
+	void *ref ;
+	*out = NULL ;
+	if (h_lookup(h, out, &ref) != UGLY_OK){
+		*out = NULL ;
+		return ctx_fail(ctx, UGLY_ERR_STALE_HANDLE, "core", "", "ugly_handle_rt: a stale or invalid handle") ;
+	}
+	return UGLY_OK ;
+}
+
+
+const char *ugly_trait_name(uint32_t trait){
+	switch (trait){
+		case UGLY_TRAIT_MEMBERS: return "members" ;
+		case UGLY_TRAIT_ELEMENTS: return "elements" ;
+		case UGLY_TRAIT_CALLABLE: return "callable" ;
+		case UGLY_TRAIT_INSTANTIABLE: return "instantiable" ;
+		case UGLY_TRAIT_FIXED_SIZE: return "fixed_size" ;
+		case UGLY_TRAIT_ITERABLE: return "iterable" ;
+		case UGLY_TRAIT_ENTRIES: return "entries" ;
+		default: return NULL ;
+	}
+}
+
+
 /* ---------------------------------------------------------------- */
 /* Plugin services                                                  */
 /* ---------------------------------------------------------------- */

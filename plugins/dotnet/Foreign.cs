@@ -111,6 +111,10 @@ public sealed unsafe class Foreign : DynamicObject, IEnumerable<object?> {
     public long Length => Ops.Length(Handle);
     public string[] Names => Ops.Names(Handle);
     public uint Traits => Ops.Traits(Handle);
+    /** What it supports, by name ("elements", "entries", "callable"...). */
+    public IReadOnlySet<string> TraitNames => Ops.TraitNames(Handle);
+    /** The language it lives in ("python", "lua"...). */
+    public string Language => Ops.Language(Handle);
 
     public override bool Equals(object? o) => (o is Foreign f) && Ops.Same(Handle, f.Handle);
     public override int GetHashCode() => Handle.GetHashCode();
@@ -497,6 +501,26 @@ static unsafe class Ops {
         if (st != Status.Ok) Errors.Throw(ctx, st);
         Core.ugly_val_release(ctx, &name);
         return traits;
+    }
+
+    // Its traits by name ("elements", "entries"...): the core's names, the same in every binding.
+    public static IReadOnlySet<string> TraitNames(ulong h) {
+        uint traits = Traits(h);
+        HashSet<string> names = [];
+        for (int bit = 0; bit < 32; bit++) {
+            byte* n = ((traits >> bit) & 1u) != 0 ? Core.ugly_trait_name(1u << bit) : null;
+            if (n != null) names.Add(Marshal.PtrToStringUTF8((nint)n)!);
+        }
+        return names;
+    }
+
+    // The language its value lives in ("python", "lua"...).
+    public static string Language(ulong h) {
+        nint ctx = Ctx();
+        nint rt;
+        Status st = Core.ugly_handle_rt(ctx, h, &rt);
+        if (st != Status.Ok) Errors.Throw(ctx, st);
+        return Marshal.PtrToStringUTF8((nint)Core.ugly_lang_name(Core.ugly_rt_lang(rt)))!;
     }
 
     // Its iterator (a Foreign, or a C# enumerator come home); refused if its language doesn't iterate it.
