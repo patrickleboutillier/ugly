@@ -71,6 +71,21 @@ docker run --rm ghcr.io/patrickleboutillier/ugly python3 build/examples/relay/re
 It's newer than 2.8.2: until the next release, [build the
 image](#building-it) from a clone to run it.
 
+## The REPL
+
+One prompt for all seven languages, with the last result shared by all
+of them ([examples/repl/](../examples/repl/), shown in the
+[README](../README.md#one-prompt-for-all-seven-the-repl)). Run it with a
+terminal:
+
+```sh
+docker run --rm -it ghcr.io/patrickleboutillier/ugly build/examples/repl/ugly-repl
+```
+
+Or run the tour, a session through all seven:
+`build/examples/repl/ugly-repl examples/repl/tour.txt`. It's newer than
+2.8.2 too.
+
 ## Your own programs
 
 Mount your directory and work there:

@@ -100,6 +100,44 @@ rethrows it, and Python catches its own exception object. Run it from a
 build, or in the [Docker image](#trying-it-the-docker-image):
 `python3 build/examples/relay/relay.py`.
 
+### One prompt for all seven: the REPL
+
+[examples/repl/](examples/repl/) is a REPL where each line is in the
+language you pick, and the last result is shared by all of them: `_` in
+Python, Lua, JS, Java and C#, `$_` in Perl, `it` in Haskell. It's the same
+value everywhere, not a copy:
+
+```
+py> [3, 1, 2]
+[3, 1, 2]
+js> [3, 1, 2].map(x => x * 10)
+[30, 10, 20]  ‹js Array›
+pl> [sort { $b <=> $a } @$_]
+[30, 20, 10]  ‹perl5 ARRAY›
+hs> sum it
+60
+hs> [n | n <- [2..], all (\d -> n `mod` d /= 0) [2..n-1]]
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, …]  ‹haskell [Integer]›
+py> import itertools; list(itertools.islice(_, 10))
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+java> l = java.util.ArrayList(); l.add("pear"); l.add("apple"); l
+['pear', 'apple']  ‹java ArrayList›
+cs> System.String.Join(" & ", _)
+'pear & apple'
+```
+
+Lua, JS and Perl have `eval`, so their lines go through `ugly.eval`.
+Java and C# have no `eval`, but they have reflection, so a line is
+written in Python syntax and its names are resolved as classes
+(`java.util.UUID.randomUUID()`, `System.Math.Sqrt(2)`). Haskell has
+neither, so each line is compiled by `ghc` into a module library and
+loaded, which takes about a second. Its `it` gets a Haskell type from the
+value it holds, and `f x = ...`, `let` and `import` are kept for later
+lines. The prompt is a Python program using the Python binding. Run
+`build/examples/repl/ugly-repl`, which has the build tree's paths in it;
+[tour.txt](examples/repl/tour.txt) is a session through all seven, run as
+a test.
+
 ### In HAProxy
 
 HAProxy has Lua built in, and the Lua binding attaches to it, so a Lua
@@ -473,7 +511,7 @@ laptop (i7-1365U):
 | `plugins/dotnet/` | C# and .NET, on the CLR through its hosting API (`hostfxr`). One CLR per process; types are imported by full name from loaded assemblies or the module path, overloads are chosen as in Java, and keyword arguments bind to parameters by name. Most of it is C# (`Ugly.dll`), which calls the core through P/Invoke; `Ugly.Foreign` is a `DynamicObject`. `Ugly.dll` is also the binding: a .NET program that references it uses the other languages through `Ugly.Interop`. |
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
-| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
+| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for all seven (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
 | `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
 
 ## Status

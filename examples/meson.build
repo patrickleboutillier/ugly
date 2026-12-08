@@ -31,6 +31,12 @@ if relay_ok
   subdir('relay')
 endif
 
+# The REPL: a prompt for all seven languages (examples/repl/), when the
+# Python binding is built; its test, when every language is.
+if binding_dirs.has_key('python')
+  subdir('repl')
+endif
+
 # HAProxy asks Python for a decision on each request (examples/haproxy/), when
 # haproxy is installed and its Lua has a binding here: lua-load on one and on
 # four threads (one state, the threads taking turns), and lua-load-per-thread

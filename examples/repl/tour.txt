@@ -1,0 +1,46 @@
+# A tour of ugly-repl: ugly-repl tour.txt runs it as a session.
+# Each line names its language; the last result goes from one to the next.
+
+# A list goes around: made in Python, mapped in JS, sorted in Perl, measured in Lua.
+py> [3, 1, 2]
+js> _.length
+js> [3, 1, 2].map(x => x * 10)
+pl> [sort { $b <=> $a } @$_]
+
+# Haskell compiles each line; it calls the last result `it`, with a type from what it holds.
+hs> sum it
+hs> [n | n <- [2..], all (\d -> n `mod` d /= 0) [2..n-1]]
+py> import itertools; list(itertools.islice(_, 10))
+lua> #_
+hs> map (* 2) [1..it]
+hs> let fibs = 0 : 1 : zipWith (+) fibs (tail fibs)
+hs> fibs !! 90
+hs> \s -> map toUpper s ++ "!"
+py> _("shouting from python")
+
+# Lua tables, Perl hashes and Haskell maps are keyed collections everywhere.
+lua> {name = "ugly", langs = 7}
+py> _["langs"] * 6
+pl> { lua => 5.4, perl => 5 }
+pl> join ",", sort keys %$_
+hs> Map.fromList (zip "abc" [1..])
+py> dict(_.items())
+
+# Java and C#: no eval, so a line is Python, and names are classes.
+java> l = java.util.ArrayList(); l.add("pear"); l.add("apple"); l
+java> java.util.Collections.sort(_); _
+cs> System.String.Join(" & ", _)
+cs> System.Math.Round(Math.PI, 4)
+
+# A value keeps its identity: a Python dict, through JS and back.
+py> d = {"k": [1, 2]}; d
+js> _.k
+py> _ is d["k"]
+
+# A function crosses as a function.
+js> (x) => x * x
+lua> _(7)
+hs> \x -> x * 3
+py> _(14)
+lua> function(f) return f(3) end
+py> _(lambda x: x + 0.5)

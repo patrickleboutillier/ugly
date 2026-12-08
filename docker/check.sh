@@ -75,6 +75,9 @@ js greets lua' sh -c "cd '$tmp/own' && lua5.4 main.lua"
 check relay 'Python caught its own exception object: True' \
     sh -c 'out=$(python3 ../../build/examples/relay/relay.py) && printf "%s\n" "$out" | tail -n 1'
 
+# The REPL: a JS array, and a line of Haskell compiled and run on it.
+check repl '60' sh -c "printf 'js> [1, 2, 3]\nhs> sum (map (* 10) it)\n' | ../../build/examples/repl/ugly-repl | tail -n 1"
+
 # A C host: the example, compiled against the headers and the library.
 cc -o "$tmp/polyglot" ../../examples/polyglot.c -I../../include -L../../build/src -lugly
 check c 'sqrt(2) = 1.4142135623731
