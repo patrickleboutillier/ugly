@@ -83,6 +83,12 @@ needs.
     because that conversion doesn't happen implicitly in Python.
   - Both are faithful to the language. Neutral coercion in the core would be
     wrong for one or the other.
+  - The "c" language (C callables' values, core lists and maps) converts
+    exact kinds only, plus INT and DOUBLE either way when that's lossless:
+    2^53 + 1 isn't a DOUBLE, 2.5 isn't an INT.
+  - Whatever the rules, a STRING is valid UTF-8: bytes that aren't are
+    refused (`UGLY_ERR_TYPE`) or decoded by the language's rules (Perl's
+    Latin-1).
 - This is essay point 1 (types flow from the static side), with the caller
   as the static side.
 - The home plugin may also use `want` to **choose what runs**, where its

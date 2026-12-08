@@ -68,8 +68,12 @@ static ugly_status load(ugly_ctx *ctx, const ugly_val *slot, ugly_kind want, ugl
 		return store(ctx, *slot, out) ;
 	}
 	if ((want == UGLY_DOUBLE)&&(slot->kind == UGLY_INT)){
-		*out = ugly_double((double)slot->as.i) ;
-		return UGLY_OK ;
+		/* Lossless only: a double that converts back to the same integer (every one within ±2^53, and some past it). */
+		double d = (double)slot->as.i ;
+		if ((d < 9223372036854775808.0)&&((int64_t)d == slot->as.i)){
+			*out = ugly_double(d) ;
+			return UGLY_OK ;
+		}
 	}
 	if ((want == UGLY_INT)&&(slot->kind == UGLY_DOUBLE)){
 		double d = slot->as.d ;

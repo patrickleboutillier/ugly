@@ -104,6 +104,13 @@ endif
 test('fixed-size', executable('fixed_size', 'fixed_size.c', dependencies: [ugly_dep]),
   protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])
 
+# The core's own rules: the "c" language's conversions, ugly_ctx_thread's key.
+# Without glibc's tcache (which calloc skips), the ctx made after one deleted gets its address back.
+core_rules_env = environment(test_env_vars)
+core_rules_env.set('GLIBC_TUNABLES', 'glibc.malloc.tcache_count=0')
+test('core-rules', executable('core_rules', 'core_rules.c', dependencies: [ugly_dep, dependency('threads')]),
+  protocol: 'tap', env: core_rules_env, suite: ['conformance', 'core'])
+
 # ugly_rt_get from several threads at once, for a language with one runtime that any thread may enter.
 test('rt-get', executable('rt_get', 'rt_get.c', dependencies: [ugly_dep, dependency('threads')]),
   protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])

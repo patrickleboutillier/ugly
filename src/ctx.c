@@ -102,6 +102,11 @@ void ugly_ctx_delete(ugly_ctx *ctx){
 		}
 	}
 	free(ctx->autos) ;
+	/* ugly_ctx_thread's: its key must not outlive it (a ctx made later at the same address isn't the thread's). */
+	pthread_once(&thread_key_once, make_thread_key) ;
+	if (pthread_getspecific(thread_key) == ctx){
+		pthread_setspecific(thread_key, NULL) ;
+	}
 	rt_destroy(ctx, ctx->host) ;
 	ugly_error_free(ctx->error) ;
 	if (current == ctx){

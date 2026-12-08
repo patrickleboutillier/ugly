@@ -255,6 +255,33 @@ static int parse_double(const char *s, double *out){
 }
 
 
+/* Whether s[0..n) is UTF-8: no overlong forms, no surrogates, nothing past U+10FFFF. */
+static int valid_utf8(const char *str, size_t n){
+	const unsigned char *s = (const unsigned char *)str ;
+	static const uint32_t least[5] = { 0, 0, 0x80, 0x800, 0x10000 } ;
+	size_t i = 0, k, len ;
+	while (i < n){
+		unsigned char c = s[i] ;
+		len = (c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0) ;
+		if ((len == 0)||(len > n - i)){
+			return 0 ;
+		}
+		uint32_t cp = (len == 1 ? c : (uint32_t)(c & (0x7F >> len))) ;
+		for (k = 1 ; k < len ; k++){
+			if ((s[i + k] & 0xC0) != 0x80){
+				return 0 ;
+			}
+			cp = (cp << 6) | (s[i + k] & 0x3F) ;
+		}
+		if ((len > 1)&&((cp < least[len])||((cp >= 0xD800)&&(cp <= 0xDFFF))||(cp > 0x10FFFF))){
+			return 0 ;
+		}
+		i += len ;
+	}
+	return 1 ;
+}
+
+
 /* The mock language's conversion rules for 'want' (lenient: strings numify, numbers stringify). */
 static ugly_status coerce(ugly_ctx *ctx, mock_rt *m, const mval *v, ugly_kind want, mval *out){
 	if ((want == UGLY_ANY)||(want == v->kind)){
@@ -295,7 +322,7 @@ static ugly_status coerce(ugly_ctx *ctx, mock_rt *m, const mval *v, ugly_kind wa
 				*out = mstr(UGLY_STRING, buf, strlen(buf)) ;
 				return UGLY_OK ;
 			}
-			if (v->kind == UGLY_BYTES){
+			if ((v->kind == UGLY_BYTES)&&(valid_utf8(v->as.s.p, v->as.s.len))){
 				*out = mstr(UGLY_STRING, v->as.s.p, v->as.s.len) ;
 				return UGLY_OK ;
 			}

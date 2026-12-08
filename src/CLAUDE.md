@@ -10,7 +10,8 @@ Notes for Claude Code, loaded when working in this directory. The project's rule
 - `protocol.c`: the operations.
 - `lang.c`: plugin loading through `UGLY_PLUGIN_PATH`, with `RTLD_GLOBAL` and counted loads. Also the core's fork handlers (`lang_fork_safety`, from `ugly_ctx_new`): `langs_lock`, `opts_lock` and the handle table's lock are held across a fork; `langs_take`/`langs_give` track the holder, so a fork from a plugin's `init` (under `langs_lock`) doesn't deadlock.
 - `ugly.map`: the linker's version script. libugly exports only `ugly_*`; its internals (`xstrdup`, `on_thread`, `rt_enter`...) are local, so a host built with `-rdynamic` can't interpose them (test `symbols`).
-- `host.c`: the built-in "c" language, which is the home of C callables and core lists and maps. Each ctx has one runtime of it.
+- `host.c`: the built-in "c" language, which is the home of C callables and core lists and maps. Each ctx has one runtime of it. Its `load` converts exact kinds, plus INT and DOUBLE either way when lossless (a round trip, not a ±2^53 bound: 2^60 converts). Test `core-rules`.
+- `ugly_ctx_delete` clears `ugly_ctx_thread`'s key when it holds that ctx: otherwise a ctx made later at the same address would be deleted by the key's destructor at the thread's exit (`core-rules` runs with glibc's tcache off, as `calloc` skips it, so the address comes back).
 
 - `ugly_rt_get` for an any-thread language: sharing the runtime or being the one thread that creates it is one decision (`lang_share_rt` marks `creating`, the others wait on a condition; `lang_created`), without the lock held while the plugin makes it. Test `rt-get`.
 

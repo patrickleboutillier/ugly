@@ -54,6 +54,33 @@ static void want_either(fixture *f, ugly_val in, ugly_kind k, ugly_val expect, c
 }
 
 
+/* Whether s[0..n) is UTF-8: no overlong forms, no surrogates, nothing past U+10FFFF. */
+static int is_utf8(const char *str, size_t n){
+	const unsigned char *s = (const unsigned char *)str ;
+	static const uint32_t least[5] = { 0, 0, 0x80, 0x800, 0x10000 } ;
+	size_t i = 0, k, len ;
+	while (i < n){
+		unsigned char c = s[i] ;
+		len = (c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0) ;
+		if ((len == 0)||(len > n - i)){
+			return 0 ;
+		}
+		uint32_t cp = (len == 1 ? c : (uint32_t)(c & (0x7F >> len))) ;
+		for (k = 1 ; k < len ; k++){
+			if ((s[i + k] & 0xC0) != 0x80){
+				return 0 ;
+			}
+			cp = (cp << 6) | (s[i + k] & 0x3F) ;
+		}
+		if ((len > 1)&&((cp < least[len])||((cp >= 0xD800)&&(cp <= 0xDFFF))||(cp > 0x10FFFF))){
+			return 0 ;
+		}
+		i += len ;
+	}
+	return 1 ;
+}
+
+
 static void kind_of(fixture *f, ugly_val in, const char *expect, const char *what){
 	ugly_val out ;
 	ugly_status st = fcall(f, f->mod, "kind_of", &in, 1, UGLY_STRING, &out) ;
@@ -102,6 +129,14 @@ int main(void){
 	want(&f, ugly_double(2.5), UGLY_INT, UGLY_ERR_TYPE, "want INT from 2.5: UGLY_ERR_TYPE", &out) ;
 	ok(out.kind == UGLY_NULL, "  ... and no value") ;
 	want(&f, ugly_int(1), UGLY_HANDLE, UGLY_ERR_TYPE, "want HANDLE from 1: UGLY_ERR_TYPE", &out) ;
+
+	/* A STRING is UTF-8: bytes that aren't are refused, or decoded by the language's rules (Perl's Latin-1). */
+	static const uint8_t latin[] = { 'A', 0xff, 0xc0, 0x80 } ;
+	ugly_val lb = ugly_bytes(latin, sizeof(latin)) ;
+	ugly_status st = fcall(&f, f.mod, "echo", &lb, 1, UGLY_STRING, &out) ;
+	ok((st == UGLY_ERR_TYPE)||((st == UGLY_OK)&&(out.kind == UGLY_STRING)&&(is_utf8(out.as.str.ptr, out.as.str.len))),
+		"want STRING from bytes that aren't UTF-8: %s", st == UGLY_OK ? "valid UTF-8" : status_name(st)) ;
+	ugly_val_release(f.ctx, &out) ;
 
 	/* Inside the language, each kind arrives as its native type. */
 	kind_of(&f, ugly_null(), "null", "kind_of(null)") ;
