@@ -54,6 +54,11 @@ proxies hash).
   has a member of that name itself. Looping over one its language doesn't
   iterate gives its keys. Python's syntax tells an entry from a member, so
   nothing falls back: `p["get"]` is the entry, `p.get` the member.
+- **A Lua table is both**, and an int subscript is an element, 0-based, as
+  on every other sequence (and in JS): with `t = {10, 20, 30}`, `t[0]` is
+  10 and `t[-1]` is 30. `keys()`, `items()` and `get(k)` are Lua's own
+  keys, 1-based, so read an int key from `keys()` with `t.get(k)`, not
+  `t[k]`. A string or other key (`t["n"]`, `t[1.5]`) is an entry.
 - A foreign sequence works as a list does: `p[-1]` counts from the end,
   `p[1:3]` is a Python list of those elements, `p[1:3] = items`,
   `del p[1:3]` and `del p[i]` resize it (a slice with a step can be read,
@@ -166,9 +171,6 @@ Python starts.
 - **Every proxy has `__next__`**, so `isinstance(p, collections.abc.Iterator)`
   is true of any proxy; `next(p)` on one that isn't a foreign iterator
   raises `TypeError`.
-- **Foreign elements can't be deleted or resized from Python** yet:
-  `del p[0]`, `p.append(x)` and slice assignment aren't there (TODO).
-  Assign to `p[len(p)]` to append to a Lua table or a Java list.
 - **Same interpreter as the build.** The binding is built against one
   Python; load it into that one. Debian's `python3` is statically linked,
   so the binding links no `libpython`.

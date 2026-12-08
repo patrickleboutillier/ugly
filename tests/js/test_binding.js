@@ -141,6 +141,7 @@ ok(ugly.eval("python", "lambda l: l == [1, 2, 3]")(pl), "sort writes back throug
 ok(typeof pl.count === "function" && pl.count(1) === 1, "its own members come first: a Python list's count is Python's");
 const lt = ugly.eval("lua", "return { 10, 20, n = 1 }");
 ok(lt.n === 1 && lt.map(x => x + 1).join(",") === "11,21", "a Lua table: its entries first, then Array's map");
+ok(lt[0] === 10 && ugly.entry(lt, 1) === 10, "decision 26: lt[0] is a Lua table's first element, ugly.entry(lt, 1) its key 1");
 ok(ugly.eval("python", "{'a': 1}").map === undefined, "a foreign value that isn't a sequence has no map");
 
 // delete p.k removes the foreign member; an element isn't deleted (a foreign sequence has no holes).

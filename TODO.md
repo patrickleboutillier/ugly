@@ -51,15 +51,6 @@ The thirteen are fixed (under "Done"). Seen while fixing them:
   dict with `len()` and `keys()` (found writing it). Needs the core call
   under "The contract" first, then `ugly.language(p)` and `ugly.traits(p)`
   in every binding.
-- [ ] **Python binding: on a Lua table with elements and entries, `t[k]`
-  with an int `k` is the element** (0-based), while `t.keys()` lists Lua's
-  keys (1-based), so `t[k]` for a key from `keys()` reads the next slot
-  (or none). `items()` and `get(k)` read the entries. A design call: which
-  one an int reaches on a value that has both (found writing ugly-repl).
-  *Recommended:* on a value with ENTRIES, an int subscript reads the entry
-  (Lua's own `t[k]`; `list(t)` still gives the elements), which keeps the
-  contract's "every key" (§10). The other way, Lua no longer reporting
-  1..n as entries, changes the contract for one binding's syntax.
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
 - [ ] **Lua: an `ugly.error` kept after it escaped once is empty.**
@@ -404,6 +395,9 @@ contract and in the pull requests.
   a character cut by the end of the text and puts U+FFFD for other bytes
   that aren't UTF-8), so Python no longer raises `UnicodeDecodeError` in
   place of the error; a Perl `die` with Latin-1 text keeps its characters.
+- **An int subscript on a Lua table** (2026-12-08, contract decision 26):
+  an element, 0-based, in Python as in JS; `get(k)` and `items()` read
+  Lua's keys. Documented and tested; no code changed.
 - **One meaning for `eval`** (2026-12-08): an expression's value in every
   language that evals (contract §2; `lifecycle` checks `6 * 7` in each).
   Lua compiles `return <code>` first, as `lua.c` does, so
