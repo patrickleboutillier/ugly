@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 #include <jni.h>
 
@@ -47,7 +48,7 @@ static struct {
 	jclass Boolean, Long, Integer, Short, Byte, Double, Float, Character, String, BigInteger, Number, ByteArray ;
 	jmethodID b_importClass, b_traits, b_typeName, b_getMember, b_setMember, b_memberNames, b_length,
 		b_getIndex, b_setIndex, b_deleteMember, b_splice, b_hint, b_call, b_invoke, b_newInstance, b_acquireId, b_releaseId, b_foreignOf, b_kind,
-		b_iter, b_next, b_getEntry, b_setEntry, b_deleteEntry, b_entryCount, b_entryKeys ;
+		b_iter, b_next, b_getEntry, b_setEntry, b_deleteEntry, b_entryCount, b_entryKeys, b_fast, b_frame ;
 	jmethodID f_of ;
 	jfieldID f_handle ;
 	jmethodID fe_new, fe_take, fe_payload ;
@@ -233,21 +234,29 @@ static ugly_status type_error(ugly_ctx *ctx, const char *to){
 
 
 /* Bridge.kind's answers: what a Java value converts to. */
-enum { K_NULL, K_BOOL, K_INTEGRAL, K_BIG, K_FLOATING, K_CHAR, K_STRING, K_BYTES, K_OBJECT } ;
+enum { K_NULL, K_BOOL, K_INTEGRAL, K_BIG, K_FLOATING, K_CHAR, K_STRING, K_BYTES, K_OBJECT, K_FOREIGN } ;
+
+static ugly_status to_val_k(JNIEnv *env, ugly_ctx *ctx, jobject o, jint k, ugly_kind want, ugly_val *out) ;
 
 static ugly_status to_val(JNIEnv *env, ugly_ctx *ctx, jobject o, ugly_kind want, ugly_val *out){
-	*out = ugly_null() ;
 	/* One call into Java, where the checks are cheap, rather than an IsInstanceOf per type. */
 	jint k = K_NULL ;
 	if (o != NULL){
 		k = (*env)->CallStaticIntMethod(env, J.Bridge, J.b_kind, o) ;
 		JCHECK(env, ctx) ;
 	}
+	return to_val_k(env, ctx, o, k, want, out) ;
+}
+
+
+/* o, of kind k (Bridge.kind's), as 'want'. From fast_result, o is null for a primitive kind, whose conversions are type errors here. */
+static ugly_status to_val_k(JNIEnv *env, ugly_ctx *ctx, jobject o, jint k, ugly_kind want, ugly_val *out){
+	*out = ugly_null() ;
 	int integral = (k == K_INTEGRAL), floating = (k == K_FLOATING), big = (k == K_BIG) ;
 	int text = (k == K_STRING)||(k == K_CHAR) ;
 
 	if (want == UGLY_ANY){
-		if (o == NULL) return UGLY_OK ;
+		if (k == K_NULL) return UGLY_OK ;
 		else if (k == K_BOOL) want = UGLY_BOOL ;
 		else if (integral||big) want = UGLY_INT ;
 		else if (floating) want = UGLY_DOUBLE ;
@@ -257,7 +266,7 @@ static ugly_status to_val(JNIEnv *env, ugly_ctx *ctx, jobject o, ugly_kind want,
 	}
 	switch (want){
 		case UGLY_NULL:
-			return (o == NULL ? UGLY_OK : type_error(ctx, "null")) ;
+			return (k == K_NULL ? UGLY_OK : type_error(ctx, "null")) ;
 		case UGLY_BOOL:
 			if (k != K_BOOL) return type_error(ctx, "a boolean") ;
 			*out = ugly_bool((*env)->CallBooleanMethod(env, o, J.bool_value)) ;
@@ -967,7 +976,10 @@ static void JNICALL n_delete_entry(JNIEnv *env, jclass cls, jlong h, jobject key
 static jint JNICALL n_entry_count(JNIEnv *env, jclass cls, jlong h) ;
 static jobject JNICALL n_entry_keys(JNIEnv *env, jclass cls, jlong h) ;
 
+static jobject JNICALL n_fast(JNIEnv *env, jclass cls, jint op, jlong h, jstring method, jobjectArray objs) ;
+
 static JNINativeMethod natives[] = {
+	{ "fast", "(IJLjava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;", (void *)n_fast },
 	{ "call", "(J[Ljava/lang/Object;)Ljava/lang/Object;", (void *)n_call },
 	{ "invoke", "(JLjava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;", (void *)n_invoke },
 	{ "callOpts", "(J[Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)"
@@ -1379,17 +1391,308 @@ static ugly_status jv_splice(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t offs
 }
 
 
+/*
+ * Calls in one upcall (Bridge.fast), rather than one per boxed argument,
+ * one for the call and two to classify and unbox the result (perf: each
+ * costs 30 to 60 ns). Primitives cross in this thread's frame, a direct
+ * ByteBuffer that Bridge keeps per thread (Bridge.fast has the layout);
+ * other arguments as objects. Each side reads the frame before it calls
+ * anything, so a call that comes back in on this thread can reuse it.
+ */
+enum { F_NULL, F_BOOL, F_INT, F_DOUBLE, F_OBJ, F_ASCII } ;
+enum { OP_CALL, OP_INVOKE, OP_NEW } ;
+#define K_ASCII 10
+#define FRAME_ARGS 15     /* Bridge's FRAME_ARGS, TEXT_AT and TEXT */
+#define TEXT_AT (8 * (2 + 2 * FRAME_ARGS))
+#define TEXT 1024
+
+static __thread jobject frame_buf ;     /* a weak global ref: the thread's Bridge.FRAME keeps it */
+static __thread int64_t *frame_mem ;
+static pthread_key_t frame_key ;
+static pthread_once_t frame_once = PTHREAD_ONCE_INIT ;
+
+/* A thread that ends drops its weak ref, if it can still reach the JVM (a Java thread has detached by then). */
+static void frame_forget(void *ref){
+	JNIEnv *env = NULL ;
+	if ((jvm != NULL)&&((*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_10) == JNI_OK)){
+		(*env)->DeleteWeakGlobalRef(env, (jweak)ref) ;
+	}
+}
+
+static void frame_key_new(void){
+	pthread_key_create(&frame_key, frame_forget) ;
+}
+
+/* This thread's frame, or NULL (then calls take the slow path). */
+static int64_t *frame_here(JNIEnv *env){
+	if (frame_mem == NULL){
+		pthread_once(&frame_once, frame_key_new) ;
+		jobject b = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_frame) ;
+		if (drop_exception(env)||(b == NULL)){
+			return NULL ;
+		}
+		void *mem = (*env)->GetDirectBufferAddress(env, b) ;
+		jobject w = (*env)->NewWeakGlobalRef(env, b) ;
+		(*env)->DeleteLocalRef(env, b) ;
+		if ((mem == NULL)||(w == NULL)){
+			return NULL ;
+		}
+		frame_buf = w ;
+		frame_mem = mem ;
+		pthread_setspecific(frame_key, w) ;
+	}
+	return frame_mem ;
+}
+
+
+/* The result Bridge.fast left in the frame (kind and bits) and returned (r), as 'want'. */
+static ugly_status fast_result(JNIEnv *env, ugly_ctx *ctx, int64_t k, int64_t bits, jobject r, ugly_kind want,
+	ugly_val *out){
+
+	*out = ugly_null() ;
+	switch (k){
+		case K_BOOL:
+			if ((want == UGLY_ANY)||(want == UGLY_BOOL)){
+				*out = ugly_bool(bits != 0) ;
+				return UGLY_OK ;
+			}
+			break ;
+		case K_INTEGRAL:
+			if ((want == UGLY_ANY)||(want == UGLY_INT)){
+				*out = ugly_int(bits) ;
+				return UGLY_OK ;
+			}
+			if (want == UGLY_DOUBLE){
+				*out = ugly_double((double)bits) ;     /* integers widen */
+				return UGLY_OK ;
+			}
+			break ;
+		case K_FLOATING:
+			if ((want == UGLY_ANY)||(want == UGLY_DOUBLE)){
+				double d ;
+				memcpy(&d, &bits, sizeof(d)) ;
+				*out = ugly_double(d) ;
+				return UGLY_OK ;
+			}
+			break ;
+		case K_FOREIGN: {     /* only when want is ANY or HANDLE */
+			ugly_handle h ;
+			ugly_status st = ugly_dup(ctx, (ugly_handle)bits, &h) ;
+			if (st == UGLY_OK){
+				*out = ugly_hval(h) ;
+			}
+			return st ;
+		}
+		case K_ASCII:
+			if ((want == UGLY_ANY)||(want == UGLY_STRING)){
+				return ugly_val_set_string(ctx, out, (const char *)frame_mem + TEXT_AT, (size_t)bits) ;
+			}
+			k = K_STRING ;     /* for the type error */
+			break ;
+		case K_OBJECT:
+			if ((want == UGLY_ANY)||(want == UGLY_HANDLE)){     /* Bridge.fast acquired its id */
+				ugly_handle h ;
+				ugly_status st = ugly_export(ctx, URT(), (*env)->NewGlobalRef(env, r), (uintptr_t)bits, &h) ;
+				if (st == UGLY_OK){
+					*out = ugly_hval(h) ;
+				}
+				return st ;
+			}
+			break ;
+		default:
+			break ;
+	}
+	/* What the frame doesn't carry, and the type errors, as to_val has them (r is null for a primitive). */
+	return to_val_k(env, ctx, r, (jint)k, want, out) ;
+}
+
+
+static int ascii(const char *s, size_t len){
+	size_t i ;
+	for (i = 0 ; i < len ; i++){
+		if ((unsigned char)s[i] >= 0x80){
+			return 0 ;
+		}
+	}
+	return 1 ;
+}
+
+
+/* Bridge.call, invoke or newInstance, through the frame when it can (else with every argument boxed). */
+static ugly_status fast_call(JNIEnv *env, ugly_ctx *ctx, int op, jobject target, const char *method,
+	const ugly_val *args, size_t nargs, ugly_kind want, ugly_val *out){
+
+	ugly_status st = UGLY_OK ;
+	jstring m = (method != NULL ? new_string(env, method, strlen(method)) : NULL) ;
+	int64_t *f = (nargs <= FRAME_ARGS ? frame_here(env) : NULL) ;
+	if (f == NULL){
+		jobjectArray a = to_java_array(env, ctx, args, nargs, &st) ;
+		if (st != UGLY_OK){
+			return st ;
+		}
+		jobject r = (op == OP_CALL ? (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_call, target, a)
+			: op == OP_INVOKE ? (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_invoke, target, m, a)
+			: (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_newInstance, target, a)) ;
+		return out_val(env, ctx, r, want, out) ;
+	}
+	/* The objects first: converting one can call into Java, which mustn't find the frame half written. */
+	jobject o0 = NULL ;
+	jobjectArray more = NULL ;
+	int64_t nobj = 0, slot[FRAME_ARGS] ;
+	size_t i, text = 0 ;
+	for (i = 0 ; i < nargs ; i++){
+		ugly_kind k = args[i].kind ;
+		if ((k == UGLY_NULL)||(k == UGLY_BOOL)||(k == UGLY_INT)||(k == UGLY_DOUBLE)){
+			continue ;
+		}
+		if ((k == UGLY_STRING)&&(args[i].as.str.len <= TEXT - text)&&ascii(args[i].as.str.ptr, args[i].as.str.len)){
+			slot[i] = -1 - (int64_t)text ;     /* in the text area, written below */
+			text += args[i].as.str.len ;
+			continue ;
+		}
+		jobject o = to_java(env, ctx, args[i], &st) ;
+		if (st != UGLY_OK){
+			return st ;
+		}
+		if (nobj == 0){
+			o0 = o ;
+		}
+		else {
+			if (more == NULL){
+				more = (*env)->NewObjectArray(env, (jsize)(nargs - 1), J.Object, NULL) ;
+				JCHECK(env, ctx) ;
+			}
+			(*env)->SetObjectArrayElement(env, more, (jsize)(nobj - 1), o) ;
+			(*env)->DeleteLocalRef(env, o) ;
+		}
+		slot[i] = nobj++ ;
+	}
+	f[0] = (int64_t)nargs ;
+	f[1] = ((want == UGLY_ANY)||(want == UGLY_HANDLE)) ;
+	for (i = 0 ; i < nargs ; i++){
+		const ugly_val *a = &args[i] ;
+		int64_t *p = &f[2 + 2 * i] ;
+		switch (a->kind){
+			case UGLY_NULL: p[0] = F_NULL ; p[1] = 0 ; break ;
+			case UGLY_BOOL: p[0] = F_BOOL ; p[1] = (a->as.b != 0) ; break ;
+			case UGLY_INT: p[0] = F_INT ; p[1] = a->as.i ; break ;
+			case UGLY_DOUBLE: p[0] = F_DOUBLE ; memcpy(&p[1], &a->as.d, sizeof(double)) ; break ;
+			case UGLY_STRING:
+				if (slot[i] < 0){
+					size_t at = (size_t)(-1 - slot[i]), len = a->as.str.len ;
+					memcpy((char *)f + TEXT_AT + at, a->as.str.ptr, len) ;
+					p[0] = F_ASCII ; p[1] = (int64_t)(((uint64_t)at << 32) | len) ;
+					break ;
+				}
+				/* fall through */
+			default: p[0] = F_OBJ ; p[1] = slot[i] ; break ;
+		}
+	}
+	jobject r = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_fast, (jint)op, target, m, frame_buf, o0, more) ;
+	JCHECK(env, ctx) ;
+	return fast_result(env, ctx, f[0], f[1], r, want, out) ;
+}
+
+
+/*
+ * Java calling out (Bridge.out), the other way through the same frame:
+ * Bridge.out wrote the arguments it could (objects are in objs), and finds
+ * the result in it, or returned when the frame can't carry it.
+ */
+static jobject JNICALL n_fast(JNIEnv *env, jclass cls, jint op, jlong h, jstring method, jobjectArray objs){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	int64_t *f = (ctx != NULL ? frame_here(env) : NULL) ;
+	if (f == NULL){
+		if ((ctx != NULL)&&! (*env)->ExceptionCheck(env)){
+			throw_ugly(env, ctx, fail(ctx, UGLY_ERR_INTERNAL, "Error", "no call frame on this thread")) ;
+		}
+		return NULL ;
+	}
+	/* Read it all before calling: a call back into Java on this thread reuses the frame. */
+	size_t n = (size_t)f[0], i, nown = 0 ;
+	ugly_val a[FRAME_ARGS] ;
+	size_t own[FRAME_ARGS] ;
+	char text[TEXT] ;
+	ugly_status st = UGLY_OK ;
+	size_t used = 0 ;
+	for (i = 0 ; i < n ; i++){
+		if (f[2 + 2 * i] == F_ASCII){
+			size_t end = (size_t)((uint64_t)f[3 + 2 * i] >> 32) + (size_t)(uint32_t)f[3 + 2 * i] ;
+			used = (end > used ? end : used) ;
+		}
+	}
+	memcpy(text, (const char *)f + TEXT_AT, used) ;
+	for (i = 0 ; (i < n)&&(st == UGLY_OK) ; i++){
+		int64_t k = f[2 + 2 * i], bits = f[3 + 2 * i] ;
+		switch (k){
+			case F_BOOL: a[i] = ugly_bool(bits != 0) ; break ;
+			case F_INT: a[i] = ugly_int(bits) ; break ;
+			case F_DOUBLE: { double d ; memcpy(&d, &bits, sizeof(d)) ; a[i] = ugly_double(d) ; break ; }
+			case F_ASCII: a[i] = ugly_str(text + ((uint64_t)bits >> 32), (size_t)(uint32_t)bits) ; break ;
+			case F_OBJ: {
+				jobject o = (*env)->GetObjectArrayElement(env, objs, (jsize)bits) ;
+				st = to_val(env, ctx, o, UGLY_ANY, &a[i]) ;
+				(*env)->DeleteLocalRef(env, o) ;
+				if (st == UGLY_OK){
+					own[nown++] = i ;
+				}
+				break ;
+			}
+			default: a[i] = ugly_null() ; break ;
+		}
+	}
+	ugly_val out = ugly_null() ;
+	if (st == UGLY_OK){
+		if (op == OP_CALL){
+			st = ugly_call(ctx, (ugly_handle)h, a, n, UGLY_ANY, &out) ;
+		}
+		else {
+			char *m = c_string(env, method) ;
+			st = ugly_invoke(ctx, (ugly_handle)h, m, a, n, UGLY_ANY, &out) ;
+			free(m) ;
+		}
+	}
+	for (i = 0 ; i < nown ; i++){
+		ugly_val_release(ctx, &a[own[i]]) ;
+	}
+	if (st != UGLY_OK){
+		throw_ugly(env, ctx, st) ;
+		return NULL ;
+	}
+	int64_t k = K_OBJECT, bits = 0 ;
+	switch (out.kind){
+		case UGLY_NULL: k = K_NULL ; break ;
+		case UGLY_BOOL: k = K_BOOL ; bits = (out.as.b != 0) ; break ;
+		case UGLY_INT: k = K_INTEGRAL ; bits = out.as.i ; break ;
+		case UGLY_DOUBLE: k = K_FLOATING ; memcpy(&bits, &out.as.d, sizeof(bits)) ; break ;
+		case UGLY_STRING:
+			if ((out.as.str.len <= TEXT)&&ascii(out.as.str.ptr, out.as.str.len)){
+				k = K_ASCII ; bits = (int64_t)out.as.str.len ;
+				memcpy((char *)f + TEXT_AT, out.as.str.ptr, out.as.str.len) ;
+			}
+			break ;
+		default: break ;
+	}
+	jobject r = NULL ;
+	if (k == K_OBJECT){
+		r = native_result(env, ctx, UGLY_OK, &out) ;     /* releases it */
+	}
+	else {
+		ugly_val_release(ctx, &out) ;
+	}
+	f[0] = k ;
+	f[1] = bits ;
+	return r ;
+}
+
+
 static ugly_status jv_call(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ugly_val *args, size_t nargs,
 	ugly_kind want, ugly_val *out){
 
 	JNIEnv *env = ENV(rt) ;
 	FRAME_IN(env) ;
-	ugly_status st ;
-	jobjectArray a = to_java_array(env, ctx, args, nargs, &st) ;
-	if (st == UGLY_OK){
-		jobject r = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_call, (jobject)ref, a) ;
-		st = out_val(env, ctx, r, want, out) ;
-	}
+	ugly_status st = fast_call(env, ctx, OP_CALL, (jobject)ref, NULL, args, nargs, want, out) ;
 	FRAME_OUT(env) ;
 	return st ;
 }
@@ -1400,13 +1703,7 @@ static ugly_status jv_invoke(ugly_ctx *ctx, ugly_rt *rt, void *ref, const char *
 
 	JNIEnv *env = ENV(rt) ;
 	FRAME_IN(env) ;
-	ugly_status st ;
-	jobjectArray a = to_java_array(env, ctx, args, nargs, &st) ;
-	if (st == UGLY_OK){
-		jstring m = new_string(env, method, strlen(method)) ;
-		jobject r = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_invoke, (jobject)ref, m, a) ;
-		st = out_val(env, ctx, r, want, out) ;
-	}
+	ugly_status st = fast_call(env, ctx, OP_INVOKE, (jobject)ref, method, args, nargs, want, out) ;
 	FRAME_OUT(env) ;
 	return st ;
 }
@@ -1417,15 +1714,10 @@ static ugly_status jv_new_instance(ugly_ctx *ctx, ugly_rt *rt, void *ref, const 
 
 	JNIEnv *env = ENV(rt) ;
 	FRAME_IN(env) ;
-	ugly_status st ;
-	jobjectArray a = to_java_array(env, ctx, args, nargs, &st) ;
+	ugly_val v = ugly_null() ;
+	ugly_status st = fast_call(env, ctx, OP_NEW, (jobject)ref, NULL, args, nargs, UGLY_HANDLE, &v) ;
 	if (st == UGLY_OK){
-		jobject r = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_newInstance, (jobject)ref, a) ;
-		ugly_val v = ugly_null() ;
-		st = out_val(env, ctx, r, UGLY_HANDLE, &v) ;
-		if (st == UGLY_OK){
-			*out = v.as.h ;
-		}
+		*out = v.as.h ;
 	}
 	FRAME_OUT(env) ;
 	return st ;
@@ -1745,6 +2037,9 @@ static int lookup(JNIEnv *env){
 	J.b_entryCount = (*env)->GetStaticMethodID(env, J.Bridge, "entryCount", sig) ;
 	snprintf(sig, sizeof(sig), "(%s)%s", O, O) ;
 	J.b_entryKeys = (*env)->GetStaticMethodID(env, J.Bridge, "entryKeys", sig) ;
+	J.b_fast = (*env)->GetStaticMethodID(env, J.Bridge, "fast",
+		"(ILjava/lang/Object;Ljava/lang/String;Ljava/nio/ByteBuffer;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;") ;
+	J.b_frame = (*env)->GetStaticMethodID(env, J.Bridge, "frame", "()Ljava/nio/ByteBuffer;") ;
 	J.o_toString = (*env)->GetMethodID(env, J.Object, "toString", "()Ljava/lang/String;") ;
 
 	J.f_of = (*env)->GetStaticMethodID(env, J.Foreign, "of", "(J)Lugly/Foreign;") ;
