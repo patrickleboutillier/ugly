@@ -88,6 +88,12 @@ foreach a : test_plugins
   endforeach
 endforeach
 
+# The Java plugin's own rules, from C.
+if test_plugins.contains('java')
+  test('java-plugin', executable('java_plugin', 'java' / 'plugin.c', dependencies: [ugly_dep, dependency('threads')]),
+    protocol: 'tap', env: test_env_base, suite: ['jvm'], depends: plugins)
+endif
+
 # The core alone, with a test language registered in the program.
 test('fixed-size', executable('fixed_size', 'fixed_size.c', dependencies: [ugly_dep]),
   protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])

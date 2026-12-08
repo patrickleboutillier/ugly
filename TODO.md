@@ -44,16 +44,13 @@ fixing them.
 
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
-- [ ] **Java: lax UTF-8 in `new_string`** (overlongs, encoded surrogates,
-  beyond U+10FFFF); `c_string` cuts at a NUL; `getMember(obj, "")` raises;
-  attached threads are never detached; `jv_next` drops the rest of a batch
-  after a failed conversion *(by reading)*.
 - [ ] **C#** *(by reading)*: `Conv.Export` releases again after a failed
   `ugly_export` (the core already did); `Errors.Fail` can throw out of an
   `[UnmanagedCallersOnly]` method on a stale payload; multi-dimensional
   arrays report ELEMENTS.
-- [ ] **Java and C#: a VM thread using a `Foreign` after the runtime was
-  deleted** reaches `ugly_fail(ctx, NULL, ...)`. *(By reading.)*
+- [ ] **C#: a VM thread using a `Foreign` after the runtime was
+  deleted** reaches `ugly_fail(ctx, NULL, ...)`. *(By reading; Java's is
+  fixed.)*
 - [ ] **Haskell binding:** `withUgly` from two threads at once races
   (`binding.c`'s `b_depth`, `b_ctx`). *(By reading.)*
 - [ ] **Perl:** a string once used as a number goes out as a number (IOK
@@ -335,7 +332,16 @@ contract and in the pull requests.
   object), and `Ugly::invoke($p, $name, @args)` invokes a method of any
   name. Lua: an `ugly.error` keeps its fields when it escapes (it still
   reads, and raises its payload again), and the binding's teardown is
-  final (a later finalizer gets an error, not a new attach).
+  final (a later finalizer gets an error, not a new attach). Java: strings
+  in are strict UTF-8 (no overlongs, encoded surrogates or code points past
+  U+10FFFF); a name with a NUL is refused rather than cut, and `eval`
+  passes its code whole; `getMember(obj, "")` is NOT_FOUND; a thread the
+  plugin attached is detached when it ends; a batch whose conversion fails
+  gives the values after it, and the iterator's error, to the next batch;
+  a Java thread using a `Foreign` after the runtime was deleted gets an
+  `IllegalStateException` (it crashed in `ugly_fail`). Seen while testing
+  them: a method of a public class in a package its module doesn't export
+  (`sun.management.ThreadImpl`) is called through its public interface.
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls

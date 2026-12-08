@@ -48,7 +48,7 @@ static struct {
 	jclass Boolean, Long, Integer, Short, Byte, Double, Float, Character, String, BigInteger, Number, ByteArray ;
 	jmethodID b_importClass, b_traits, b_typeName, b_getMember, b_setMember, b_memberNames, b_length,
 		b_getIndex, b_setIndex, b_deleteMember, b_splice, b_hint, b_call, b_invoke, b_newInstance, b_acquireId, b_releaseId, b_foreignOf, b_kind,
-		b_iter, b_next, b_getEntry, b_setEntry, b_deleteEntry, b_entryCount, b_entryKeys, b_fast, b_frame ;
+		b_iter, b_next, b_getEntry, b_setEntry, b_deleteEntry, b_entryCount, b_entryKeys, b_fast, b_frame, b_unread ;
 	jmethodID f_of ;
 	jfieldID f_handle ;
 	jmethodID fe_new, fe_take, fe_payload ;
@@ -58,11 +58,59 @@ static struct {
 } J ;
 
 
+/*
+ * What a thread holds in the JVM, let go when it ends (thread_end, a
+ * pthread key's destructor): the attach env_here made, and its call frame's
+ * weak reference (frame_here). A thread the JVM started is detached by the
+ * JVM, before this runs.
+ */
+typedef struct { int attached ; jobject frame ; } jthread_state ;
+static pthread_key_t thread_key ;
+static pthread_once_t thread_once = PTHREAD_ONCE_INIT ;
+static volatile int vm_dead ;     /* the binding: after VMDeath, threads leave the JVM alone */
+
+static void thread_end(void *p){
+	jthread_state *t = p ;
+	JNIEnv *env = NULL ;
+	if ((! vm_dead)&&((*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_10) == JNI_OK)){
+		if (t->frame != NULL){
+			(*env)->DeleteWeakGlobalRef(env, t->frame) ;
+		}
+		if (t->attached){
+			(*jvm)->DetachCurrentThread(jvm) ;
+		}
+	}
+	free(t) ;
+}
+
+static void thread_key_new(void){
+	pthread_key_create(&thread_key, thread_end) ;
+}
+
+/* This thread's state, made on first use; NULL if out of memory. */
+static jthread_state *thread_here(void){
+	pthread_once(&thread_once, thread_key_new) ;
+	jthread_state *t = pthread_getspecific(thread_key) ;
+	if (t == NULL){
+		t = calloc(1, sizeof(*t)) ;
+		if ((t != NULL)&&(pthread_setspecific(thread_key, t) != 0)){
+			free(t) ;
+			t = NULL ;
+		}
+	}
+	return t ;
+}
+
 static JNIEnv *env_here(void){
 	JNIEnv *env = NULL ;
 	if ((*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_10) == JNI_EDETACHED){
 		/* As a daemon: a thread that ends without detaching mustn't hold up DestroyJavaVM. */
-		(*jvm)->AttachCurrentThreadAsDaemon(jvm, (void **)&env, NULL) ;
+		if ((*jvm)->AttachCurrentThreadAsDaemon(jvm, (void **)&env, NULL) == JNI_OK){
+			jthread_state *t = thread_here() ;
+			if (t != NULL){
+				t->attached = 1 ;     /* detached when the thread ends */
+			}
+		}
 	}
 	return env ;
 }
@@ -114,6 +162,9 @@ static jstring new_string(JNIEnv *env, const char *s, size_t len){
 			if (((unsigned char)s[i + j] & 0xC0) != 0x80){ free(u) ; return NULL ; }
 			cp = (cp << 6) | ((unsigned char)s[i + j] & 0x3F) ;
 		}
+		/* Overlong forms, encoded surrogates and code points past U+10FFFF aren't UTF-8. */
+		static const uint32_t least[4] = { 0, 0x80, 0x800, 0x10000 } ;
+		if ((cp < least[k])||((cp >= 0xD800)&&(cp <= 0xDFFF))||(cp > 0x10FFFF)){ free(u) ; return NULL ; }
 		i += k + 1 ;
 		if (cp >= 0x10000){
 			cp -= 0x10000 ;
@@ -163,6 +214,33 @@ static ugly_status string_val(JNIEnv *env, ugly_ctx *ctx, jstring js, ugly_val *
 
 
 /* A C copy of a Java string (UTF-8, for messages and type names). */
+/*
+ * A name (a member, a method, a language, an option) as a malloc'd C string
+ * in *out. The core's names end at a NUL, so one with a NUL in it is
+ * refused rather than cut short.
+ */
+static ugly_status jname(JNIEnv *env, ugly_ctx *ctx, jstring js, char **out){
+	*out = NULL ;
+	if (js == NULL){
+		*out = strdup("") ;
+		return UGLY_OK ;
+	}
+	ugly_val v ;
+	ugly_status st = string_val(env, ctx, js, &v) ;
+	if (st != UGLY_OK){
+		return st ;
+	}
+	if (memchr(v.as.str.ptr, 0, v.as.str.len) != NULL){
+		ugly_val_release(ctx, &v) ;
+		return fail(ctx, UGLY_ERR_TYPE, "IllegalArgumentException", "a name can't contain NUL") ;
+	}
+	*out = strdup(v.as.str.ptr) ;
+	ugly_val_release(ctx, &v) ;
+	return UGLY_OK ;
+}
+
+
+/* A message, as a malloc'd C string (cut at a NUL: messages are C strings in the core). */
 static char *c_string(JNIEnv *env, jstring js){
 	if (js == NULL){
 		return strdup("") ;
@@ -520,6 +598,12 @@ static void throw_ugly(JNIEnv *env, ugly_ctx *ctx, ugly_status st){
  */
 static ugly_ctx *native_ctx(JNIEnv *env){
 	ugly_ctx *ctx = NULL ;
+	if (URT() == NULL){
+		/* The runtime was deleted while a Java thread kept a Foreign: there's no runtime to fail in. */
+		jclass ise = (*env)->FindClass(env, "java/lang/IllegalStateException") ;
+		(*env)->ThrowNew(env, ise, "ugly: Java's runtime was deleted") ;
+		return NULL ;
+	}
 	if (ugly_ctx_thread(&ctx) != UGLY_OK){
 		jclass ise = (*env)->FindClass(env, "java/lang/IllegalStateException") ;
 		(*env)->ThrowNew(env, ise, "ugly: can't create a ctx on this thread") ;
@@ -601,14 +685,19 @@ static jobject JNICALL n_invoke(JNIEnv *env, jclass cls, jlong h, jstring method
 	if (a == NULL){
 		return NULL ;
 	}
-	char *m = c_string(env, method) ;
+	char *m ;
 	ugly_val out = ugly_null() ;
-	ugly_status st = ugly_invoke(ctx, (ugly_handle)h, m, a, n, UGLY_ANY, &out) ;
+	ugly_status st = jname(env, ctx, method, &m) ;
+	if (st == UGLY_OK){
+		st = ugly_invoke(ctx, (ugly_handle)h, m, a, n, UGLY_ANY, &out) ;
+	}
 	free(m) ;
 	free_args(ctx, a, n) ;
 	return native_result(env, ctx, st, &out) ;
 }
 
+
+static void free_native_kw(ugly_ctx *ctx, ugly_opts *o, ugly_kwarg *kw) ;
 
 /* Keyword arguments from Kw's arrays (Foreign.callKw, invokeKw): names malloc'd, values owned. */
 static int native_kw(JNIEnv *env, ugly_ctx *ctx, jobjectArray names, jobjectArray values, ugly_opts *o, ugly_kwarg **kw){
@@ -621,15 +710,26 @@ static int native_kw(JNIEnv *env, ugly_ctx *ctx, jobjectArray names, jobjectArra
 	}
 	*kw = calloc(n + 1, sizeof(ugly_kwarg)) ;
 	size_t i ;
+	ugly_status st = UGLY_OK ;
 	for (i = 0 ; i < n ; i++){
 		jstring s = (*env)->GetObjectArrayElement(env, names, (jsize)i) ;
-		(*kw)[i].name = c_string(env, s) ;
+		char *name = NULL ;
+		if (st == UGLY_OK){
+			st = jname(env, ctx, s, &name) ;
+		}
+		(*kw)[i].name = name ;
 		(*env)->DeleteLocalRef(env, s) ;
 		(*kw)[i].value = v[i] ;
 	}
 	free(v) ;
 	o->kwargs = *kw ;
 	o->nkwargs = n ;
+	if (st != UGLY_OK){
+		free_native_kw(ctx, o, *kw) ;
+		*kw = NULL ;
+		throw_ugly(env, ctx, st) ;
+		return -1 ;
+	}
 	return 0 ;
 }
 
@@ -647,9 +747,15 @@ static void free_native_kw(ugly_ctx *ctx, ugly_opts *o, ugly_kwarg *kw){
 
 
 /* The hint and context of Foreign.callOpts/invokeOpts, as malloc'd strings (NULL for none). */
-static void native_opts(JNIEnv *env, jstring hint, jstring context, ugly_opts *o){
-	o->hint = (hint != NULL ? c_string(env, hint) : NULL) ;
-	o->context = (context != NULL ? c_string(env, context) : NULL) ;
+static ugly_status native_opts(JNIEnv *env, ugly_ctx *ctx, jstring hint, jstring context, ugly_opts *o){
+	char *h = NULL, *c = NULL ;
+	ugly_status st = (hint != NULL ? jname(env, ctx, hint, &h) : UGLY_OK) ;
+	if ((st == UGLY_OK)&&(context != NULL)){
+		st = jname(env, ctx, context, &c) ;
+	}
+	o->hint = h ;
+	o->context = c ;
+	return st ;
 }
 
 
@@ -669,9 +775,11 @@ static jobject JNICALL n_call_kw(JNIEnv *env, jclass cls, jlong h, jobjectArray 
 		free_args(ctx, a, n) ;
 		return NULL ;
 	}
-	native_opts(env, hint, context, &o) ;
 	ugly_val out = ugly_null() ;
-	ugly_status st = ugly_call_opts(ctx, (ugly_handle)h, a, n, &o, UGLY_ANY, &out) ;
+	ugly_status st = native_opts(env, ctx, hint, context, &o) ;
+	if (st == UGLY_OK){
+		st = ugly_call_opts(ctx, (ugly_handle)h, a, n, &o, UGLY_ANY, &out) ;
+	}
 	free_args(ctx, a, n) ;
 	free_native_kw(ctx, &o, kw) ;
 	return native_result(env, ctx, st, &out) ;
@@ -694,10 +802,15 @@ static jobject JNICALL n_invoke_kw(JNIEnv *env, jclass cls, jlong h, jstring met
 		free_args(ctx, a, n) ;
 		return NULL ;
 	}
-	native_opts(env, hint, context, &o) ;
-	char *m = c_string(env, method) ;
+	char *m = NULL ;
 	ugly_val out = ugly_null() ;
-	ugly_status st = ugly_invoke_opts(ctx, (ugly_handle)h, m, a, n, &o, UGLY_ANY, &out) ;
+	ugly_status st = native_opts(env, ctx, hint, context, &o) ;
+	if (st == UGLY_OK){
+		st = jname(env, ctx, method, &m) ;
+	}
+	if (st == UGLY_OK){
+		st = ugly_invoke_opts(ctx, (ugly_handle)h, m, a, n, &o, UGLY_ANY, &out) ;
+	}
 	free(m) ;
 	free_args(ctx, a, n) ;
 	free_native_kw(ctx, &o, kw) ;
@@ -711,9 +824,12 @@ static jobject JNICALL n_get(JNIEnv *env, jclass cls, jlong h, jstring member){
 	if (ctx == NULL){
 		return NULL ;
 	}
-	char *m = c_string(env, member) ;
+	char *m ;
 	ugly_val out = ugly_null() ;
-	ugly_status st = ugly_get_member(ctx, (ugly_handle)h, m, UGLY_ANY, &out) ;
+	ugly_status st = jname(env, ctx, member, &m) ;
+	if (st == UGLY_OK){
+		st = ugly_get_member(ctx, (ugly_handle)h, m, UGLY_ANY, &out) ;
+	}
 	free(m) ;
 	return native_result(env, ctx, st, &out) ;
 }
@@ -728,8 +844,11 @@ static void JNICALL n_set(JNIEnv *env, jclass cls, jlong h, jstring member, jobj
 	ugly_val v ;
 	ugly_status st = to_val(env, ctx, value, UGLY_ANY, &v) ;
 	if (st == UGLY_OK){
-		char *m = c_string(env, member) ;
-		st = ugly_set_member(ctx, (ugly_handle)h, m, v) ;
+		char *m ;
+		st = jname(env, ctx, member, &m) ;
+		if (st == UGLY_OK){
+			st = ugly_set_member(ctx, (ugly_handle)h, m, v) ;
+		}
 		free(m) ;
 		ugly_val_release(ctx, &v) ;
 	}
@@ -900,8 +1019,13 @@ static void JNICALL n_free_error(JNIEnv *env, jclass cls, jlong err){
 
 
 static ugly_rt *other(JNIEnv *env, ugly_ctx *ctx, jstring lang_s){
-	char *lang = c_string(env, lang_s) ;
+	char *lang ;
 	ugly_rt *rt = NULL ;
+	ugly_status nst = jname(env, ctx, lang_s, &lang) ;
+	if (nst != UGLY_OK){
+		throw_ugly(env, ctx, nst) ;
+		return NULL ;
+	}
 	if (strcmp(lang, "java") == 0){
 		jclass iae = (*env)->FindClass(env, "java/lang/IllegalArgumentException") ;
 		(*env)->ThrowNew(env, iae, "ugly: use Java itself for Java") ;
@@ -925,9 +1049,12 @@ static jobject JNICALL n_module(JNIEnv *env, jclass cls, jstring lang, jstring n
 	if (rt == NULL){
 		return NULL ;
 	}
-	char *n = c_string(env, name) ;
-	ugly_handle h ;
-	ugly_status st = ugly_rt_import(ctx, rt, n, &h) ;
+	char *n ;
+	ugly_handle h = UGLY_NO_HANDLE ;
+	ugly_status st = jname(env, ctx, name, &n) ;
+	if (st == UGLY_OK){
+		st = ugly_rt_import(ctx, rt, n, &h) ;
+	}
 	free(n) ;
 	ugly_val v = ugly_hval(h) ;
 	return native_result(env, ctx, st, &v) ;
@@ -941,10 +1068,12 @@ static jobject JNICALL n_eval(JNIEnv *env, jclass cls, jstring lang, jstring cod
 	if (rt == NULL){
 		return NULL ;
 	}
-	char *c = c_string(env, code) ;
-	ugly_val out = ugly_null() ;
-	ugly_status st = ugly_rt_eval(ctx, rt, c, strlen(c), UGLY_ANY, &out) ;
-	free(c) ;
+	ugly_val c = ugly_null(), out = ugly_null() ;
+	ugly_status st = (code != NULL ? string_val(env, ctx, code, &c) : ugly_val_set_string(ctx, &c, "", 0)) ;
+	if (st == UGLY_OK){
+		st = ugly_rt_eval(ctx, rt, c.as.str.ptr, c.as.str.len, UGLY_ANY, &out) ;     /* whole, NULs and all */
+	}
+	ugly_val_release(ctx, &c) ;
 	return native_result(env, ctx, st, &out) ;
 }
 
@@ -955,8 +1084,17 @@ static void JNICALL n_configure(JNIEnv *env, jclass cls, jstring lang, jstring k
 	if (ctx == NULL){
 		return ;
 	}
-	char *l = c_string(env, lang), *k = c_string(env, key), *v = c_string(env, value) ;
-	ugly_status st = ugly_configure(ctx, l, k, v) ;
+	char *l = NULL, *k = NULL, *v = NULL ;
+	ugly_status st = jname(env, ctx, lang, &l) ;
+	if (st == UGLY_OK){
+		st = jname(env, ctx, key, &k) ;
+	}
+	if (st == UGLY_OK){
+		st = jname(env, ctx, value, &v) ;
+	}
+	if (st == UGLY_OK){
+		st = ugly_configure(ctx, l, k, v) ;
+	}
 	free(l) ;
 	free(k) ;
 	free(v) ;
@@ -1408,25 +1546,14 @@ enum { OP_CALL, OP_INVOKE, OP_NEW } ;
 
 static __thread jobject frame_buf ;     /* a weak global ref: the thread's Bridge.FRAME keeps it */
 static __thread int64_t *frame_mem ;
-static pthread_key_t frame_key ;
-static pthread_once_t frame_once = PTHREAD_ONCE_INIT ;
 
-/* A thread that ends drops its weak ref, if it can still reach the JVM (a Java thread has detached by then). */
-static void frame_forget(void *ref){
-	JNIEnv *env = NULL ;
-	if ((jvm != NULL)&&((*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_10) == JNI_OK)){
-		(*env)->DeleteWeakGlobalRef(env, (jweak)ref) ;
-	}
-}
-
-static void frame_key_new(void){
-	pthread_key_create(&frame_key, frame_forget) ;
-}
-
-/* This thread's frame, or NULL (then calls take the slow path). */
+/* This thread's frame, or NULL (then calls take the slow path). Its weak ref is dropped when the thread ends (thread_end). */
 static int64_t *frame_here(JNIEnv *env){
 	if (frame_mem == NULL){
-		pthread_once(&frame_once, frame_key_new) ;
+		jthread_state *t = thread_here() ;
+		if (t == NULL){
+			return NULL ;
+		}
 		jobject b = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_frame) ;
 		if (drop_exception(env)||(b == NULL)){
 			return NULL ;
@@ -1439,7 +1566,7 @@ static int64_t *frame_here(JNIEnv *env){
 		}
 		frame_buf = w ;
 		frame_mem = mem ;
-		pthread_setspecific(frame_key, w) ;
+		t->frame = w ;
 	}
 	return frame_mem ;
 }
@@ -1648,8 +1775,11 @@ static jobject JNICALL n_fast(JNIEnv *env, jclass cls, jint op, jlong h, jstring
 			st = ugly_call(ctx, (ugly_handle)h, a, n, UGLY_ANY, &out) ;
 		}
 		else {
-			char *m = c_string(env, method) ;
-			st = ugly_invoke(ctx, (ugly_handle)h, m, a, n, UGLY_ANY, &out) ;
+			char *m ;
+			st = jname(env, ctx, method, &m) ;
+			if (st == UGLY_OK){
+				st = ugly_invoke(ctx, (ugly_handle)h, m, a, n, UGLY_ANY, &out) ;
+			}
 			free(m) ;
 		}
 	}
@@ -1915,7 +2045,14 @@ static ugly_status jv_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind want
 				(*got)++ ;
 			}
 		}
-		if ((st == UGLY_OK)&&(e != NULL)){
+		if ((st != UGLY_OK)&&((i < n)||(e != NULL))){
+			/* The values after the one that failed, and the iterator's error after them, are the next batch's. */
+			ugly_error *kept = ugly_take_error(ctx) ;
+			(*env)->CallStaticVoidMethod(env, J.Bridge, J.b_unread, (jobject)ref, vals, i, n, e) ;
+			drop_exception(env) ;
+			ugly_restore_error(ctx, kept) ;
+		}
+		else if (e != NULL){
 			(*env)->Throw(env, e) ;
 			st = java_failure(env, ctx) ;
 		}
@@ -2040,6 +2177,8 @@ static int lookup(JNIEnv *env){
 	J.b_fast = (*env)->GetStaticMethodID(env, J.Bridge, "fast",
 		"(ILjava/lang/Object;Ljava/lang/String;Ljava/nio/ByteBuffer;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;") ;
 	J.b_frame = (*env)->GetStaticMethodID(env, J.Bridge, "frame", "()Ljava/nio/ByteBuffer;") ;
+	J.b_unread = (*env)->GetStaticMethodID(env, J.Bridge, "unread",
+		"(Ljava/lang/Object;[Ljava/lang/Object;IILjava/lang/Throwable;)V") ;
 	J.o_toString = (*env)->GetMethodID(env, J.Object, "toString", "()Ljava/lang/String;") ;
 
 	J.f_of = (*env)->GetStaticMethodID(env, J.Foreign, "of", "(J)Lugly/Foreign;") ;
@@ -2244,6 +2383,7 @@ static int b_owns_ctx ;
 
 static void JNICALL b_vm_death(jvmtiEnv *jvmti, JNIEnv *env){
 	(void)jvmti ; (void)env ;     /* operations get this thread's JNIEnv themselves (env_here) */
+	vm_dead = 1 ;
 	if ((b_rt == NULL)||(ugly_current_ctx() != b_ctx)){
 		return ;
 	}

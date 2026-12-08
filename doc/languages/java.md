@@ -99,7 +99,10 @@ for (Object x : (Foreign)itertools.invoke("count", 1)){     // an infinite Pytho
 | anything else | a handle | the original object |
 
 - Members are public fields and methods, then bean getters (`getX()`,
-  `isX()` for `x`). Elements are arrays and `List`s.
+  `isX()` for `x`). Elements are arrays and `List`s. A method of a class
+  that isn't public, or whose module doesn't export its package (the
+  object `ManagementFactory.getThreadMXBean()` returns), is called through
+  the public interface or superclass that declares it.
 - **A `Map` is a keyed collection** (`ENTRIES`): its keys are its entries,
   and its members are any object's (`size`, `get`, `isEmpty`), so a Python
   program reads `m["k"]` and `m.size()`. Keys are any object and compare by
@@ -161,7 +164,10 @@ itself the payload; it comes back to Java as the same `Throwable`.
 
 The JVM serves every thread (`UGLY_CAP_ANY_THREAD`): there's one, shared by
 every thread that uses it. Java threads that call other languages get a
-context of their own automatically, deleted when the thread ends.
+context of their own automatically, deleted when the thread ends. Another
+language's thread that calls Java is attached to the JVM (as a daemon),
+and detached when it ends. A Java thread that uses a foreign value after
+Java's runtime was deleted gets an `IllegalStateException`.
 
 ## Configuring
 
