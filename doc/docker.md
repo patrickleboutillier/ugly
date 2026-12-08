@@ -34,7 +34,7 @@ GHC.
 ## Tags
 
 `ghcr.io/patrickleboutillier/ugly` is published with each release, tagged
-with its version (`2.8.2`) and `latest`. 2.8.0 was the first. Master isn't
+with its version (`2.9.0`) and `latest`. 2.8.0 was the first. Master isn't
 published: to try it, [build the image](#building-it) from a clone.
 
 ## The hello programs
@@ -68,9 +68,6 @@ with its legs compiled:
 docker run --rm ghcr.io/patrickleboutillier/ugly python3 build/examples/relay/relay.py
 ```
 
-It's newer than 2.8.2: until the next release, [build the
-image](#building-it) from a clone to run it.
-
 ## The REPL
 
 One prompt for all seven languages, with the last result shared by all
@@ -83,8 +80,7 @@ docker run --rm -it ghcr.io/patrickleboutillier/ugly build/examples/repl/ugly-re
 ```
 
 Or run the tour, a session through all seven:
-`build/examples/repl/ugly-repl examples/repl/tour.txt`. It's newer than
-2.8.2 too.
+`build/examples/repl/ugly-repl examples/repl/tour.txt`.
 
 ## Your own programs
 
@@ -153,7 +149,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/work -w /
 The image is a base like any other:
 
 ```dockerfile
-FROM ghcr.io/patrickleboutillier/ugly:2.8.2
+FROM ghcr.io/patrickleboutillier/ugly:2.9.0
 WORKDIR /app
 COPY . .
 CMD ["python3", "app.py"]
