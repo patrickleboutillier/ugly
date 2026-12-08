@@ -58,7 +58,8 @@ A foreign value is a proxy object, one per value (`===` is identity).
   for is `[object ugly.Proxy]`.
 - A proxy's prototype holds only those two (`[Symbol.iterator]`,
   `toString`); its own members come first, so a Java object's `toString`
-  is Java's.
+  is Java's. A foreign sequence's prototype then inherits
+  `Array.prototype` (below).
 - **A foreign keyed collection** (a dict, a table, a hash) reads as an
   object does: `p.k` and `p["k"]` are the member of that name, then the
   entry; `p[3]` the entry 3, else `"3"`. `p.k = v` and `delete p.k` change
@@ -84,8 +85,25 @@ A foreign value is a proxy object, one per value (`===` is identity).
   `shift`, `unshift` and `splice`, unless the value has a member of that
   name itself, which comes first (a Python list's own `pop`, which throws
   on an empty list where JS's gives `undefined`).
+- **A foreign sequence has `Array`'s other methods too**: its prototype
+  inherits `Array.prototype`, so `xs.map(f)`, `filter`, `reduce`,
+  `indexOf`, `includes`, `slice` and `join` work on a Python list, a
+  Haskell list or a Lua table as on any array-like, through `length` and
+  indexes. Those that return an array (`map`, `filter`, `slice`) return a
+  JS array. `concat` spreads it, on either side. One that writes (`sort`,
+  `reverse`, `fill`) writes through to the foreign value: `sort` sorts the
+  Python list in place, and on a Haskell list it's Haskell's error. The
+  value's own members and entries still come first (a Python list's
+  `count`, a Lua table's key `map`). So `xs instanceof Array` is true,
+  but `Array.isArray(xs)` is false: it's a proxy, not an array, and it
+  goes out as the foreign value. These methods read `length` first, which
+  never returns on an infinite Haskell list: take a slice first.
 
 ```js
+const xs = ugly.eval("python", "[3, 1, 2]");
+xs.map(x => x * 10);                         // [30, 10, 20], a JS array
+xs.sort();                                   // the Python list is now [1, 2, 3]
+
 const itertools = ugly.module("python", "itertools");
 for (const x of itertools.count(1)) {      // an infinite Python iterator
   if (x > 3) break;

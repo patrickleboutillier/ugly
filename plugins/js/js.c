@@ -57,6 +57,7 @@ typedef struct jsrt {
 	int owns ;                   /* created by rt_new; attached ones belong to the host */
 	int depth ;                  /* our entries in progress: jobs run when the outermost returns */
 	JSValue error_proto ;        /* prototype of ugly errors (inherits Error.prototype) */
+	JSValue seq_proto ;          /* prototype of proxies with ELEMENTS: ours, then Array.prototype */
 	JSValue array_buffer ;       /* the ArrayBuffer constructor */
 	JSValue map ;                /* the Map constructor: its instances have ENTRIES */
 	JSAtom to_string_tag ;       /* Symbol.toStringTag */
@@ -533,7 +534,9 @@ static JSValue proxy_for(ugly_ctx *ctx, jsrt *r, ugly_handle borrowed){
 		ugly_val_release(ctx, &tn) ;
 	}
 	int fn = ((traits & (UGLY_TRAIT_CALLABLE | UGLY_TRAIT_INSTANTIABLE)) != 0) ;
-	JSValue obj = JS_NewObjectClass(c, (int)(fn ? proxy_fn_class : proxy_class)) ;
+	JSValue obj = ((traits & UGLY_TRAIT_ELEMENTS)
+		? JS_NewObjectProtoClass(c, r->seq_proto, fn ? proxy_fn_class : proxy_class)
+		: JS_NewObjectClass(c, (int)(fn ? proxy_fn_class : proxy_class))) ;
 	jsproxy *p = malloc(sizeof(jsproxy)) ;
 	if (JS_IsException(obj)||(p == NULL)){
 		free(p) ;
@@ -2743,12 +2746,32 @@ static void setup(jsrt *r){
 	r->iterator = JS_ValueToAtom(c, iterator) ;
 	JS_FreeValue(c, iterator) ;
 
-	/* The proxies' prototype (no other: a foreign value has no JS methods): iteration and toString. */
+	/* The proxies' prototype (a foreign value has no JS methods): iteration and toString. */
 	JSValue proto = JS_NewObjectProto(c, JS_NULL) ;
 	JS_SetProperty(c, proto, r->iterator, JS_NewCFunction(c, proxy_iterate, "[Symbol.iterator]", 0)) ;
 	JS_SetPropertyStr(c, proto, "toString", JS_NewCFunction(c, proxy_to_string, "toString", 0)) ;
 	JS_SetClassProto(c, proxy_class, JS_DupValue(c, proto)) ;
 	JS_SetClassProto(c, proxy_fn_class, proto) ;
+
+	/*
+	 * A sequence's (ELEMENTS): the same two, then Array.prototype, so
+	 * xs.map(f), filter, slice, join... work as on any array-like, through
+	 * length and indexes. Its own members still come first (a Java List's
+	 * indexOf is Java's), and push, pop, shift, unshift and splice are
+	 * seq_method's. Spreadable, so concat takes its elements, not itself.
+	 */
+	JSValue array = JS_GetPropertyStr(c, global, "Array") ;
+	JSValue array_proto = JS_GetPropertyStr(c, array, "prototype") ;
+	r->seq_proto = JS_NewObjectProto(c, array_proto) ;
+	JS_SetProperty(c, r->seq_proto, r->iterator, JS_NewCFunction(c, proxy_iterate, "[Symbol.iterator]", 0)) ;
+	JS_SetPropertyStr(c, r->seq_proto, "toString", JS_NewCFunction(c, proxy_to_string, "toString", 0)) ;
+	JSValue spreadable = JS_GetPropertyStr(c, symbol, "isConcatSpreadable") ;
+	JSAtom spreadable_atom = JS_ValueToAtom(c, spreadable) ;
+	JS_SetProperty(c, r->seq_proto, spreadable_atom, JS_TRUE) ;
+	JS_FreeAtom(c, spreadable_atom) ;
+	JS_FreeValue(c, spreadable) ;
+	JS_FreeValue(c, array_proto) ;
+	JS_FreeValue(c, array) ;
 	JS_FreeValue(c, symbol) ;
 	JS_FreeValue(c, global) ;
 
@@ -2809,6 +2832,7 @@ static ugly_status js_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 	unregister(r) ;
 	will_run++ ;
 	JS_FreeValueRT(r->rt, r->error_proto) ;
+	JS_FreeValueRT(r->rt, r->seq_proto) ;
 	JS_FreeValueRT(r->rt, r->array_buffer) ;
 	JS_FreeValueRT(r->rt, r->map) ;
 	JS_FreeAtomRT(r->rt, r->to_string_tag) ;
@@ -2912,6 +2936,7 @@ static void binding_mark(JSRuntime *rt, JSValueConst val, JS_MarkFunc *mark_func
 		JS_MarkValue(rt, b->v, mark_func) ;
 	}
 	JS_MarkValue(rt, r->error_proto, mark_func) ;
+	JS_MarkValue(rt, r->seq_proto, mark_func) ;
 	JS_MarkValue(rt, r->array_buffer, mark_func) ;
 	JS_MarkValue(rt, r->map, mark_func) ;
 }
