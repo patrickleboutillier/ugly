@@ -67,13 +67,13 @@ public final class Foreign implements Iterable<Object> {
 	/** Calls it; an {@link Ugly#kw} last gives keyword arguments. */
 	public Object call(Object... args){
 		Kw.Split s = new Kw.Split(args);
-		return s.plain() ? call(handle, args) : callOpts(handle, s.args, s.names(), s.values(), s.hint(), s.context());
+		return s.plain() ? Bridge.out(Bridge.OP_CALL, handle, null, args) : callOpts(handle, s.args, s.names(), s.values(), s.hint(), s.context());
 	}
 
 	/** Invokes a method, with the foreign language's receiver rules; an {@link Ugly#kw} last gives keyword arguments. */
 	public Object invoke(String method, Object... args){
 		Kw.Split s = new Kw.Split(args);
-		return s.plain() ? invoke(handle, method, args)
+		return s.plain() ? Bridge.out(Bridge.OP_INVOKE, handle, method, args)
 			: invokeOpts(handle, method, s.args, s.names(), s.values(), s.hint(), s.context());
 	}
 	public Object get(String member){ return get(handle, member); }
@@ -221,6 +221,7 @@ public final class Foreign implements Iterable<Object> {
 	}
 
 	/* Natives, registered by the plugin (RegisterNatives). */
+	static native Object fast(int op, long h, String method, Object[] objs);     // Bridge.out
 	static native Object call(long h, Object[] args);
 	static native Object invoke(long h, String method, Object[] args);
 	static native Object callOpts(long h, Object[] args, String[] names, Object[] values, String hint, String context);

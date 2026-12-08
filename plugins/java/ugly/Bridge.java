@@ -10,6 +10,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -179,7 +182,7 @@ public final class Bridge {
 	 * What a value converts to, for the plugin's to_val (one call instead of
 	 * an IsInstanceOf per type): 1 Boolean, 2 an integer that fits a long,
 	 * 3 BigInteger, 4 Double or Float, 5 Character, 6 String, 7 byte[],
-	 * 8 anything else. Keep in step with java.c's K_ enum.
+	 * 8 anything else (and fast's 9, a Foreign). Keep in step with java.c's K_ enum.
 	 */
 	public static int kind(Object o){
 		if ((o instanceof Long)||(o instanceof Integer)||(o instanceof Short)||(o instanceof Byte)) return 2;
@@ -372,6 +375,151 @@ public final class Bridge {
 	/* ---------------------------------------------------------------- */
 	/* Calls                                                            */
 	/* ---------------------------------------------------------------- */
+
+	/*
+	 * The call path in one call from C (java.c's fast_call), rather than one
+	 * per boxing, per classifying and per unboxing: each JNI upcall costs
+	 * 30 to 60 ns. 'frame' is this thread's (frame()), shared with C as
+	 * longs: [0] the argument count, [1] 1 if the result may be a handle,
+	 * then a (kind, bits) pair per argument (F_NULL, F_BOOL, F_INT,
+	 * F_DOUBLE as raw bits, F_OBJ: bits 0 is o0, i > 0 is more[i - 1],
+	 * F_ASCII: offset << 32 | length in the text area). The result's kind
+	 * (K_, below) and bits come back in [0] and [1]; the returned object is
+	 * the result when the frame can't carry it. Each side reads the frame
+	 * before it calls anything, so a call that comes back in on this thread
+	 * can reuse it.
+	 *
+	 * The text area carries ASCII strings, which need no conversion: JNI's
+	 * NewString and GetStringChars were most of a string's cost. Others
+	 * cross as String objects, converted from UTF-16 in C.
+	 */
+	static final int F_NULL = 0, F_BOOL = 1, F_INT = 2, F_DOUBLE = 3, F_OBJ = 4, F_ASCII = 5;
+	static final int K_ASCII = 10;
+	static final int OP_CALL = 0, OP_INVOKE = 1, OP_NEW = 2;
+	static final int FRAME_ARGS = 15, TEXT_AT = 8 * (2 + 2 * FRAME_ARGS), TEXT = 1024;
+
+	private static final ThreadLocal<ByteBuffer> FRAME =
+		ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(TEXT_AT + TEXT).order(ByteOrder.nativeOrder()));
+
+	/**
+	 * This thread's frame (C caches it per OS thread, by a weak reference:
+	 * it lives as long as the thread). None for a virtual thread, whose
+	 * ThreadLocal isn't its carrier's: its calls are boxed.
+	 */
+	static ByteBuffer frame(){
+		return (Thread.currentThread().isVirtual() ? null : FRAME.get());
+	}
+
+	/** Calls a foreign value (OP_CALL) or invokes its method, through this thread's frame (java.c's n_fast). */
+	static Object out(int op, long h, String name, Object[] args){
+		int n = (args == null ? 0 : args.length);
+		if ((n > FRAME_ARGS)||Thread.currentThread().isVirtual()) return (op == OP_CALL ? Foreign.call(h, args) : Foreign.invoke(h, name, args));
+		ByteBuffer f = FRAME.get();
+		Object[] objs = null;
+		int nobj = 0, text = 0;
+		for (int i = 0 ; i < n ; i++){
+			Object a = args[i];
+			int k;
+			long bits = 0;
+			if (a == null) k = F_NULL;
+			else if ((a instanceof Long)||(a instanceof Integer)||(a instanceof Short)||(a instanceof Byte)){
+				k = F_INT; bits = ((Number)a).longValue();
+			}
+			else if ((a instanceof Double)||(a instanceof Float)){
+				k = F_DOUBLE; bits = Double.doubleToRawLongBits(((Number)a).doubleValue());
+			}
+			else if (a instanceof Boolean){ k = F_BOOL; bits = ((Boolean)a ? 1 : 0); }
+			else {
+				int len = (a instanceof String ? putAscii(f, text, (String)a) : -1);
+				if (len >= 0){ k = F_ASCII; bits = ((long)text << 32) | len; text += len; }
+				else {
+					if (objs == null) objs = new Object[n];
+					k = F_OBJ; bits = nobj; objs[nobj++] = a;
+				}
+			}
+			f.putLong(16 + 16 * i, k);
+			f.putLong(24 + 16 * i, bits);
+		}
+		f.putLong(0, n);
+		Object r = Foreign.fast(op, h, name, objs);
+		long bits = f.getLong(8);
+		switch ((int)f.getLong(0)){
+			case 0: return null;
+			case 1: return (bits != 0);
+			case 2: return bits;
+			case 4: return Double.longBitsToDouble(bits);
+			case K_ASCII: {
+				byte[] b = new byte[(int)bits];
+				f.get(TEXT_AT, b);
+				return new String(b, StandardCharsets.ISO_8859_1);
+			}
+			default: return r;
+		}
+	}
+
+	/** Writes s at 'at' in the frame's text area, if it's ASCII and fits: its length, else -1. */
+	private static int putAscii(ByteBuffer f, int at, String s){
+		int len = s.length();
+		if (len > TEXT - at) return -1;
+		for (int i = 0 ; i < len ; i++){
+			char c = s.charAt(i);
+			if (c >= 0x80) return -1;
+			f.put(TEXT_AT + at + i, (byte)c);
+		}
+		return len;
+	}
+
+	static Object fast(int op, Object target, String name, ByteBuffer frame, Object o0, Object[] more) throws Throwable {
+		int n = (int)frame.getLong(0);
+		boolean handle = (frame.getLong(8) != 0);
+		Object[] args = new Object[n];
+		for (int i = 0 ; i < n ; i++){
+			int k = (int)frame.getLong(16 + 16 * i);
+			long bits = frame.getLong(24 + 16 * i);
+			switch (k){
+				case F_BOOL: args[i] = (bits != 0); break;
+				case F_INT: args[i] = bits; break;
+				case F_DOUBLE: args[i] = Double.longBitsToDouble(bits); break;
+				case F_OBJ: args[i] = (bits == 0 ? o0 : more[(int)bits - 1]); break;
+				case F_ASCII: {
+					byte[] b = new byte[(int)bits];
+					frame.get(TEXT_AT + (int)(bits >>> 32), b);
+					args[i] = new String(b, StandardCharsets.ISO_8859_1);
+					break;
+				}
+				default: break;
+			}
+		}
+		Object r = (op == OP_CALL ? call(target, args) : op == OP_INVOKE ? invoke(target, name, args) : newInstance(target, args));
+		int k = (r == null ? 0 : kind(r));
+		long bits = 0;
+		switch (k){
+			case 1: bits = ((Boolean)r ? 1 : 0); r = null; break;
+			case 2: bits = ((Number)r).longValue(); r = null; break;
+			case 3:
+				if (((BigInteger)r).bitLength() <= 63){ k = 2; bits = ((BigInteger)r).longValue(); r = null; }
+				break;
+			case 4: bits = Double.doubleToRawLongBits(((Number)r).doubleValue()); r = null; break;
+			case 5: k = 6; r = String.valueOf((char)(Character)r); // and as a String
+			case 6: {
+				int len = putAscii(frame, 0, (String)r);
+				if (len >= 0){ k = K_ASCII; bits = len; r = null; }
+				break;
+			}
+			case 8:
+				if (handle){
+					// As export_obj would: a foreign value goes out as itself (rule 5), ours with its identity.
+					Foreign f = (r instanceof Foreign ? (Foreign)r : foreignOf(r));
+					if (f != null){ k = 9; bits = f.handle; r = f; }
+					else bits = acquireId(r);
+				}
+				break;
+			default: break;
+		}
+		frame.putLong(0, k);
+		frame.putLong(8, bits);
+		return r;
+	}
 
 	public static Object call(Object f, Object[] args) throws Throwable {
 		if (f instanceof MethodRef){

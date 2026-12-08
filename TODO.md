@@ -251,13 +251,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Engineering
 
-- [ ] **Java's call cost.** About 440 ns per call into Java (from 1 µs:
-  doc/benchmarks.md), against 60 to 160 ns for the other languages. Profiled
-  with perf: what's left is about five JNI calls into Java per call
-  (boxing, the call, classifying and unboxing the result, the argument
-  array), 30 to 60 ns each. Next: one Java entry point per call that boxes
-  and unboxes itself (primitive arguments in a long[]/double[]), or
-  Panama upcalls once JDK 22+ is the baseline.
 - [ ] **Python called from many threads.** Every call takes the GIL, which
   changes hands on every call when several threads call at once (about
   8 µs per call with 4 threads). Nothing UGLY can do short of a
@@ -342,6 +335,13 @@ contract and in the pull requests.
   (`tests/bench.c`, doc/benchmarks.md), which found the core's lock
   serializing every call (now a lock-free lookup), and uncached reflection
   in .NET and Java, and a closure per call in Perl.
+- **Java's call cost** (2026-12-08): one JNI call into Java per call
+  instead of about five. Primitives and ASCII strings cross in a
+  per-thread direct buffer that both sides share (`Bridge.fast` for calls
+  into Java, `Bridge.out` for Java calling out), and Java boxes and
+  classifies itself. C → Java 419 → 225 ns (int), 437 → 248 ns (string),
+  614 → 434 ns (an object); Java → Lua 331 → 99 ns. Panama upcalls
+  (JDK 22+) remain an option.
 - **Review fixes** (2026-11-27, PR #74): Lua's stack is asked for room
   before a call's arguments are pushed (a heap overflow past the free
   slots); Python reads `proxy[key] = v`'s key before releasing the GIL

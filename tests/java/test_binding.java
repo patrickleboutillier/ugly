@@ -13,7 +13,7 @@ import ugly.Ugly;
  * when UGLY tears down at JVM exit.
  */
 public class test_binding {
-	static final int PLAN = 54;
+	static final int PLAN = 66;
 	static int count = 0;
 
 	static void ok(boolean cond, String what){
@@ -30,6 +30,14 @@ public class test_binding {
 		public byte b;
 		public char c = 'c';
 		public int[] a = new int[1];
+	}
+
+	/** A method with more arguments than the call frame holds. */
+	public static final class Many {
+		public long sum(long a, long b, long c, long d, long e, long f, long g, long h, long i, long j, long k, long l,
+			long m, long n, long o, long p){
+			return a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p;
+		}
 	}
 
 	public static String over(int x){ return "int"; }
@@ -83,6 +91,53 @@ public class test_binding {
 		check("callbacks", () -> {
 			Function<Object, Object> twice = x -> (Long)x * 2;
 			ok(Long.valueOf(42).equals(lua.invoke("apply", twice, 21)), "Lua calls a Java lambda");
+		});
+
+		check("the call frame", () -> {
+			// Primitives and ASCII strings cross in a per-thread frame (Bridge.out, Bridge.fast); the rest as objects.
+			Foreign join = (Foreign)Ugly.eval("lua", "return function(...) local t = {} "
+				+ "for i = 1, select('#', ...) do t[i] = tostring((select(i, ...))) end "
+				+ "return select('#', ...) .. ':' .. table.concat(t, ',') end");
+			ok("15:1,2,3,4,5,6,7,8,9,10,11,12,13,14,15".equals(join.call(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))
+				&& "16:1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16".equals(join.call(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)),
+				"15 arguments (the frame's most) and 16 (boxed)");
+			ok("5:nil,true,1.5,x,é".equals(join.call(null, true, 1.5f, 'x', "é")), "null, a boolean, a float, a char and a non-ASCII string");
+			String big = "a".repeat(600);
+			ok(("2:" + big + "," + big).equals(join.call(big, big)), "two ASCII strings that don't both fit the frame's text");
+			String huge = "b".repeat(5000);
+			ok(huge.equals(lua.invoke("echo", huge)), "an ASCII string longer than the frame's text, to Lua and back");
+			ok(Long.valueOf(7).equals(lua.invoke("echo", java.math.BigInteger.valueOf(7))), "a BigInteger argument is an int");
+			Object raw = Ugly.eval("lua", "return '\\255\\1'");
+			ok((raw instanceof byte[]) && java.util.Arrays.equals(new byte[] { -1, 1 }, (byte[])raw), "bytes from Lua (not UTF-8) are a byte[]");
+			// Lua calls Java: results the frame carries, and those it doesn't.
+			Function<Object, Object> letter = x -> 'q';
+			Function<Object, Object> bigint = x -> java.math.BigInteger.valueOf(2).pow(40);
+			Function<Object, Object> flt = x -> 2.5f;
+			Function<Object, Object> nothing = x -> null;
+			ok("q".equals(lua.invoke("apply", letter, 0)) && Long.valueOf(1L << 40).equals(lua.invoke("apply", bigint, 0))
+				&& Double.valueOf(2.5).equals(lua.invoke("apply", flt, 0)) && lua.invoke("apply", nothing, 0) == null,
+				"Java results: a char, a BigInteger, a float, null");
+			Function<Object, Object> toobig = x -> java.math.BigInteger.valueOf(2).pow(70);
+			boolean refused = false;
+			try { lua.invoke("apply", toobig, 0); } catch (ForeignException e){ refused = true; } catch (RuntimeException e){ refused = true; }
+			ok(refused, "a BigInteger beyond int64 is refused");
+			Function<Object, Object> wide = x -> "ü" + huge;
+			ok(("ü" + huge).equals(lua.invoke("apply", wide, 0)), "a long non-ASCII string from Java");
+			// A call that comes back in on this thread reuses the frame: each side reads it before calling.
+			Function<Object, Object> inner = x -> lua.invoke("echo", x + "!") + "?";
+			ok("abc!?".equals(lua.invoke("apply", inner, "abc")) && "3:abc!?,7,x".equals(join.call(lua.invoke("apply", inner, "abc"), 7, "x")),
+				"a nested call on the same thread");
+			Foreign many = (Foreign)Ugly.eval("lua", "return function(o) return o:sum(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) end");
+			ok(Long.valueOf(136).equals(many.call(new Many())), "Lua calls a Java method with 16 arguments (boxed)");
+			Object[] got = new Object[1];
+			// Python can be called from any thread (Lua only from its own).
+			Foreign py = (Foreign)Ugly.module("python", "conformance");
+			Function<Object, Object> pyInner = x -> py.invoke("echo", x + "!") + "?";
+			Thread v = Thread.ofVirtual().start(() -> {
+				try { got[0] = py.invoke("apply", pyInner, "v"); } catch (Throwable t){ got[0] = t; }
+			});
+			v.join();
+			ok("v!?".equals(got[0]), "a virtual thread's calls, nested (boxed: its ThreadLocal isn't its carrier's)");
 		});
 
 		check("objects", () -> {

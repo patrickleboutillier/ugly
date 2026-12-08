@@ -316,13 +316,22 @@ found these, now fixed:
   global lock, and adding threads made the total slower). A plugin-wide
   lock on every call would put that back.
 - **Each crossing costs.** Every JNI call into Java costs 30 to 60 ns of VM
-  transition; Java's ~440 ns per call is about five of them. Count them
+  transition; Java's call was about five of them (boxing the argument, the
+  call, classifying the result, unboxing it, the argument array). Count them
   with perf (`linux-tools-generic`; JIT frames need
   `JAVA_TOOL_OPTIONS="-XX:+UnlockDiagnosticVMOptions -XX:+DumpPerfMapAtExit"`).
   Classify a value with one call into the language, not a check per type
   (Java's eleven `IsInstanceOf` were 11% of a call), and never look things
   up by name on the call path: JNI's `FindClass` walks the Java stack to
   find its caller's class loader (12% of a call, until it was cached).
+- **Cross once per call.** Java's call now makes one JNI call into Java:
+  both sides share a per-thread direct buffer, where C writes the
+  primitive arguments (and ASCII strings: JNI's `NewString` and
+  `GetStringChars` were most of a string's cost), and Java boxes them,
+  calls, and writes back a primitive result's kind and bits. Read the
+  buffer before calling anything, so a call that comes back in on the same
+  thread can reuse it; and key it to what really owns it (Java's virtual
+  threads have their own `ThreadLocal`, not their carrier's).
 - **Measure honestly.** Let JITs warm up (the benchmark's growing runs do),
   and turn debug checks off: the JVM's `-Xcheck:jni`, which the tests turn
   on, made each call into Java about 40% slower.
