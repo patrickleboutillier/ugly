@@ -47,12 +47,19 @@ The thirteen are fixed (under "Done"). Seen while fixing them:
 - [ ] **Python binding: a proxy's language and traits can't be reached**
   (`repr` gives its type only), so a host can't tell a JS array from a Perl
   one or ask whether a value has entries without trying. ugly-repl
-  remembers which language gave each value back (found writing it).
+  remembers which language gave each value back, and guesses a list from a
+  dict with `len()` and `keys()` (found writing it). Needs the core call
+  under "The contract" first, then `ugly.language(p)` and `ugly.traits(p)`
+  in every binding.
 - [ ] **Python binding: on a Lua table with elements and entries, `t[k]`
   with an int `k` is the element** (0-based), while `t.keys()` lists Lua's
   keys (1-based), so `t[k]` for a key from `keys()` reads the next slot
   (or none). `items()` and `get(k)` read the entries. A design call: which
   one an int reaches on a value that has both (found writing ugly-repl).
+  *Recommended:* on a value with ENTRIES, an int subscript reads the entry
+  (Lua's own `t[k]`; `list(t)` still gives the elements), which keeps the
+  contract's "every key" (§10). The other way, Lua no longer reporting
+  1..n as entries, changes the contract for one binding's syntax.
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
 - [ ] **Lua: an `ugly.error` kept after it escaped once is empty.**
@@ -178,6 +185,17 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 - [ ] **Cross-runtime cycles** leak by design (contract §3). Revisit only
   with a real use case.
 - [ ] **Sandboxing**: out of scope unless a host needs it.
+- [ ] **A handle's language.** The core knows the runtime behind every
+  handle, but no call gives it: `ugly_describe` gives the traits and the
+  type's name. Add it (`ugly_handle_lang`, or an argument of
+  `ugly_describe`), then expose it and the traits in the bindings (see
+  "Smaller"). Found writing ugly-repl.
+- [ ] **One meaning for `eval`**: an expression's value, or statements run
+  and null, as Python's already is (JS gives the completion value, Perl
+  the last statement's). Lua alone needs a `return`:
+  `ugly.eval("lua", "1+2")` is a syntax error. The Lua plugin would try
+  `"return " .. code` first, as `lua.c` does; what compiles today still
+  runs the same. Then contract §5 says it once. Found writing ugly-repl.
 
 ## Languages
 
@@ -228,6 +246,20 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   SIGCONT, SIGWINCH...) at that point. Test it, and decide whether the
   plugin should do anything (it can't take them back without breaking
   `Process`).
+- [ ] **Java packages and .NET namespaces as modules.**
+  `ugly.module("java", "java.util")` fails (`ClassNotFoundException`), as
+  `System.IO` does in C#: only a class or a type imports. A package would be
+  a `module` whose members are looked up by loading `<package>.<name>`
+  (a class, or a package below it), without listing them, which the JVM
+  can't do anyway. Every binding would then reach
+  `ugly.module("java", "java").util.UUID`, as Perl packages and Python
+  packages are reached already. ugly-repl does this in Python (`Package`).
+- [ ] **`eval` for Java through JShell** (`jdk.jshell`, in the JDK): its
+  in-process `LocalExecutionControl` runs snippets in the plugin's JVM,
+  which would give Java `UGLY_CAP_EVAL` with no new dependency. C# would
+  need Roslyn's scripting package (NuGet), and Haskell the GHC API or
+  `hint`: for those, ugly-repl's way (compile a module library per line)
+  works without them.
 - [ ] **Java through Panama FFM** for the helper side, once JDK 22+ is the
   baseline. Creating the JVM still needs the JNI invocation API.
 - [ ] **R** (`Rf_initEmbeddedR`): the data-science ecosystem. Everything is a
@@ -277,6 +309,18 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   or drop it.
 
 ## Docs
+
+- [ ] **Haskell: a polymorphic export without a signature.** A value is
+  defaulted at the end of its module, after the `uglyModule` splice in that
+  module has run, so `run = \x -> [2 ..]` fails with "no usable
+  instantiation". Give it a signature, or export it from a second module
+  (what ugly-repl does). A paragraph in `doc/languages/haskell.md`.
+- [ ] **Output order between languages.** Each language buffers its own
+  stdout: GHC's is block-buffered on a pipe, Lua's is C stdio, Perl's waits
+  for `$|`, Python's is its own. A program whose languages all print to a
+  pipe gets the lines out of order; ugly-repl flushes C stdio and Haskell's
+  after every line. A pitfall in `doc/plugin-guide.md` first; a `flush`
+  slot in the plugin table only if a host needs it.
 
 - [ ] **Design essay epilogue.** `doc/design-essay.md` ends with "what a v2
   would have to decide first". A short epilogue could say which decisions
