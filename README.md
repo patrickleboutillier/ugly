@@ -110,7 +110,7 @@ value everywhere, not a copy:
 ```
 py> [3, 1, 2]
 [3, 1, 2]
-js> [3, 1, 2].map(x => x * 10)
+js> _.map(x => x * 10)
 [30, 10, 20]  ‹js Array›
 pl> [sort { $b <=> $a } @$_]
 [30, 20, 10]  ‹perl5 ARRAY›

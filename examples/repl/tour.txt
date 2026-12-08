@@ -4,7 +4,8 @@
 # A list goes around: made in Python, mapped in JS, sorted in Perl, measured in Lua.
 py> [3, 1, 2]
 js> _.length
-js> [3, 1, 2].map(x => x * 10)
+py> [3, 1, 2]
+js> _.map(x => x * 10)
 pl> [sort { $b <=> $a } @$_]
 
 # Haskell compiles each line; it calls the last result `it`, with a type from what it holds.

@@ -190,6 +190,25 @@ int main(void){
 	ugly_release(ctx, a_sum) ;
 	ugly_release(ctx, b_count) ;
 
+	/* A = JS: B's list has Array's methods (a proxy with ELEMENTS inherits Array.prototype). */
+	if (strcmp(plugin_name(), "js") == 0){
+		static const char tens[] =
+			"xs => xs.map(x => x * 10).join(',') + '|' + xs.indexOf(2) + '|' + [0].concat(xs).length" ;
+		ugly_val fn, bitems ;
+		ugly_invoke(ctx, bc, "inc", NULL, 0, UGLY_INT, &v) ;     /* B's items: [1, 2] */
+		st = ugly_rt_eval(ctx, f.rt, tens, strlen(tens), UGLY_HANDLE, &fn) ;
+		if (is_status(ctx, st, UGLY_OK, "A = js: an arrow function")
+			&&is_status(ctx, ugly_get_member(ctx, bc, "items", UGLY_HANDLE, &bitems), UGLY_OK, "  ... B counter's items")){
+			st = ugly_call(ctx, fn.as.h, &bitems, 1, UGLY_STRING, &v) ;
+			if (is_status(ctx, st, UGLY_OK, "  ... called on B's list")){
+				is_str(sval(&v), "10,20|1|3", "  ... map, indexOf, and concat spreads it") ;
+				ugly_val_release(ctx, &v) ;
+			}
+			ugly_val_release(ctx, &bitems) ;
+			ugly_val_release(ctx, &fn) ;
+		}
+	}
+
 	/*
 	 * Entries (contract §2): A reads B's table through its own binding's
 	 * idiom (entry_of: t[k], $t->{k}, getEntry). The keys are strings, which

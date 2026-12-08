@@ -107,6 +107,13 @@ lines of C, with no interpreter in the way: read it first.
   core gives back the same handle. A moving GC needs a stable key: an id
   table (Java's `IdentityHashMap`), or a pinned handle whose address is the
   key (.NET's `GCHandle`, counted per object).
+- **Give a foreign sequence your language's sequence idioms**, by the
+  language's own means. JS's are `Array.prototype` methods, which are
+  generic over `length` and indexes, so a sequence's proxy inherits
+  `Array.prototype` and `xs.map(f)` works; Python gives a list proxy
+  `append` and the rest. The value's own members still come first, and
+  the proxy doesn't claim to be native (`Array.isArray` stays false), so
+  it still goes out as the foreign value.
 - **Rule 7: errors.** A native exception escaping becomes `ugly_raise_native`
   with the exception as payload; a non-exception failure (no such member)
   is `ugly_fail` with its status; a foreign value rethrown is

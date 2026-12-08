@@ -128,6 +128,21 @@ ok(ltab.pop() === 7 && ltab.pop() === undefined && ltab.shift() === undefined &&
 	"pop and shift on a Lua table, and undefined once it's empty");
 ok(ugly.eval("python", "{'a': 1}").push === undefined, "a foreign value that isn't a sequence has no push");
 
+// A foreign sequence has Array's other methods too: its prototype inherits Array.prototype.
+const pl = ugly.eval("python", "[3, 1, 2]");
+ok(pl.map(x => x * 2).join(",") === "6,2,4" && Array.isArray(pl.map(x => x)), "map on a Python list gives a JS array");
+ok(pl.filter(x => x > 1).length === 2 && pl.reduce((a, x) => a + x, 0) === 6 && pl.indexOf(2) === 2
+	&& pl.includes(1) && pl.slice(1).join(",") === "1,2", "filter, reduce, indexOf, includes, slice");
+ok([0].concat(pl).length === 4 && pl.concat([4]).join(",") === "3,1,2,4", "concat spreads it, either side");
+ok(pl instanceof Array && !Array.isArray(pl) && String(pl) === "[3, 1, 2]",
+	"instanceof Array, but not an array; toString is still Python's");
+pl.sort();
+ok(ugly.eval("python", "lambda l: l == [1, 2, 3]")(pl), "sort writes back through the proxy: the Python list is sorted");
+ok(typeof pl.count === "function" && pl.count(1) === 1, "its own members come first: a Python list's count is Python's");
+const lt = ugly.eval("lua", "return { 10, 20, n = 1 }");
+ok(lt.n === 1 && lt.map(x => x + 1).join(",") === "11,21", "a Lua table: its entries first, then Array's map");
+ok(ugly.eval("python", "{'a': 1}").map === undefined, "a foreign value that isn't a sequence has no map");
+
 // delete p.k removes the foreign member; an element isn't deleted (a foreign sequence has no holes).
 const fdict = ugly.eval("lua", "return { a = 1, b = 2 }");
 const deleted = delete fdict.a;
