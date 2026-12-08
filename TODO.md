@@ -48,12 +48,10 @@ fixing them.
   (`binding.c`'s `b_depth`, `b_ctx`). *(By reading.)*
 - [ ] **Perl:** a string once used as a number goes out as a number (IOK
   before POK): a design call, or a pitfall for the guide.
-- [ ] **Mock** *(by reading)*: `want = STRING` on BYTES isn't validated as
-  UTF-8.
-- [ ] **Core:** the "c" language's INT to DOUBLE (`host.c`, `load`) says
-  lossless and doesn't check ±2^53; `ugly_ctx_delete` leaves
-  `ugly_ctx_thread`'s pthread key set; deleting a shared any-thread runtime
-  can race with a thread between `h_lookup` and `rt_enter` (teardown only).
+- [ ] **Core:** deleting a shared any-thread runtime can race with a
+  thread between `h_lookup` and `rt_enter` (teardown only): the thread
+  enters a freed `ugly_rt`. A fix needs the struct (and its language) to
+  outlive every lookup, without a counter on `h_lookup`'s hot path.
 
 ## Embedding in real hosts
 
@@ -339,7 +337,12 @@ contract and in the pull requests.
   array has no ELEMENTS; a C# thread using a `Foreign` after the runtime
   was deleted gets an `InvalidOperationException`. JS: a `done` getter
   that throws is the iterator's error, not its end; `ugly.opts` with a
-  hint or context that isn't a string is a `TypeError`.
+  hint or context that isn't a string is a `TypeError`. Mock: `want =
+  STRING` on BYTES that aren't UTF-8 is `TYPE` (`values` checks it in
+  every language: refused, or valid UTF-8). Core: the "c" language's INT to
+  DOUBLE is lossless only (2^53 + 1 is `TYPE`); `ugly_ctx_delete` clears
+  `ugly_ctx_thread`'s key, so a ctx made later at the same address isn't
+  deleted at the thread's exit (test `core-rules`).
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls
