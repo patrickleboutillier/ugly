@@ -81,6 +81,21 @@ The thirteen are fixed (under "Done"). Seen while fixing them:
   before POK): a design call, or a pitfall for the guide.
 - [ ] **JS** *(by reading)*: a throwing `done` getter reads as "finished";
   `ugly.opts({context: 5})` is silently ignored.
+- [ ] **JS: a foreign list has no `Array` methods.** `xs.map(f)` on a
+  Haskell or Python list is `TypeError: not a function` (QuickJS doesn't
+  name the member): the proxies' one prototype holds only
+  `[Symbol.iterator]` and `toString` (`js.c`, "a foreign value has no JS
+  methods"), so `[...xs].map(f)` or `Array.from(xs, f)` is the way. But
+  JS's list idioms are methods, where Python's, Perl's and Lua's are
+  built-ins over iteration, so it's the first thing a JS user tries (found
+  in ugly-repl). *Recommended:* a proxy whose value reports ELEMENTS gets a
+  prototype with the same two methods that inherits from `Array.prototype`
+  (a third class, or `JS_SetPrototype` at creation), own members still
+  first. Generic `map`, `filter`, `reduce` read `length` first, so on an
+  infinite Haskell list they never return (see "Interrupting a call").
+  Tests in the elements group and pairwise; `doc/languages/js.md`'s
+  "holds only those two" changes. A miss could also name the member in its
+  `TypeError`.
 - [ ] **Mock** *(by reading)*: `want = STRING` on BYTES isn't validated as
   UTF-8.
 - [ ] **Core:** the "c" language's INT to DOUBLE (`host.c`, `load`) says
