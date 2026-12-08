@@ -196,9 +196,9 @@ main = do
       -- Each calls back into Haskell, for longer on each thread: one that ends early mustn't detach the others.
       r <- try (Ugly.withUgly (do
              sumOf <- Ugly.eval "lua" "function(f, n) local s = 0 ; for i = 1, n do s = s + f(i) end ; return s end"
-             let n = t * 3000
-             s <- Ugly.callValue sumOf [Ugly.toValue ((* 2) :: Int -> Int), Ugly.toValue n]
-             return (s == n * (n + 1))))
+             let k = t * 3000
+             s <- Ugly.callValue sumOf [Ugly.toValue ((* 2) :: Int -> Int), Ugly.toValue k]
+             return (s == k * (k + 1))))
       putMVar doneW (either (\(e :: SomeException) -> Left (show e)) Right r)
     rs <- mapM (const (takeMVar doneW)) [1 .. 8 :: Int]
     ok tap (all (== Right True) rs) ("withUgly on 8 threads at once: " ++ show (filter (/= Right True) rs))
