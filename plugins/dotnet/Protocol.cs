@@ -55,7 +55,7 @@ static class Protocol {
         if (o is MethodRef) return CALLABLE;
         uint traits = MEMBERS;
         if (o is Delegate) traits |= CALLABLE;
-        if ((o is Array a && a.Rank == 1) || (o is IList)) traits |= ELEMENTS;
+        if (HasElements(o)) traits |= ELEMENTS;
         if ((o is IEnumerable) || (o is IEnumerator)) traits |= ITERABLE;
         if (Keyed(o)) traits |= ENTRIES;
         return traits;
@@ -301,11 +301,12 @@ static class Protocol {
     /* Elements                                                         */
     /* ---------------------------------------------------------------- */
 
-    public static long Length(object o) => o switch {
-        Array a when a.Rank == 1 => a.Length,
-        IList l => l.Count,
-        _ => throw Fail.NotCapable("value has no elements"),
-    };
+    // A one-dimensional array or a list. A multi-dimensional array is an IList too, but not indexable by one int.
+    static bool HasElements(object o) => (o is Array a) ? (a.Rank == 1) : (o is IList);
+
+    public static long Length(object o) => HasElements(o)
+        ? ((o is Array a) ? a.Length : ((IList)o).Count)
+        : throw Fail.NotCapable("value has no elements");
 
     static int Index(object o, long i, bool append) {
         long n = Length(o);
@@ -330,6 +331,7 @@ static class Protocol {
         o is Array a ? a.GetType().GetElementType()! : ValueType(o.GetType(), typeof(IList<>), 0);
 
     public static void SetIndex(object o, long i, object? v) {
+        if (!HasElements(o)) throw Fail.NotCapable("value has no elements");
         if (o is Array a) {
             a.SetValue(Coerce(v, ElementType(o)), Index(o, i, false));
             return;

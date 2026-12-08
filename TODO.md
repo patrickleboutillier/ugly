@@ -44,19 +44,10 @@ fixing them.
 
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
-- [ ] **C#** *(by reading)*: `Conv.Export` releases again after a failed
-  `ugly_export` (the core already did); `Errors.Fail` can throw out of an
-  `[UnmanagedCallersOnly]` method on a stale payload; multi-dimensional
-  arrays report ELEMENTS.
-- [ ] **C#: a VM thread using a `Foreign` after the runtime was
-  deleted** reaches `ugly_fail(ctx, NULL, ...)`. *(By reading; Java's is
-  fixed.)*
 - [ ] **Haskell binding:** `withUgly` from two threads at once races
   (`binding.c`'s `b_depth`, `b_ctx`). *(By reading.)*
 - [ ] **Perl:** a string once used as a number goes out as a number (IOK
   before POK): a design call, or a pitfall for the guide.
-- [ ] **JS** *(by reading)*: a throwing `done` getter reads as "finished";
-  `ugly.opts({context: 5})` is silently ignored.
 - [ ] **Mock** *(by reading)*: `want = STRING` on BYTES isn't validated as
   UTF-8.
 - [ ] **Core:** the "c" language's INT to DOUBLE (`host.c`, `load`) says
@@ -342,6 +333,13 @@ contract and in the pull requests.
   `IllegalStateException` (it crashed in `ugly_fail`). Seen while testing
   them: a method of a public class in a package its module doesn't export
   (`sun.management.ThreadImpl`) is called through its public interface.
+  C#: `Conv.Export` no longer releases again after a failed `ugly_export`;
+  `Errors.Fail` never throws out of an `[UnmanagedCallersOnly]` entry (a
+  stale payload is no payload; it aborted the process); a multi-dimensional
+  array has no ELEMENTS; a C# thread using a `Foreign` after the runtime
+  was deleted gets an `InvalidOperationException`. JS: a `done` getter
+  that throws is the iterator's error, not its end; `ugly.opts` with a
+  hint or context that isn't a string is a `TypeError`.
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls

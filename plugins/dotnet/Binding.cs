@@ -189,7 +189,7 @@ static unsafe class Binding {
         lock (gate) {
             if (Embedded || (Bridge.Rt != 0)) return;
             Library();
-            nint ctx = Ops.Ctx();
+            nint ctx = Ops.ThreadCtx();
             nint l = lang;
             if (l == 0) {
                 if (table == null) {

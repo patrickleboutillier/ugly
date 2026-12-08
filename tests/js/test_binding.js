@@ -52,6 +52,26 @@ try {
   ok(e === mine, "a JS error crossing Python comes back as the same object");
 }
 
+// A JS iterator whose done getter throws: Python sees that error, not the end of the loop.
+{
+  let step = 0;
+  const bad = { [Symbol.iterator]() { return this; },
+    next() { step++; return step < 3 ? { done: false, value: step } : { get done() { throw new RangeError("done broke"); } }; } };
+  let err;
+  try { ugly.eval("python", "list")(bad); } catch (e) { err = e; }
+  ok(err instanceof RangeError && err.message === "done broke", "a throwing done getter is the iterator's error, not its end: " + err);
+  const badValue = { [Symbol.iterator]() { return this; }, next() { return { done: false, get value() { throw new TypeError("no value"); } }; } };
+  try { ugly.eval("python", "list")(badValue); err = undefined; } catch (e) { err = e; }
+  ok(err instanceof TypeError && err.message === "no value", "  ... and so is a throwing value getter");
+}
+
+// ugly.opts with a value that isn't a string: a TypeError, not an option dropped.
+{
+  let err;
+  try { py.echo(1, ugly.opts({ context: 5 })); } catch (e) { err = e; }
+  ok(err instanceof TypeError && /context must be a string/.test(err.message), "ugly.opts({ context: 5 }) is a TypeError: " + err);
+}
+
 const math = ugly.module("python", "math");
 ok(Math.abs(math.sqrt(2) - 1.4142135623731) < 1e-9, "Python's math.sqrt from JS");
 ok(ugly.module("lua", "string").upper("abc") === "ABC", "Lua's string.upper from JS");

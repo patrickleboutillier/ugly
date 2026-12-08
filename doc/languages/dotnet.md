@@ -116,7 +116,8 @@ the framework's assemblies, then from any assembly on the module path.
   `InvalidOperationException`.
 - **An `ExpandoObject` has both**: its keys are its entries and also its
   members, as `dynamic`'s dot reaches them.
-- Elements are arrays and `IList`s.
+- Elements are one-dimensional arrays and `IList`s (a multi-dimensional
+  array has none: one `int` can't index it).
 - `invoke` calls an instance method on the object, or a static method of a
   type. A member that holds a delegate is called.
 
@@ -252,7 +253,8 @@ the payload; it comes back to C# as the same object.
 The CLR serves every thread (`UGLY_CAP_ANY_THREAD`): there's one per process,
 shared by every thread, and a native thread is attached to it on its first
 call. Threads that C# starts get a context of their own when they call other
-languages.
+languages. A C# thread that uses a foreign value after .NET's runtime was
+deleted gets an `InvalidOperationException`.
 
 ## Configuring
 
