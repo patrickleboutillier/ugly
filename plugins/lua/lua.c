@@ -363,10 +363,36 @@ static int throw_ugly_error(lua_State *L, ugly_ctx *ctx, ugly_status st){
 		return lua_error(L) ;
 	}
 	ugly_release(ctx, payload) ;
-	errbox *b = lua_newuserdatauv(L, sizeof(errbox), 0) ;
+	errbox *b = lua_newuserdatauv(L, sizeof(errbox), 1) ;
 	b->err = err ;
 	luaL_setmetatable(L, ERROR_MT) ;
 	return lua_error(L) ;
+}
+
+
+/*
+ * An ugly.error that escapes gives its error back to the core (rule 7), so
+ * it keeps a copy of what Lua code reads from it (type, message, language,
+ * payload) in its user value: Lua may hold on to it, read it, or raise it
+ * again. The box is at idx.
+ */
+static void error_keep(ugly_ctx *ctx, lrt *r, lua_State *L, int idx, const ugly_error *e){
+	idx = lua_absindex(L, idx) ;
+	lua_createtable(L, 0, 4) ;
+	lua_pushstring(L, ugly_error_type(e)) ;
+	lua_setfield(L, -2, "type") ;
+	lua_pushstring(L, ugly_error_message(e)) ;
+	lua_setfield(L, -2, "message") ;
+	lua_pushstring(L, ugly_error_language(e)) ;
+	lua_setfield(L, -2, "language") ;
+	ugly_handle h = UGLY_NO_HANDLE ;
+	if ((ugly_error_payload(ctx, e, &h) == UGLY_OK)&&(h != UGLY_NO_HANDLE)){
+		if (push_val(ctx, r, L, ugly_hval(h)) == UGLY_OK){
+			lua_setfield(L, -2, "payload") ;
+		}
+		ugly_release(ctx, h) ;
+	}
+	lua_setiuservalue(L, idx, 1) ;
 }
 
 
@@ -378,9 +404,38 @@ static ugly_status lua_failure(ugly_ctx *ctx, lrt *r){
 	errbox *b = luaL_testudata(L, -1, ERROR_MT) ;
 	if ((b != NULL)&&(b->err != NULL)){
 		ugly_error *e = b->err ;
+		error_keep(ctx, r, L, -1, e) ;
 		b->err = NULL ;
 		lua_pop(L, 1) ;
 		return ugly_restore_error(ctx, e) ;
+	}
+	/* Raised again after it escaped once: its foreign payload, with its type and message (as Python does). */
+	if (b != NULL){
+		lua_getiuservalue(L, -1, 1) ;
+		if (lua_istable(L, -1)){
+			char type[64] ;
+			lua_getfield(L, -1, "type") ;
+			snprintf(type, sizeof(type), "%s", (lua_isstring(L, -1) ? lua_tostring(L, -1) : "error")) ;
+			lua_getfield(L, -2, "message") ;     /* stays on the stack while it's used */
+			const char *message = (lua_isstring(L, -1) ? lua_tostring(L, -1) : type) ;
+			lua_getfield(L, -3, "payload") ;
+			proxy *p = to_proxy(L, -1) ;
+			if (p != NULL){
+				ugly_handle h ;
+				ugly_status st = ugly_dup(ctx, p->h, &h) ;
+				st = ugly_raise_handle(ctx, r->urt, type, message, (st == UGLY_OK ? h : UGLY_NO_HANDLE)) ;
+				lua_pop(L, 5) ;
+				return st ;
+			}
+			/* No foreign payload: the box itself is the payload, below, with the kept type and message. */
+			lua_pop(L, 1) ;
+			lua_pushvalue(L, -4) ;
+			int ref = luaL_ref(L, LUA_REGISTRYINDEX) ;
+			ugly_status st = ugly_raise_native(ctx, r->urt, type, message, PTR(ref), (uintptr_t)lua_topointer(L, -4)) ;
+			lua_pop(L, 4) ;
+			return st ;
+		}
+		lua_pop(L, 1) ;
 	}
 
 	/* type: the metatable's __name, or "error" for a string, or the Lua type. */
@@ -1630,7 +1685,11 @@ static int proxy_gc(lua_State *L){
 static int error_index(lua_State *L){
 	errbox *b = luaL_checkudata(L, 1, ERROR_MT) ;
 	const char *k = luaL_checkstring(L, 2) ;
-	if (b->err == NULL){
+	if (b->err == NULL){     /* it escaped once: what it kept */
+		if (lua_getiuservalue(L, 1, 1) == LUA_TTABLE){
+			lua_getfield(L, -1, k) ;
+			return 1 ;
+		}
 		lua_pushnil(L) ;
 		return 1 ;
 	}
@@ -1659,7 +1718,15 @@ static int error_index(lua_State *L){
 static int error_tostring(lua_State *L){
 	errbox *b = luaL_checkudata(L, 1, ERROR_MT) ;
 	if (b->err == NULL){
-		lua_pushliteral(L, "ugly.error") ;
+		if (lua_getiuservalue(L, 1, 1) == LUA_TTABLE){
+			lua_getfield(L, -1, "language") ;
+			lua_getfield(L, -2, "type") ;
+			lua_getfield(L, -3, "message") ;
+			lua_pushfstring(L, "[%s] %s: %s", lua_tostring(L, -3), lua_tostring(L, -2), lua_tostring(L, -1)) ;
+		}
+		else {
+			lua_pushliteral(L, "ugly.error") ;
+		}
 	}
 	else {
 		lua_pushfstring(L, "[%s] %s: %s", ugly_error_language(b->err), ugly_error_type(b->err),
@@ -2253,7 +2320,7 @@ const ugly_plugin *ugly_plugin_lua(void){
  * (ugly_ctx_thread). So does Python, if it's started there and not in a
  * master process before it forks.
  */
-typedef struct { ugly_ctx *ctx ; ugly_lang *lang ; ugly_rt *rt ; int owns_ctx ; int shared ; } binding ;
+typedef struct { ugly_ctx *ctx ; ugly_lang *lang ; ugly_rt *rt ; int owns_ctx ; int shared ; int done ; } binding ;
 
 
 /* ugly.shared_by_threads() before the state is attached: applied when it is. */
@@ -2266,8 +2333,10 @@ static void binding_mark_shared(lua_State *L){
 	}
 }
 
+/* Teardown, when the host closes its state: for good (a finalizer that runs after this one can't attach again). */
 static int binding_gc(lua_State *L){
 	binding *b = lua_touserdata(L, 1) ;
+	b->done = 1 ;
 	if (b->rt != NULL){
 		ugly_rt_delete(b->ctx, b->rt) ;
 		ugly_lang_unload(b->ctx, b->lang) ;
@@ -2293,6 +2362,9 @@ static void binding_attach(lua_State *L){
 	lua_pop(L, 1) ;
 	if (b == NULL){
 		return ;
+	}
+	if (b->done){
+		luaL_error(L, "ugly: torn down: the Lua state is closing") ;
 	}
 	b->ctx = ugly_current_ctx() ;
 	if (b->ctx == NULL){

@@ -44,9 +44,6 @@ fixing them.
 
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
-- [ ] **Lua: an `ugly.error` kept after it escaped once is empty.**
-- [ ] **Lua binding: a `__gc` after the sentinel re-attaches the state**,
-  and that attach is never torn down.
 - [ ] **Java: lax UTF-8 in `new_string`** (overlongs, encoded surrogates,
   beyond U+10FFFF); `c_string` cuts at a NUL; `getMember(obj, "")` raises;
   attached threads are never detached; `jv_next` drops the rest of a batch
@@ -336,7 +333,9 @@ contract and in the pull requests.
 - **Review fixes, what was left** (2026-12-08): Perl's `isa`, `DOES` and
   `VERSION` stay Perl's own on a proxy (Perl code calls them on any
   object), and `Ugly::invoke($p, $name, @args)` invokes a method of any
-  name.
+  name. Lua: an `ugly.error` keeps its fields when it escapes (it still
+  reads, and raises its payload again), and the binding's teardown is
+  final (a later finalizer gets an error, not a new attach).
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls

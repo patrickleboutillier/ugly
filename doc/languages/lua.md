@@ -157,7 +157,9 @@ if not ok and ugly.is_error(e) then print(e.language, e.type) end   --> python  
 ```
 
 An `ugly.error` that escapes Lua goes on unchanged, and `error(e.payload)`
-rethrows the original exception. A Lua error going out has the type
+rethrows the original exception. One you kept still reads after it
+escaped, and raising it again raises its payload with its type and
+message. A Lua error going out has the type
 `__name` of its metatable, `error` for a string, or the Lua type name, and
 its message is the string or the table's `message` field.
 
