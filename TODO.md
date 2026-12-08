@@ -44,6 +44,15 @@ The thirteen are fixed (under "Done"). Seen while fixing them:
 
 ### Smaller
 
+- [ ] **Python binding: a proxy's language and traits can't be reached**
+  (`repr` gives its type only), so a host can't tell a JS array from a Perl
+  one or ask whether a value has entries without trying. ugly-repl
+  remembers which language gave each value back (found writing it).
+- [ ] **Python binding: on a Lua table with elements and entries, `t[k]`
+  with an int `k` is the element** (0-based), while `t.keys()` lists Lua's
+  keys (1-based), so `t[k]` for a key from `keys()` reads the next slot
+  (or none). `items()` and `get(k)` read the entries. A design call: which
+  one an int reaches on a value that has both (found writing ugly-repl).
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
 - [ ] **Lua: an `ugly.error` kept after it escaped once is empty.**
@@ -141,6 +150,13 @@ plugins do.
   an event loop: a Node binding (below) stalls Node for as long as Python
   runs. Settle what the contract says about it (refuse, a thread per
   call, or the async item below) before the Node binding, not after.
+- [ ] **Interrupting a call.** Nothing can stop a call into another
+  language: in ugly-repl, Ctrl-C reaches Python only when `hs> sum [1..]`
+  returns, which it never does. Each runtime has its own way (a Lua hook,
+  QuickJS's interrupt handler, Perl's deferred signals, `Thread.interrupt`,
+  a Haskell async exception, Python's pending calls): a plugin slot to ask
+  the running call to stop, failing it with a status of its own, would
+  belong with the blocking model above.
 - [ ] **The plugin ABI when plugins live out of tree.** An exact match and
   twin slots (`call` and `call_opts`) are right while all eight are built
   with the core. A plugin released on its own (Wasm, written in Rust)
@@ -350,6 +366,12 @@ contract and in the pull requests.
   a character cut by the end of the text and puts U+FFFD for other bytes
   that aren't UTF-8), so Python no longer raises `UnicodeDecodeError` in
   place of the error; a Perl `die` with Latin-1 text keeps its characters.
+- **The REPL** (2026-12-08): `examples/repl/`, ugly-repl, one prompt
+  for all seven languages with the last result shared (`_`, `$_`, `it`):
+  `eval` for Lua, JS and Perl, Python syntax with names resolved by
+  reflection for Java and C#, and a module library compiled by `ghc` for
+  each Haskell line, its `it` typed from the value. `tour.txt` is its test.
+  In README, `doc/docker.md` and the image's checks.
 - **The relay** (2026-11-30): `examples/relay/`, one call through all
   seven languages, each leg calling the next; a Python list goes down and
   comes back as itself, and an exception raised at the bottom comes up

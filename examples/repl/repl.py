@@ -1,0 +1,710 @@
+#!/usr/bin/env python3
+"""ugly-repl: one prompt, seven languages, and the last result shared by all.
+
+    js> [3, 1, 2].map(x => x * 10)
+    pl> [sort { $a <=> $b } @$_]      # the JS array, sorted in Perl
+    hs> sum it                        -- the Perl array, summed in Haskell
+    py> _ / 4                         # and Haskell's sum, divided in Python
+
+Each line runs in the current language (:js switches to JS), or in the one
+it names (js> ..., or :js ...), and its value becomes the last result, which
+every language sees under its own name: _ in Python, Lua, JS, Java and C#,
+$_ in Perl, it in Haskell. It's the same value everywhere, not a copy: a
+Python list stays a Python list, a proxy in each language it visits.
+
+How a line runs depends on what the language can do at run time:
+
+  Lua, JS, Perl   ugly.eval, with _ (or $_) set first
+  Python          the REPL's own namespace (it's the host)
+  Java, C#        no eval: Python syntax, with names resolved by reflection
+                  (java.util.UUID.randomUUID(), System.Math.Sqrt(2))
+  Haskell         no eval and no reflection: each line is compiled by ghc
+                  into a module library and loaded, as GHCi would if it
+                  could; `it` gets a Haskell type from the value it holds
+
+Run build/examples/repl/ugly-repl: Meson writes it from this script with the
+build tree's paths in it (the plugins, the Python binding, ghc and the
+package 'ugly'). This script itself takes them from the environment
+(UGLY_PLUGIN_PATH, PYTHONPATH, UGLY_REPL_GHC, UGLY_REPL_HS_PACKAGE_DB).
+A file of lines (or a pipe) is run as a session, a line naming its own
+language as js> ... does; --strict stops at the first error, with status 1.
+tour.txt is one.
+
+A call into another language can't be interrupted: Ctrl-C reaches Python
+when the call returns, so hs> sum [1..] runs until the process is killed.
+"""
+import ast
+import codeop
+import ctypes
+import itertools
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import traceback
+import weakref
+
+# Set by Meson in the build tree's copy; the environment otherwise.
+PLUGIN_PATH = "@PLUGIN_PATH@"
+PYTHON_BINDING = "@PYTHON_BINDING@"
+GHC = "@GHC@"
+HS_PACKAGE_DB = "@HS_PACKAGE_DB@"
+if not PLUGIN_PATH.startswith("@"):
+    os.environ["UGLY_PLUGIN_PATH"] = ":".join(filter(None, [PLUGIN_PATH, os.environ.get("UGLY_PLUGIN_PATH")]))
+    sys.path.insert(0, PYTHON_BINDING)
+if GHC.startswith("@"):
+    GHC = os.environ.get("UGLY_REPL_GHC", "ghc")
+    HS_PACKAGE_DB = os.environ.get("UGLY_REPL_HS_PACKAGE_DB", "")
+
+import ugly  # noqa: E402 (after the paths)
+
+libc = ctypes.CDLL(None)
+
+PREVIEW = 20            # elements shown of a collection
+DEPTH = 3               # levels shown of nested collections
+BUDGET = 100            # elements shown of a value, in all
+
+
+class ReplError(Exception):
+    """An error the REPL reports itself (a compile error, a bad command)."""
+
+
+# --- The values: who owns them, and how they look ------------------------
+
+# A proxy doesn't say which language it belongs to (the binding has no such
+# call), so the REPL remembers the language that gave it back.
+owners = weakref.WeakKeyDictionary()
+
+
+def owner(v):
+    if isinstance(v, ugly.Proxy):
+        return owners.get(v, "foreign")
+    return "python"
+
+
+def own(v, lang):
+    if isinstance(v, ugly.Proxy) and v not in owners:
+        owners[v] = lang
+    return v
+
+
+def type_name(v):
+    if isinstance(v, ugly.Proxy):
+        m = re.match(r"<ugly\.Proxy (.*)>$", repr(v))
+        return m.group(1) if m else "?"
+    return type(v).__name__
+
+
+def kind(v):
+    """'seq', 'map' or None: how to show a proxy. Python can't ask for its
+    traits, so: a length and an element 0 is a sequence; a length (or none)
+    and keys is a keyed collection. A Haskell list has no length (it may
+    be infinite): it's iterated instead, which doesn't consume it."""
+    if owner(v) == "haskell":
+        t = type_name(v)
+        if t.startswith("["):
+            return "lazy"
+        if t.startswith("Map "):
+            return "map"
+        return "seq" if t.startswith("(") and "->" not in t else None
+    try:
+        n = len(v)
+    except Exception:
+        n = None
+    seq = False
+    if n:
+        try:
+            v[0]
+            seq = True
+        except Exception:
+            pass
+    try:
+        keys = v.keys()
+    except Exception:
+        keys = None
+    if not isinstance(keys, list):     # not a keyed collection (or its own keys())
+        return "seq" if seq or n == 0 else None
+    if seq and keys == list(range(1, n + 1)):
+        return "seq"                    # a Lua table that is only a sequence
+    return "map" if keys or n == 0 else ("seq" if seq else None)
+
+
+USELESS = re.compile(r"^(ARRAY|HASH|CODE|SCALAR|GLOB)\(0x|^table: 0x|^function: |^\[object Object\]$")
+
+
+class Budget:
+    left = BUDGET
+
+
+def show(v, depth=0):
+    if depth == 0:
+        Budget.left = BUDGET
+    if isinstance(v, str):
+        return repr(v)
+    if isinstance(v, (list, tuple)):
+        return show_seq(v, len(v), "()" if isinstance(v, tuple) else "[]", depth)
+    if isinstance(v, dict):
+        return show_map(list(v.items()), depth)
+    if not isinstance(v, ugly.Proxy):
+        return repr(v)
+    k = kind(v)
+    if depth >= DEPTH and k:
+        return "…"
+    try:
+        if k == "seq":
+            return show_seq(v, len(v), "[]", depth)
+        if k == "lazy":
+            head = list(itertools.islice(iter(v), PREVIEW + 1))
+            return show_seq(head, len(head), "[]", depth)
+        if k == "map":
+            items = entries(v)
+            return show_map(items, depth, len(items))
+    except Exception:
+        pass
+    try:
+        s = str(v)
+    except Exception:
+        return repr(v)
+    if USELESS.match(s) and owner(v) == "js":
+        s = langs["js"].json(v) or s
+    return s
+
+
+def shown(n):
+    """How many of n elements to show, from what's left of the budget."""
+    k = max(0, min(n, PREVIEW, Budget.left))
+    Budget.left -= k
+    return k
+
+
+def entries(v):
+    """A keyed collection's entries. items(), not p[key]: on a Lua table
+    that has elements too, p[1] is an element (0-based), not the entry 1."""
+    items = v.items()
+    return items if isinstance(items, list) else [(key, v[key]) for key in v.keys()]
+
+
+def show_seq(v, n, brackets, depth):
+    k = shown(n)
+    parts = [show(v[i], depth + 1) for i in range(k)]
+    if n > k:
+        parts.append("…")
+    return brackets[0] + ", ".join(parts) + brackets[1]
+
+
+def show_map(items, depth, n=None):
+    k = shown(len(items))
+    parts = [f"{show(key, depth + 1)}: {show(x, depth + 1)}" for key, x in items[:k]]
+    if (n or len(items)) > k:
+        parts.append("…")
+    return "{" + ", ".join(parts) + "}"
+
+
+# --- The languages --------------------------------------------------------
+
+class Lang:
+    name = ""           # the prompt's
+    ugly = ""           # the plugin's
+    it = "_"            # what the last result is called there
+    aliases = ()
+
+    def run(self, line, last):
+        raise NotImplementedError
+
+    def complete(self, text):
+        """True if text is a whole line (Python asks for more after a ':')."""
+        return True
+
+
+class EvalLang(Lang):
+    """Lua, JS and Perl: ugly.eval, with the last result set first."""
+    setter_code = ""
+    _setter = None
+
+    def setter(self):
+        if self._setter is None:
+            self._setter = ugly.eval(self.ugly, self.setter_code)
+            self.start()
+        return self._setter
+
+    def start(self):
+        pass
+
+    def code(self, line):
+        return line
+
+    def run(self, line, last):
+        self.setter()(last)
+        return own(ugly.eval(self.ugly, self.code(line)), self.ugly)
+
+
+class Lua(EvalLang):
+    name, ugly, aliases = "lua", "lua", ()
+    # An expression is given back as Lua's own REPL does: tried with a
+    # 'return' first. Several values come back as a table.
+    setter_code = """return function(v, src)
+  _G._ = v
+  if src == nil then return end
+  local f = load("return " .. src, "=lua")
+  if not f then
+    local err
+    f, err = load(src, "=lua")
+    if not f then error(err, 0) end
+  end
+  local r = table.pack(f())
+  if r.n > 1 then r.n = nil return r end
+  return r[1]
+end"""
+
+    def run(self, line, last):
+        return own(self.setter()(last, line), "lua")
+
+
+class JS(EvalLang):
+    name, ugly, aliases = "js", "js", ("javascript",)
+    setter_code = "(v) => { globalThis._ = v; }"
+
+    def start(self):
+        # QuickJS embedded has no console: Python's print is lent to it.
+        def log(*args):
+            print(*(a if isinstance(a, str) else show(a) for a in args))
+        ugly.eval("js", "(log) => { globalThis.print = log; globalThis.console = { log: log }; }")(log)
+        self.json = ugly.eval("js", """(v) => {
+  try { return JSON.stringify(v); } catch (e) { return null; }
+}""")
+
+
+class Perl(EvalLang):
+    name, ugly, it, aliases = "pl", "perl5", "$_", ("perl", "perl5")
+    setter_code = "$| = 1; sub { $_ = shift; return }"
+
+
+class Python(Lang):
+    name, ugly, aliases = "py", "python", ("python",)
+
+    def __init__(self):
+        self.ns = {"__name__": "__repl__", "ugly": ugly}
+
+    def complete(self, text):
+        try:
+            return text.endswith("\n") or codeop.compile_command(text, "<py>", "single") is not None
+        except SyntaxError:
+            return True
+
+    def run(self, line, last):
+        self.ns["_"] = last
+        return run_python(line, self.ns, "<py>")
+
+
+class Package:
+    """A dotted name in Java or C#: a class (or type) once it is one."""
+
+    def __init__(self, lang, name):
+        self._lang, self._name = lang, name
+
+    def __getattr__(self, attr):
+        if attr.startswith("__"):
+            raise AttributeError(attr)
+        return resolve(self._lang, f"{self._name}.{attr}")
+
+    def __repr__(self):
+        return f"<{self._lang} package {self._name}>"
+
+
+_resolved = {}
+
+
+def run_python(line, ns, filename):
+    """Runs a Python line as the REPL does: its statements, and gives the
+    value of the last one if it's an expression (import x; x.f())."""
+    tree = ast.parse(line, filename)
+    last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+    if tree.body:
+        exec(compile(tree, filename, "exec"), ns)
+    if last is not None:
+        return eval(compile(ast.Expression(last.value), filename, "eval"), ns)
+    return None
+
+
+def resolve(lang, name):
+    """A class (or type) by its full name, else a package to go further."""
+    key = (lang, name)
+    if key not in _resolved:
+        try:
+            _resolved[key] = own(ugly.module(lang, name), lang)
+        except ugly.Error:
+            _resolved[key] = Package(lang, name)
+    return _resolved[key]
+
+
+class Names(dict):
+    """The globals of a Java or C# line: what Python lacks is looked up."""
+
+    def __init__(self, lang, roots, defaults, **kw):
+        super().__init__(**kw)
+        self.lang, self.roots, self.defaults = lang, roots, defaults
+
+    def __missing__(self, name):
+        if name in self.roots:
+            return resolve(self.lang, name)
+        for prefix in self.defaults:
+            v = resolve(self.lang, f"{prefix}.{name}")
+            if not isinstance(v, Package):
+                return v
+        raise NameError(f"name {name!r} is not defined in Python or {self.lang}")
+
+
+class Reflective(Lang):
+    """Java and C#: no eval, so the line is Python, and names are classes."""
+    roots, defaults = (), ()
+
+    def __init__(self):
+        self.ns = Names(self.ugly, self.roots, self.defaults, ugly=ugly)
+
+    def run(self, line, last):
+        self.ns["_"] = last
+        return own(run_python(line, self.ns, f"<{self.name}>"), self.ugly)
+
+
+class Java(Reflective):
+    name, ugly, aliases = "java", "java", ()
+    roots = ("java", "javax", "jdk", "org", "com", "net")
+    defaults = ("java.lang", "java.util")
+
+
+class CSharp(Reflective):
+    name, ugly, aliases = "cs", "dotnet", ("c#", "csharp", "dotnet")
+    roots = ("System", "Microsoft")
+    defaults = ("System", "System.Text", "System.IO")
+
+
+class Haskell(Lang):
+    """Each line, a module library: compiled by ghc, loaded, run on it."""
+    name, ugly, it, aliases = "hs", "haskell", "it", ("haskell",)
+    IMPORTS = ["Data.List", "Data.Char", "Data.Maybe", "Data.Ratio",
+               "qualified Data.Map as Map", "Data.Map (Map)",
+               "Ugly (Foreign, Value)", "qualified Ugly"]
+
+    def __init__(self):
+        self.dir = tempfile.mkdtemp(prefix="ugly-repl-hs-")
+        self.count = 0
+        self.imports = []       # the user's, kept for later lines
+        self.defs = []          # let ... and f x = ..., kept for later lines
+        try:
+            ugly.configure("haskell", path=[self.dir])
+        except ugly.Error:
+            pass                # no Haskell plugin: the first line will say so
+
+    def close(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    # Looks like a binding (f x = ..., not ==): its error is the one shown.
+    BINDING = re.compile(r"^[a-z_][\w']*[^=]*=(?![=>])")
+
+    def run(self, line, last):
+        stripped = line.strip()
+        if stripped.startswith("import "):
+            self.compile("()", "()", imports=[stripped[7:].strip()])
+            self.imports.append(stripped[7:].strip())
+            return None
+        if stripped.startswith("let ") and not re.search(r"\bin\b", stripped):
+            return self.define(stripped[4:])
+        try:
+            mod = self.compile(hs_type(last), stripped)
+        except ReplError:
+            if "=" not in stripped and "::" not in stripped:
+                raise
+            try:
+                return self.define(stripped)
+            except ReplError:
+                if self.BINDING.match(stripped):
+                    raise
+            raise
+        try:
+            v = mod.run(last)
+            if isinstance(v, ugly.Proxy) and type_name(v).startswith("IO "):
+                v = v()         # an action is run, as GHCi does
+            return own(v, "haskell")
+        finally:
+            mod.flush()         # its stdout is a pipe's: block-buffered
+
+    def define(self, text):
+        """Declarations (f x = ..., f :: ...; several with ;), kept."""
+        new = [d.strip() for d in text.split(";")]
+        self.compile("()", "()", defs=new)
+        self.defs.extend(new)
+
+    def compile(self, it_type, expr, imports=(), defs=()):
+        self.count += 1
+        mod = f"Repl{self.count}"
+        imports = [*self.IMPORTS, *self.imports, *imports]
+        defs = [*self.defs, *defs]
+        line = "\n".join([
+            "{-# LANGUAGE ScopedTypeVariables #-}",
+            "{-# OPTIONS_GHC -Wno-missing-signatures -Wno-type-defaults #-}",
+            f"module {mod}Line (run, flush) where",
+            "import qualified System.IO",
+            *(f"import {i}" for i in imports),
+            *defs,
+            "flush :: IO ()",
+            "flush = System.IO.hFlush System.IO.stdout",
+            f"run = \\(it :: {it_type}) -> (",
+            f"  {expr}",
+            "  )",
+            ""])
+        export = "\n".join([
+            "{-# LANGUAGE TemplateHaskell #-}",
+            f"module {mod} (run, flush) where",
+            "import Ugly.Export (uglyModule)",
+            f"import {mod}Line (run, flush)",
+            f"uglyModule \"{mod}\" ['run, 'flush]",
+            ""])
+        src = os.path.join(self.dir, "src")
+        os.makedirs(src, exist_ok=True)
+        for name, text in ((f"{mod}Line.hs", line), (f"{mod}.hs", export)):
+            with open(os.path.join(src, name), "w") as f:
+                f.write(text)
+        cmd = [GHC, "-v0", "-dynamic", "-shared", "-fPIC", "-fno-diagnostics-show-caret",
+               "-i" + src, "-outputdir", os.path.join(self.dir, "obj"),
+               "-package", "ugly", "-package", "containers",
+               "-this-unit-id", mod.lower(), "-o", os.path.join(self.dir, mod + ".so"),
+               os.path.join(src, mod + ".hs"), os.path.join(src, mod + "Line.hs")]
+        if HS_PACKAGE_DB:
+            cmd[1:1] = ["-package-db", HS_PACKAGE_DB]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True)
+        except FileNotFoundError:
+            raise ReplError(f"no ghc ({GHC}): Haskell lines are compiled")
+        if r.returncode != 0:
+            raise ReplError(tidy_ghc(r.stderr + r.stdout, src))
+        return ugly.module("haskell", mod)
+
+
+def tidy_ghc(text, src):
+    """ghc's messages without the generated files' names and positions."""
+    text = re.sub(re.escape(src) + r"/\w+\.hs:\d+:\d+(?:-\d+)?: ", "", text)
+    text = re.sub(r"\s*\(bound at [^)]*\)", "", text)
+    return "\n".join(l for l in text.strip().splitlines() if l.strip())
+
+
+def hs_type(v, depth=0):
+    """A Haskell type for the last result, from what it holds. A Haskell
+    value keeps its own; one Haskell can't take as a type it names (an
+    object of another language, a mixed list) is a Value."""
+    if v is None:
+        return "()"
+    if isinstance(v, bool):
+        return "Bool"
+    if isinstance(v, int):
+        return "Integer"
+    if isinstance(v, float):
+        return "Double"
+    if isinstance(v, str):
+        return "String"
+    if isinstance(v, ugly.Proxy) and owner(v) == "haskell":
+        return type_name(v).replace("[Char]", "String")
+    if depth > 3:
+        return "Value"
+    if isinstance(v, (list, tuple)):
+        return f"[{unify([hs_type(x, depth + 1) for x in v[:200]])}]"
+    if isinstance(v, dict):
+        return hs_map(list(v.items()), depth)
+    if isinstance(v, ugly.Proxy):
+        k = kind(v)
+        if k == "seq" and len(v) <= 10000:
+            return f"[{unify([hs_type(v[i], depth + 1) for i in range(min(len(v), 200))])}]"
+        if k == "map":
+            return hs_map(entries(v)[:200], depth)
+    return "Value"
+
+
+def hs_map(items, depth):
+    k = unify([hs_type(key, depth + 1) for key, _ in items])
+    if k == "Value":
+        return "Value"
+    return f"(Map {k} {unify([hs_type(x, depth + 1) for _, x in items])})"
+
+
+def unify(types):
+    ts = set(types)
+    if not ts:
+        return "Integer"
+    if ts == {"Integer", "Double"}:
+        return "Double"
+    if len(ts) == 1:
+        return ts.pop()
+    return "Value"
+
+
+langs = {}
+for cls in (Python, Lua, JS, Perl, Java, CSharp, Haskell):
+    lang = cls()
+    for n in (lang.name, *lang.aliases):
+        langs[n] = lang
+
+
+# --- The prompt ------------------------------------------------------------
+
+BANNER = """ugly-repl: Python, Lua, JS, Perl, Java, C# and Haskell, one process.
+:js (and :py :lua :pl :java :cs :hs) switches language; js> line, or :js line,
+runs one line in it. The last result is _ ($_ in Perl, it in Haskell), the same
+value in every language. :help for more, :quit (or Ctrl-D) to leave."""
+
+HELP = """Languages: py, lua, js, pl, java, cs, hs.
+  :LANG            switch to it                 LANG> line   run one line in it
+  :LANG line       the same                     :help :quit
+The last result:   _ in py lua js java cs,  $_ in pl,  it in hs
+Lua, JS, Perl      a line is eval'd (Lua tries 'return line' first)
+Python             the REPL's own namespace; a block continues until a blank line
+Java, C#           Python syntax; names are classes by reflection: java.util.UUID,
+                   System.Math, and the short names of java.lang, java.util, System
+Haskell            a line is compiled with ghc (a second or so); `f x = ...`,
+                   `let ...` and `import M` are kept for later lines; an IO action runs
+A line ending in \\ goes on to the next. Collections print by their elements,
+anything else as its language prints it, with ‹language type› after it.
+A call into another language can't be interrupted (Ctrl-C waits for it)."""
+
+
+class Session:
+    def __init__(self, color):
+        self.lang = langs["py"]
+        self.last = None
+        self.color = color
+        self.failed = False
+
+    def dim(self, s):
+        return f"\x1b[2m{s}\x1b[0m" if self.color else s
+
+    def red(self, s):
+        return f"\x1b[31m{s}\x1b[0m" if self.color else s
+
+    def prompt(self, cont=False):
+        return f"{'.' * len(self.lang.name)}> " if cont else f"{self.lang.name}> "
+
+    def read(self, input_fn):
+        """One whole line: several, for a Python block or a trailing \\."""
+        text = input_fn(self.prompt())
+        while text.endswith("\\") or not self.complete(text):
+            text = (text[:-1] if text.endswith("\\") else text) + "\n" + input_fn(self.prompt(cont=True))
+        return text
+
+    def complete(self, text):
+        lang, line = self.target(text)
+        return lang is None or lang.complete(line)
+
+    def target(self, text):
+        """The language a line is for (:js ... or js> ...), and the line
+        without its prefix; None for a command that isn't a language."""
+        m = re.match(r":(\S+)\s?(.*)$", text, re.S) or re.match(r"([\w#]+)>(?:\s(.*))?$", text, re.S)
+        if m and (text[0] == ":" or m.group(1) in langs):
+            return langs.get(m.group(1)), m.group(2) or ""
+        return self.lang, text
+
+    def handle(self, text):
+        """Runs a line; False to leave."""
+        cmd = text.strip()
+        if cmd in (":q", ":quit", ":exit"):
+            return False
+        if cmd in (":h", ":help", ":?"):
+            print(HELP)
+        elif cmd:
+            lang, line = self.target(text)
+            if lang is None:
+                self.error(f"unknown command {cmd.split()[0]} (:help)")
+            elif not line.strip():
+                self.lang = lang        # :js, or js>, alone: switch
+            else:
+                self.eval(lang, line)
+        return True
+
+    def eval(self, lang, line):
+        sys.stdout.flush()
+        try:
+            v = lang.run(line, self.last)
+        except ugly.Error as e:
+            return self.error(f"[{e.language}] {e.type}: {str(e.message).rstrip()}")
+        except ReplError as e:
+            return self.error(str(e))
+        except KeyboardInterrupt:
+            return self.error("interrupted")
+        except Exception as e:
+            return self.error("".join(traceback.format_exception_only(type(e), e)).rstrip())
+        finally:
+            libc.fflush(None)
+        if v is None:
+            return
+        self.last = v
+        text = show(v)
+        if not isinstance(v, ugly.Proxy):
+            print(text)
+        elif text == repr(v):           # no text of its own: a function, say
+            print(f"‹{owner(v)} {type_name(v)}›")
+        else:
+            print(f"{text}  {self.dim(f'‹{owner(v)} {type_name(v)}›')}")
+
+    def error(self, msg):
+        print(self.red(msg))
+        self.failed = True
+
+
+def is_comment(line):
+    """A session file's blank lines and '# ' comments are shown, not run
+    (with the space: #_ is Lua's length of _)."""
+    return not line.strip() or line.startswith("# ") or line == "#"
+
+
+def main(argv):
+    strict = "--strict" in argv
+    files = [a for a in argv if not a.startswith("--")]
+    src = open(files[0]) if files else sys.stdin
+    interactive = src.isatty()
+    session = Session(interactive and sys.stdout.isatty())
+    if interactive:
+        try:
+            import readline
+            hist = os.path.expanduser("~/.ugly_repl_history")
+            try:
+                readline.read_history_file(hist)
+            except OSError:
+                pass
+            import atexit
+            atexit.register(readline.write_history_file, hist)
+        except ImportError:
+            pass
+        input_fn = input
+        print(BANNER)
+    else:
+        lines = iter(src.read().splitlines())
+
+        def input_fn(prompt):
+            line = next(lines)          # StopIteration ends the session
+            while is_comment(line):
+                print(line)
+                line = next(lines)
+            named = not line.startswith(":") and session.target(line)[1] != line
+            print(line if named else prompt + line)
+            return line
+    try:
+        while True:
+            try:
+                text = session.read(input_fn)
+            except KeyboardInterrupt:
+                print()
+                continue
+            except (EOFError, StopIteration):
+                break
+            if not session.handle(text):
+                break
+            if strict and session.failed:
+                return 1
+    finally:
+        langs["hs"].close()
+        if interactive:
+            print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
