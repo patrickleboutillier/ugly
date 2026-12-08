@@ -12,11 +12,23 @@
 
 extern void ugly_hs_set_attached(ugly_rt *rt) ;        /* glue.c */
 
+#include <pthread.h>
+
+/*
+ * withUgly may run on several threads at once. The thread that attached
+ * owns the attachment (its ctx); b_depth counts every thread's withUgly,
+ * t_depth this thread's. The attaching thread's outermost withUgly waits
+ * for the others to end (b_left), then detaches. All under b_lock.
+ */
+static pthread_mutex_t b_lock = PTHREAD_MUTEX_INITIALIZER ;
+static pthread_cond_t b_left = PTHREAD_COND_INITIALIZER ;
+static pthread_t b_thread ;
 static ugly_ctx *b_ctx ;
 static ugly_lang *b_lang ;
 static ugly_rt *b_rt ;
 static int b_owns_ctx, b_depth ;
-static char b_error[512] ;
+static _Thread_local int t_depth ;
+static _Thread_local char b_error[512] ;
 
 /* Undoes what attach did, on the attaching thread. */
 static void binding_teardown(void){
@@ -40,16 +52,12 @@ static void binding_teardown(void){
  * Ugly.withUgly, on entry: attaches once (nested uses count). Returns
  * UGLY_OK, or a status with ugly_hs_binding_error() saying why.
  */
-ugly_status ugly_hs_binding_attach(void){
-	if (b_depth++ > 0){
-		return UGLY_OK ;
-	}
+static ugly_status attach_here(void){
 	b_ctx = ugly_current_ctx() ;
 	if (b_ctx == NULL){
 		ugly_status st = ugly_ctx_new(&b_ctx) ;
 		if (st != UGLY_OK){
 			snprintf(b_error, sizeof b_error, "can't create a ctx on this thread") ;
-			b_depth-- ;
 			return st ;
 		}
 		b_owns_ctx = 1 ;
@@ -62,20 +70,49 @@ ugly_status ugly_hs_binding_attach(void){
 		const ugly_error *e = ugly_last_error(b_ctx) ;
 		snprintf(b_error, sizeof b_error, "%s", e != NULL ? ugly_error_message(e) : "can't attach") ;
 		binding_teardown() ;
-		b_depth-- ;
 		return st ;
 	}
+	b_thread = pthread_self() ;
 	ugly_hs_set_attached(b_rt) ;
 	return UGLY_OK ;
+}
+
+ugly_status ugly_hs_binding_attach(void){
+	ugly_status st = UGLY_OK ;
+	pthread_mutex_lock(&b_lock) ;
+	if (b_depth == 0){
+		st = attach_here() ;
+	}
+	if (st == UGLY_OK){
+		b_depth++ ;
+		t_depth++ ;
+	}
+	pthread_mutex_unlock(&b_lock) ;
+	return st ;
 }
 
 const char *ugly_hs_binding_error(void){
 	return b_error ;
 }
 
-/* Ugly.withUgly, on exit: the last one detaches. */
+/*
+ * Ugly.withUgly, on exit. The attaching thread's outermost one waits until
+ * no other thread is inside withUgly, then detaches; the others only leave.
+ */
 void ugly_hs_binding_detach(void){
-	if ((b_depth > 0)&&(--b_depth == 0)){
-		binding_teardown() ;
+	pthread_mutex_lock(&b_lock) ;
+	if (t_depth > 0){
+		t_depth-- ;
+		b_depth-- ;
+		if ((t_depth == 0)&&(pthread_equal(b_thread, pthread_self()))){
+			while (b_depth > 0){
+				pthread_cond_wait(&b_left, &b_lock) ;
+			}
+			binding_teardown() ;
+		}
+		else {
+			pthread_cond_broadcast(&b_left) ;     /* the attaching thread may be waiting for us */
+		}
 	}
+	pthread_mutex_unlock(&b_lock) ;
 }

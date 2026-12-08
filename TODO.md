@@ -44,8 +44,6 @@ fixing them.
 
 - [ ] **Python binding imported first on another thread:** teardown
   (`atexit`, on the main thread) does nothing.
-- [ ] **Haskell binding:** `withUgly` from two threads at once races
-  (`binding.c`'s `b_depth`, `b_ctx`). *(By reading.)*
 - [ ] **Perl:** a string once used as a number goes out as a number (IOK
   before POK): a design call, or a pitfall for the guide.
 - [ ] **Core:** deleting a shared any-thread runtime can race with a
@@ -342,7 +340,11 @@ contract and in the pull requests.
   every language: refused, or valid UTF-8). Core: the "c" language's INT to
   DOUBLE is lossless only (2^53 + 1 is `TYPE`); `ugly_ctx_delete` clears
   `ugly_ctx_thread`'s key, so a ctx made later at the same address isn't
-  deleted at the thread's exit (test `core-rules`).
+  deleted at the thread's exit (test `core-rules`). Haskell: `withUgly` on
+  several threads at once is safe; it locks, and the attaching thread
+  detaches, after the others, with its own ctx; before, the last thread
+  out tore down with the first one's ctx, which the core refused, leaking
+  it all. `withUgly` runs in a bound thread.
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls

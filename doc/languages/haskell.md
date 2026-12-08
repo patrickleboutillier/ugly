@@ -42,7 +42,7 @@ ghc -dynamic -threaded -package-db /usr/local/lib/x86_64-linux-gnu/ugly/haskell/
 
 | `Ugly` | What it does |
 |---|---|
-| `withUgly act` | runs `act` with UGLY attached to this program's runtime, and detaches after (nesting is fine) |
+| `withUgly act` | runs `act` with UGLY attached to this program's runtime, and detaches after (nesting is fine, and so are several threads: the first attaches, and its `withUgly` returns once the others' have ended) |
 | `module_ lang name` | a module of another language, as a `Foreign` |
 | `eval lang code` | code evaluated in a language that can (`UGLY_CAP_EVAL`) |
 | `call f args`, `invoke f "m" args` | call a foreign value; invoke its method with its language's receiver rules |
@@ -278,6 +278,11 @@ of microseconds dearer. A thread that calls out in a loop should be a `forkOS`
 thread, or wrap the loop in `runInBoundThread`. Foreign values are released
 by finalizers, on the RTS's finalizer thread; the core defers each release
 to the value's home thread.
+
+`withUgly` runs its action in a bound thread (`runInBoundThread`), so it
+attaches and detaches on one OS thread. Several threads may be inside it at
+once: the first attaches, and its `withUgly` returns only once every other
+thread's has ended.
 
 ## Configuring
 
