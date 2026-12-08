@@ -94,6 +94,12 @@ if test_plugins.contains('java')
     protocol: 'tap', env: test_env_base, suite: ['jvm'], depends: plugins)
 endif
 
+# The C# plugin's own rules, from C.
+if test_plugins.contains('dotnet')
+  test('dotnet-plugin', executable('dotnet_plugin', 'dotnet' / 'plugin.c', dependencies: [ugly_dep]),
+    protocol: 'tap', env: test_env_base, suite: ['clr'], depends: plugins)
+endif
+
 # The core alone, with a test language registered in the program.
 test('fixed-size', executable('fixed_size', 'fixed_size.c', dependencies: [ugly_dep]),
   protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])

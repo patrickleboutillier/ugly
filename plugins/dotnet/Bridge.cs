@@ -47,10 +47,14 @@ public static unsafe class Bridge {
         }
     }
 
+    // The runtime was deleted (not just not made yet): a C# thread still using a Foreign is refused (Ops.Ctx).
+    public static volatile bool Deleted;
+
     [UnmanagedCallersOnly]
     public static int RtNew(nint ctx, nint rt, nint* native) {
         *native = 0;
         Rt = rt;
+        Deleted = false;
         return (int)Status.Ok;
     }
 
@@ -59,12 +63,16 @@ public static unsafe class Bridge {
     public static int RtAttach(nint ctx, nint rt, nint existing, nint* native) {
         *native = 0;
         Rt = rt;
+        Deleted = false;
         return (int)Status.Ok;
     }
 
     [UnmanagedCallersOnly]
     public static int RtDelete(nint ctx, nint rt, nint native) {
-        if (Rt == rt) Rt = 0;
+        if (Rt == rt) {
+            Rt = 0;
+            Deleted = true;
+        }
         return (int)Status.Ok;
     }
 
@@ -438,8 +446,9 @@ static unsafe class Errors {
                 if (err != 0) return (int)Core.ugly_restore_error(ctx, err);     // ours, unchanged
                 // new ForeignException(payload): rethrowing a foreign value, which is the payload itself.
                 if (Conv.ForeignOf(fe.Payload) is Foreign p) {
+                    // Never throw here: this runs in [UnmanagedCallersOnly] catch blocks. A stale payload is no payload.
                     ulong h;
-                    Check(Core.ugly_dup(ctx, p.Handle, &h));
+                    if (Core.ugly_dup(ctx, p.Handle, &h) != Status.Ok) h = 0;
                     fixed (byte* t = Z("ForeignError"), m = Z("rethrown foreign value")) {
                         return (int)Core.ugly_raise_handle(ctx, Bridge.Rt, t, m, h);
                     }
@@ -660,10 +669,7 @@ static unsafe class Conv {
         }
         nint r = Refs.Acquire(o);
         Status st = Core.ugly_export(ctx, Bridge.Rt, r, (nuint)r, &h);
-        if (st != Status.Ok) {
-            Refs.Release(r);
-            throw new CoreStatus(st);
-        }
+        if (st != Status.Ok) throw new CoreStatus(st);     // the core released r (Release) already
         return h;
     }
 

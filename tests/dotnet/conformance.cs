@@ -73,6 +73,20 @@ public static class conformance {
         return kept;
     }
 
+    /* For tests/dotnet/plugin.c: a value kept for later, a call from a thread of its own later, a 2-D array. */
+    static object? kept;
+    public static void keep(object? x) { kept = x; }
+    public static object? rethrow_kept() => throw new ForeignException(kept);
+    public static void call_later(Func<object?, object?> f, long ms) {
+        var t = new Thread(() => {
+            Thread.Sleep((int)ms);
+            try { f("\uD800"); }     // a lone surrogate: converting it fails, which needs a runtime to fail in
+            catch (Exception) { /* refused: the runtime is gone */ }
+        }) { IsBackground = true };
+        t.Start();
+    }
+    public static object grid() => new int[2, 2];
+
     public static object make_counter() => new counter();
     public static object? apply(Func<object?, object?> f, object? x) => f(x);
     public static object? call_twice(Func<object?, object?> f, object? x) => f(f(x));

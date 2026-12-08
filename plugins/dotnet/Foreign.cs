@@ -248,6 +248,13 @@ static unsafe class Ops {
     // now: they are always queued (any-thread), and a program that only calls
     // out never enters its runtime through the core, where they would run.
     public static nint Ctx() {
+        // After the runtime was deleted there's no runtime to fail in (ugly_fail needs one).
+        if (Bridge.Deleted && (Bridge.Rt == 0)) throw new InvalidOperationException("ugly: .NET's runtime was deleted");
+        return ThreadCtx();
+    }
+
+    // This thread's ctx, whatever the runtime's state (Binding.Ensure, which attaches it).
+    public static nint ThreadCtx() {
         nint ctx;
         Status st = Core.ugly_ctx_thread(&ctx);
         if (st != Status.Ok) throw new InvalidOperationException($"ugly: no context on this thread ({st})");

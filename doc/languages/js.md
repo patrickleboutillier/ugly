@@ -28,7 +28,7 @@ date.isoformat(); date.year;                              // "2026-11-25", 2026
 | `ugly.eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
 | `ugly.configure(lang, { key: value or [ ... ] })` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `ugly.kw({ name: value })` | keyword arguments, passed last |
-| `ugly.opts({ hint: ..., context: ... })` | other call options, passed last (beside a `kw`, in either order) |
+| `ugly.opts({ hint: ..., context: ... })` | other call options (strings), passed last (beside a `kw`, in either order) |
 | `ugly.isProxy(v)`, `ugly.isError(e)` | whether a value is foreign, or an error from another language |
 | `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"python"`), and what it supports as an array (`["members", "elements", "iterable"]`); a `TypeError` for a JS value |
 | `ugly.gc()` | runs QuickJS's collector, then its finalization callbacks |

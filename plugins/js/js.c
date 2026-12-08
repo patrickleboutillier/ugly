@@ -787,17 +787,29 @@ static JSValue result(JSContext *c, ugly_ctx *ctx, ugly_status st, ugly_val *out
  */
 typedef struct { ugly_opts o ; ugly_kwarg *kw ; } js_kw ;
 
-/* A string property of an ugly.opts object, copied (NULL if absent). */
-static char *opts_string(JSContext *c, JSValueConst obj, const char *name){
+/*
+ * A string property of an ugly.opts object, copied into *out (NULL if
+ * absent). Anything else is a TypeError (-1), not an option silently
+ * dropped: ugly.opts({ context: 5 }).
+ */
+static int opts_string(JSContext *c, JSValueConst obj, const char *name, char **out){
+	*out = NULL ;
 	JSValue v = JS_GetPropertyStr(c, obj, name) ;
-	char *s = NULL ;
+	if (JS_IsException(v)){
+		return -1 ;
+	}
+	int ret = 0 ;
 	if (JS_IsString(v)){
 		const char *t = JS_ToCString(c, v) ;
-		s = (t != NULL ? strdup(t) : NULL) ;
+		*out = (t != NULL ? strdup(t) : NULL) ;
 		JS_FreeCString(c, t) ;
 	}
+	else if (! JS_IsUndefined(v)){
+		JS_ThrowTypeError(c, "ugly.opts: %s must be a string", name) ;
+		ret = -1 ;
+	}
 	JS_FreeValue(c, v) ;
-	return s ;
+	return ret ;
 }
 
 
@@ -805,12 +817,20 @@ static char *opts_string(JSContext *c, JSValueConst obj, const char *name){
 static int take_kw(JSContext *c, ugly_ctx *ctx, int *argc, JSValueConst *argv, js_kw *k){
 	k->o = (ugly_opts)UGLY_OPTS_INIT ;
 	k->kw = NULL ;
-	int kwi = -1 ;
+	int kwi = -1, seen_opts = 0 ;
 	while (*argc > 0){
 		JSValueConst last = argv[*argc - 1] ;
-		if ((k->o.hint == NULL)&&(k->o.context == NULL)&&(JS_GetOpaque(last, opts_class) != NULL)){
-			k->o.hint = opts_string(c, last, "hint") ;
-			k->o.context = opts_string(c, last, "context") ;
+		if ((! seen_opts)&&(JS_GetOpaque(last, opts_class) != NULL)){
+			seen_opts = 1 ;
+			char *h, *x ;
+			if (opts_string(c, last, "hint", &h) < 0){
+				return -1 ;
+			}
+			k->o.hint = h ;
+			if (opts_string(c, last, "context", &x) < 0){
+				return -1 ;
+			}
+			k->o.context = x ;
 		}
 		else if ((kwi < 0)&&(JS_GetOpaque(last, kw_class) != NULL)){
 			kwi = *argc - 1 ;
@@ -2560,9 +2580,16 @@ static ugly_status js_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind want
 			st = js_failure(ctx, r) ;
 			break ;
 		}
+		/* A getter may throw: that's the iterator's error, not its end. */
 		JSValue done = JS_GetPropertyStr(c, res, "done") ;
-		int finished = JS_ToBool(c, done) ;
+		int finished = (JS_IsException(done) ? -1 : JS_ToBool(c, done)) ;
 		JS_FreeValue(c, done) ;
+		if (finished < 0){
+			JS_FreeValue(c, res) ;
+			b->open = 0 ;
+			st = js_failure(ctx, r) ;
+			break ;
+		}
 		if (finished){
 			JS_FreeValue(c, res) ;
 			b->open = 0 ;
@@ -2571,6 +2598,10 @@ static ugly_status js_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind want
 		JSValue val = JS_GetPropertyStr(c, res, "value") ;
 		JS_FreeValue(c, res) ;
 		b->open = 1 ;
+		if (JS_IsException(val)){
+			st = js_failure(ctx, r) ;
+			break ;
+		}
 		st = out_val(ctx, r, val, want, &out[n]) ;
 		if (st != UGLY_OK){
 			break ;
