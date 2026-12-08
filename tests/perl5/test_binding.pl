@@ -62,6 +62,15 @@ our $shared = 42 ;
 ok(Ugly::eval("python", "__import__('ugly').eval('perl5', '\$main::shared')") == 42,
 	"embedded Python uses ugly.eval('perl5', ...) to reach this program's globals") ;
 
+# isa, can, DOES and VERSION are Perl's own on a proxy; Ugly::invoke calls a method of any name.
+{
+	my $o = Ugly::eval("python", "type('O', (), {'isa': lambda self, c: 'foreign isa ' + c, 'VERSION': lambda self: 'v9'})()") ;
+	ok($o->isa('Ugly::Proxy') && ! $o->isa('Other') && $o->DOES('Ugly::Proxy'), "isa and DOES on a proxy are Perl's") ;
+	ok(Ugly::invoke($o, 'isa', 'X') eq 'foreign isa X' && Ugly::invoke($o, 'VERSION') eq 'v9',
+		"Ugly::invoke calls a foreign method named isa or VERSION") ;
+	ok(Ugly::invoke($o, '__repr__') =~ /^<O object/, "  ... or any other name: __repr__") ;
+}
+
 # Namespace import: modules of other languages as Perl packages.
 use Ugly python => [ 'math', 'json', 'conformance' ], lua => { string => 'LuaString' } ;
 ok(math::sqrt(16) == 4, "use Ugly python => 'math': math::sqrt(16)") ;

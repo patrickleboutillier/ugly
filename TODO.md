@@ -37,10 +37,8 @@ fixing them.
 
 ### Wrong results: what's left
 
-The thirteen are fixed (under "Done"). Seen while fixing them:
-
-- [ ] **Perl: `isa`, `can`, `DOES` and `VERSION`** on a proxy are Perl's
-  own, not the foreign value's (Perl code calls them on any object).
+The thirteen are fixed (under "Done"), and so is the one seen while
+fixing them.
 
 ### Smaller
 
@@ -335,6 +333,10 @@ contract and in the pull requests.
   (`tests/bench.c`, doc/benchmarks.md), which found the core's lock
   serializing every call (now a lock-free lookup), and uncached reflection
   in .NET and Java, and a closure per call in Perl.
+- **Review fixes, what was left** (2026-12-08): Perl's `isa`, `DOES` and
+  `VERSION` stay Perl's own on a proxy (Perl code calls them on any
+  object), and `Ugly::invoke($p, $name, @args)` invokes a method of any
+  name.
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls

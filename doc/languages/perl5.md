@@ -30,6 +30,7 @@ use Ugly java => { 'java.util.HashMap' => 'HashMap' } ;   # or name the package 
 | `Ugly::module($lang, $name)` | a module of `$lang`, as a proxy (no package) |
 | `Ugly::eval($lang, $code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
 | `Ugly::configure($lang => { key => value or [ ... ] }, ...)` | options for a language that hasn't started: in a `BEGIN` block, before `use Ugly LANG => ...` starts it |
+| `Ugly::invoke($p, $name, @args)` | invokes a method by name, whatever the name (`isa`, `DOES` and `VERSION` are Perl's own on a proxy) |
 | `Ugly::kw(name => value, ...)` | keyword arguments, passed last |
 | `Ugly::opts(hint => ..., context => ...)` | other call options, passed last (beside a `kw`, in either order) |
 | `Ugly::iter($x)` | an iterator over a foreign iterable, a Perl array, or an iterator (itself): `next` returns the next value, or the empty list at the end |
@@ -49,8 +50,10 @@ under that integer; for any other key there are `Ugly::entry($p, $key)`,
 `Ugly::has_entry`, `Ugly::set_entry`, `Ugly::delete_entry` and
 `Ugly::entry_keys($p)`. For a value that isn't a collection, `%$p` is its
 members, as before. Every method called on it is the foreign
-value's, whatever its name; only `can`, `isa`, `DOES` and `VERSION` are
-Perl's own.
+value's, whatever its name; only `isa`, `DOES` and `VERSION` are Perl's
+own, since Perl code calls them on any object (`can` gives a sub for a
+foreign member that exists). `Ugly::invoke($p, $name, @args)` invokes a
+method of any name, those included.
 
 - `$p->{k}`, `keys %$p`, `exists`, `delete`: members, as a tied hash.
 - `$p->[0]`, `@$p`, `push`, `pop`, `shift`, `unshift`, `splice`: elements,
