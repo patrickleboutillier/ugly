@@ -44,6 +44,7 @@ Interop.Shutdown();                                           // on this thread,
 | `Kw("name", value, ...)`, `Kw(dictionary)` | keyword arguments, passed last (or named arguments, through `dynamic`) |
 | `Opts(hint: ..., context: ...)` | other call options, passed last (beside a `Kw`, in either order) |
 | `IsForeign(x)` | whether a value is foreign |
+| `Language(x)`, `Traits(x)` | a foreign value's language (`"lua"`), and what it supports as an `IReadOnlySet<string>` (`members`, `elements`, `entries`); `ArgumentException` for a C# value. On a `Foreign`: `Language`, `TraitNames` (`Traits` is the bits) |
 | `Shutdown()` | tears UGLY down: see below |
 
 **Entries** (contract §2): `p[key]` on a foreign keyed collection (a dict,

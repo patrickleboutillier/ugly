@@ -74,6 +74,14 @@ except Mine as e:
     ok(e is mine, "a Python exception crossing Lua comes back as the same object")
 
 ok(ugly.eval("lua", "return 6 * 7") == 42, "ugly.eval('lua', code)")
+lt = ugly.eval("lua", "{1, 2, n = 3}")
+ok(ugly.language(lt) == "lua" and ugly.traits(lt) == frozenset({"members", "elements", "entries"}),
+   "ugly.language and ugly.traits of a Lua table: lua, {members, elements, entries}")
+try:
+    ugly.traits([1, 2])
+    ok(False, "ugly.traits of a Python list")
+except TypeError:
+    ok(True, "ugly.traits of a Python list: TypeError, it isn't foreign")
 # An expression's value without a return, as lua.c gives it; statements run, and give what they return.
 ok(ugly.eval("lua", "6 * 7") == 42 and ugly.eval("lua", "math.max(3, 7)") == 7, "ugly.eval('lua', expression): its value")
 ok(ugly.eval("lua", "evals = (evals or 0) + 1") is None and ugly.eval("lua", "evals") == 1,

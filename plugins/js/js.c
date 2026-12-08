@@ -1665,6 +1665,57 @@ static JSValue api_is_proxy(JSContext *c, JSValueConst this_val, int argc, JSVal
 }
 
 
+/* ugly.language(p): the language a foreign value lives in ("python", "java"...). */
+static JSValue api_language(JSContext *c, JSValueConst this_val, int argc, JSValueConst *argv){
+	(void)this_val ;
+	jsproxy *p = (argc > 0 ? proxy_of(argv[0]) : NULL) ;
+	if (p == NULL){
+		return JS_ThrowTypeError(c, "ugly.language: not a foreign value") ;
+	}
+	ugly_ctx *ctx = need_ctx(c) ;
+	if (ctx == NULL){
+		return JS_EXCEPTION ;
+	}
+	ugly_rt *home = NULL ;
+	ugly_status st = ugly_handle_rt(ctx, p->h, &home) ;
+	if (st != UGLY_OK){
+		return throw_ugly(c, ctx, st) ;
+	}
+	return JS_NewString(c, ugly_lang_name(ugly_rt_lang(home))) ;
+}
+
+
+/* ugly.traits(p): what a foreign value supports, as an array of names (["elements", "iterable"...]). */
+static JSValue api_traits(JSContext *c, JSValueConst this_val, int argc, JSValueConst *argv){
+	(void)this_val ;
+	jsproxy *p = (argc > 0 ? proxy_of(argv[0]) : NULL) ;
+	if (p == NULL){
+		return JS_ThrowTypeError(c, "ugly.traits: not a foreign value") ;
+	}
+	ugly_ctx *ctx = need_ctx(c) ;
+	if (ctx == NULL){
+		return JS_EXCEPTION ;
+	}
+	uint32_t traits = 0 ;
+	ugly_val tn = ugly_null() ;
+	ugly_status st = ugly_describe(ctx, p->h, &traits, &tn) ;
+	if (st != UGLY_OK){
+		return throw_ugly(c, ctx, st) ;
+	}
+	ugly_val_release(ctx, &tn) ;
+	JSValue names = JS_NewArray(c) ;
+	uint32_t n = 0 ;
+	int bit ;
+	for (bit = 0 ; bit < 32 ; bit++){
+		const char *name = ((traits >> bit) & 1u ? ugly_trait_name(1u << bit) : NULL) ;
+		if (name != NULL){
+			JS_SetPropertyUint32(c, names, n++, JS_NewString(c, name)) ;
+		}
+	}
+	return names ;
+}
+
+
 /*
  * Entries by key, for what JS's one syntax can't say (a key that isn't a
  * string, an entry a member hides): ugly.entry(p, key), undefined if it
@@ -1800,6 +1851,8 @@ static const JSCFunctionListEntry api[] = {
 	JS_CFUNC_DEF("opts", 1, api_opts),
 	JS_CFUNC_DEF("isError", 1, api_is_error),
 	JS_CFUNC_DEF("isProxy", 1, api_is_proxy),
+	JS_CFUNC_DEF("language", 1, api_language),
+	JS_CFUNC_DEF("traits", 1, api_traits),
 	JS_CFUNC_DEF("gc", 0, api_gc),
 	JS_CFUNC_DEF("entry", 2, api_entry),
 	JS_CFUNC_DEF("setEntry", 3, api_set_entry),

@@ -151,6 +151,13 @@ Modules are just handles. `ugly_rt_import("calc")` returns a handle with
 members, and v1's `call_function("calc::add")` becomes "get member `add`,
 then call it". `ugly_rt_globals` gives the global namespace.
 
+**A handle's language** (libugly 2.9, 2026-12-08): `ugly_handle_rt`
+gives its home runtime, so `ugly_lang_name(ugly_rt_lang(rt))` is the
+language its value lives in ("c" for C callables and core lists and maps).
+`ugly_trait_name` names each trait ("members", "elements", "callable",
+"instantiable", "fixed_size", "iterable", "entries"), so every binding
+spells them alike. Neither runs plugin code.
+
 **`eval` gives an expression's value** (`UGLY_CAP_EVAL`, 2026-12-08):
 `ugly_rt_eval(rt, "6 * 7")` is 42 in every language that evals. Code that
 is statements gives what its language makes of it: Python runs them and
@@ -619,6 +626,10 @@ essay's "2N" becomes about N plus N thin API wrappers.
   - `ugly.eval(lang, code)` gives the value of code in any language.
   - In Lua, `ugly.is_error(e)` and `ugly.is_proxy(x)`; in Python,
     `ugly.Error`, `ugly.Proxy` and `ugly.rethrow(e)`.
+  - `ugly.language(p)` and `ugly.traits(p)` (libugly 2.9, in every
+    binding under its own spelling) give a foreign value's language and
+    its traits by name, from `ugly_handle_rt` and `ugly_trait_name`; a
+    value that isn't foreign is refused.
 - **Which runtime.** `ugly.module` and `ugly.eval` use
   `ugly_rt_get(ctx, lang)`: the oldest runtime of that language on this
   thread, whoever created it, or else a new one that the ctx owns and
@@ -652,8 +663,8 @@ essay's "2N" becomes about N plus N thin API wrappers.
   with that thread's `JNIEnv` as the existing interpreter. When UGLY created
   the JVM, it registered the natives itself and sets `-Dugly.embedded=true`,
   so nothing is loaded.
-  - The API is `ugly.Ugly`: `module(lang, name)`, `eval(lang, code)` and
-    `isForeign(x)`. Foreign values are `ugly.Foreign` (`call`, `invoke`,
+  - The API is `ugly.Ugly`: `module(lang, name)`, `eval(lang, code)`,
+    `isForeign(x)`, `language(x)` and `traits(x)`. Foreign values are `ugly.Foreign` (`call`, `invoke`,
     `get`, `set`, `length`...), and errors are `ugly.ForeignException`.
   - Teardown is at JVMTI's **VMDeath** event. The java launcher calls
     `DestroyJavaVM` on the thread that ran `main`, and `System.exit` from
@@ -677,6 +688,7 @@ essay's "2N" becomes about N plus N thin API wrappers.
     (`ugly_ctx_thread`). The CLR serves every thread, so the attached
     runtime does too.
   - The API is `Ugly.Interop`: `Module`, `Eval`, `Configure`, `IsForeign`,
+    `Language`, `Traits`,
     and the markers `Interop.Kw(...)` and `Interop.Opts(hint:, context:)`,
     passed last. Through `dynamic`, a call's named arguments are keyword
     arguments: `json.dumps(data, indent: 2)`. Foreign values are

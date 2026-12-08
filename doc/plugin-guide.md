@@ -237,6 +237,11 @@ lines of C, with no interpreter in the way: read it first.
   has one (Perl's `SAVETMPS`/`FREETMPS`, JNI local frames). A caller that
   isn't your language has no scope around you: Perl's mortals made outside
   one lived until the interpreter was destroyed.
+- **Name things with the core's words.** `language(p)` is
+  `ugly_handle_rt` then `ugly_lang_name(ugly_rt_lang(rt))`, and `traits(p)`
+  spells each bit with `ugly_trait_name`, so `"entries"` reads the same in
+  every binding; only the collection holding them is the language's own (a
+  frozenset, a Lua set table, a JS array, a Perl list, a `Set<String>`).
 - **Prune proxy caches when proxies die**, not only when they're looked
   up: Java's map kept an entry per foreign value ever seen.
 - **Tear down on the thread that attached.** Lua uses a `__gc` sentinel,

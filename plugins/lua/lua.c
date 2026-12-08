@@ -1796,10 +1796,50 @@ static int api_is_proxy(lua_State *L){
 }
 
 
+/* ugly.language(p): the language a foreign value lives in ("python", "java"...). */
+static int api_language(lua_State *L){
+	proxy *p = to_proxy(L, 1) ;
+	luaL_argcheck(L, p != NULL, 1, "not a foreign value") ;
+	ugly_ctx *ctx = need_ctx(L) ;
+	ugly_rt *home = NULL ;
+	ugly_status st = ugly_handle_rt(ctx, p->h, &home) ;
+	if (st != UGLY_OK){
+		return throw_ugly_error(L, ctx, st) ;
+	}
+	lua_pushstring(L, ugly_lang_name(ugly_rt_lang(home))) ;
+	return 1 ;
+}
+
+
+/* ugly.traits(p): what a foreign value supports, as a set: { elements = true, entries = true... }. */
+static int api_traits(lua_State *L){
+	proxy *p = to_proxy(L, 1) ;
+	luaL_argcheck(L, p != NULL, 1, "not a foreign value") ;
+	ugly_ctx *ctx = need_ctx(L) ;
+	uint32_t traits = 0 ;
+	ugly_val tn = ugly_null() ;
+	ugly_status st = ugly_describe(ctx, p->h, &traits, &tn) ;
+	if (st != UGLY_OK){
+		return throw_ugly_error(L, ctx, st) ;
+	}
+	ugly_val_release(ctx, &tn) ;
+	lua_newtable(L) ;
+	int bit ;
+	for (bit = 0 ; bit < 32 ; bit++){
+		const char *n = ((traits >> bit) & 1u ? ugly_trait_name(1u << bit) : NULL) ;
+		if (n != NULL){
+			lua_pushboolean(L, 1) ;
+			lua_setfield(L, -2, n) ;
+		}
+	}
+	return 1 ;
+}
+
+
 static const luaL_Reg api[] = {
 	{ "module", api_module }, { "eval", api_eval }, { "configure", api_configure },
 	{ "shared_by_threads", api_shared_by_threads }, { "kw", api_kw }, { "opts", api_opts }, { "is_error", api_is_error }, { "is_proxy", api_is_proxy },
-	{ "iter", api_iter }, { "tostring", api_tostring },
+	{ "iter", api_iter }, { "tostring", api_tostring }, { "language", api_language }, { "traits", api_traits },
 	{ "entry", api_entry }, { "set_entry", api_set_entry }, { "entries", api_entries },
 	{ NULL, NULL }
 } ;

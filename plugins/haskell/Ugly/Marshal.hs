@@ -21,7 +21,7 @@ module Ugly.Marshal
   , guarded, failWith, put, setText, readArg, exceptionValue, rethrowValue
     -- * Calling out
   , foreignCall, foreignInvoke, foreignGet, foreignIndex, foreignLength, foreignNames, foreignType
-  , foreignTraits, foreignIter, foreignNext, foreignList, foreignString
+  , foreignTraits, foreignTraitNames, foreignLanguage, foreignIter, foreignNext, foreignList, foreignString
   , foreignEntry, foreignSetEntry, foreignDeleteEntry, foreignEntryCount, foreignEntryKeys
   , throwConv
     -- * The binding
@@ -34,7 +34,7 @@ import Control.Concurrent (isCurrentThreadBound, rtsSupportsBoundThreads, runInB
 import Control.Monad (forM, when)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Unsafe as BU
-import Data.Bits (xor)
+import Data.Bits (xor, testBit, shiftL)
 import Data.Char (ord)
 import Data.Int
 import Data.IORef
@@ -504,6 +504,24 @@ foreignTraits f = bound $ do
     c_set_null out
     st <- c_ugly_describe ctx h tp out
     if st /= ok then failed ctx st else c_ugly_val_release ctx out >> peek tp
+
+-- | Its traits by name ("elements", "entries"...), in the core's order:
+-- the core's names, the same in every binding.
+foreignTraitNames :: Foreign -> IO [String]
+foreignTraitNames f = do
+  t <- foreignTraits f
+  names <- forM [b | b <- [0 .. 31], testBit t b] $ \b -> do
+    p <- c_ugly_trait_name (1 `shiftL` b)
+    if p == nullPtr then return [] else (: []) <$> peekUtf8 p
+  return (concat names)
+
+-- | The language its value lives in (ugly_handle_rt): "python", "lua"...
+foreignLanguage :: Foreign -> IO String
+foreignLanguage f = bound $ do
+  ctx <- currentCtx
+  withHandle f $ \h -> alloca $ \rp -> do
+    st <- c_ugly_handle_rt ctx h rp
+    if st /= ok then failed ctx st else peek rp >>= c_ugly_rt_lang >>= c_ugly_lang_name >>= peekUtf8
 
 -- | Its own iterator (ugly_iter): on an iterator, itself.
 foreignIter :: Foreign -> IO Foreign

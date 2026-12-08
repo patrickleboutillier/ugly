@@ -102,6 +102,9 @@ int main(void){
 	ugly_val_release(ctx, &v) ;
 	st = fcall(&f, f.mod, "echo", &arg, 1, UGLY_HANDLE, &v) ;
 	ok((st == UGLY_OK)&&same(ctx, v.as.h, bc), "A.echo(B counter) returns B's counter itself") ;
+	ugly_rt *home = NULL ;
+	ok((ugly_handle_rt(ctx, bc, &home) == UGLY_OK)&&(home == rb)
+		&&(strcmp(ugly_lang_name(ugly_rt_lang(home)), peer_name()) == 0), "  ... whose home is B's runtime, and B's language") ;
 	ugly_val_release(ctx, &v) ;
 	ugly_val y[] = { ugly_hval(a_echo), ugly_hval(bc) } ;
 	ugly_handle b_apply = member(ctx, mb, "apply") ;

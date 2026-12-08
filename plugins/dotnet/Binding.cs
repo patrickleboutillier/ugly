@@ -40,6 +40,15 @@ public sealed class CallOptions {
 public static unsafe class Interop {
     public static bool IsForeign(object? o) => Conv.ForeignOf(o) != null;
 
+    /** The language a foreign value lives in ("python", "lua"...). */
+    public static string Language(object? o) => ForeignArg(o, "Language").Language;
+
+    /** What a foreign value supports, by name ("elements", "entries", "callable"...). */
+    public static IReadOnlySet<string> Traits(object? o) => ForeignArg(o, "Traits").TraitNames;
+
+    static Foreign ForeignArg(object? o, string what) =>
+        Conv.ForeignOf(o) ?? throw new ArgumentException($"Interop.{what}: not a foreign value");
+
     /** Module 'name' of language 'lang' ("python", "json"), in this thread's runtime of it. */
     public static Foreign Module(string lang, string name) {
         Binding.Ensure();

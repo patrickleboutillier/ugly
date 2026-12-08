@@ -63,4 +63,20 @@ public final class Ugly {
 	public static boolean isForeign(Object x){
 		return (x instanceof Foreign)||(Bridge.foreignOf(x) != null);
 	}
+
+	/** The language a foreign value lives in ("python", "lua"...). */
+	public static String language(Object x){
+		return foreign(x, "language").language();
+	}
+
+	/** What a foreign value supports, by name ("elements", "entries", "callable"...). */
+	public static java.util.Set<String> traits(Object x){
+		return foreign(x, "traits").traitNames();
+	}
+
+	private static Foreign foreign(Object x, String what){
+		Foreign f = (x instanceof Foreign ? (Foreign)x : Bridge.foreignOf(x));
+		if (f == null) throw new IllegalArgumentException("Ugly." + what + ": not a foreign value");
+		return f;
+	}
 }

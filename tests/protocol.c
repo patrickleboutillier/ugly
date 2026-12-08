@@ -228,6 +228,42 @@ int main(void){
 	st = fcall(&f, f.mod, "echo", &v, 1, UGLY_INT, &back) ;
 	ok((st == UGLY_OK)&&(back.as.i == 7), "  ... and the runtime still works") ;
 
+	/* A handle's home runtime, and so its language (libugly 2.9). */
+	ugly_rt *home = NULL ;
+	st = ugly_handle_rt(ctx, f.mod, &home) ;
+	ok((st == UGLY_OK)&&(home == f.rt), "handle_rt(module): the runtime that imported it") ;
+	is_str((home != NULL ? ugly_lang_name(ugly_rt_lang(home)) : ""), plugin_name(), "  ... its language") ;
+	c = make_counter(&f, f.mod) ;
+	home = NULL ;
+	st = ugly_handle_rt(ctx, c, &home) ;
+	ok((st == UGLY_OK)&&(home == f.rt), "handle_rt(a value it made): the same runtime") ;
+	ugly_release(ctx, c) ;
+	st = ugly_handle_rt(ctx, c, &home) ;
+	is_status(ctx, st, UGLY_ERR_STALE_HANDLE, "handle_rt(a released handle): UGLY_ERR_STALE_HANDLE") ;
+	ok(home == NULL, "  ... and no runtime") ;
+	ugly_handle list = UGLY_NO_HANDLE ;
+	home = NULL ;
+	if (ugly_list_new(ctx, NULL, 0, &list) == UGLY_OK){
+		st = ugly_handle_rt(ctx, list, &home) ;
+		ok((st == UGLY_OK)&&(home != NULL)&&(strcmp(ugly_lang_name(ugly_rt_lang(home)), "c") == 0),
+			"handle_rt(a core list): the \"c\" language's runtime") ;
+		ugly_release(ctx, list) ;
+	}
+	st = ugly_handle_rt(ctx, f.mod, NULL) ;
+	is_status(ctx, st, UGLY_ERR_USAGE, "handle_rt without out: UGLY_ERR_USAGE") ;
+
+	/* Traits' names, the same in every binding. */
+	static const char *const trait_names[] = { "members", "elements", "callable", "instantiable",
+		"fixed_size", "iterable", "entries" } ;
+	int names_ok = 1 ;
+	for (i = 0 ; i < 7 ; i++){
+		const char *n = ugly_trait_name(1u << i) ;
+		names_ok = names_ok && (n != NULL)&&(strcmp(n, trait_names[i]) == 0) ;
+	}
+	ok(names_ok && (ugly_trait_name(UGLY_TRAIT_ENTRIES) != NULL), "trait_name: each trait's name") ;
+	ok((ugly_trait_name(0) == NULL)&&(ugly_trait_name(UGLY_TRAIT_MEMBERS | UGLY_TRAIT_ELEMENTS) == NULL)
+		&&(ugly_trait_name(1u << 7) == NULL), "trait_name: NULL for none, two, or an unknown bit") ;
+
 	fx_teardown(&f) ;
 	return done_testing() ;
 }

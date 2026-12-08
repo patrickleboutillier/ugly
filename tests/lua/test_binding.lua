@@ -39,6 +39,11 @@ ok(not ok2 and rawequal(e2, mine), "a Lua error crossing Python comes back as th
 local pymath = ugly.module("python", "math")
 ok(math.abs(pymath.sqrt(2) - 1.4142135623731) < 1e-9, "Python's math.sqrt from Lua")
 ok(ugly.eval("python", "6 * 7") == 42, "ugly.eval('python', code)")
+local pd = ugly.eval("python", "{'a': 1}")
+local pt = ugly.traits(pd)
+ok(ugly.language(pd) == "python" and pt.entries and pt.members and not pt.elements,
+	"ugly.language and ugly.traits of a Python dict: python, { entries, members, iterable }")
+ok(not pcall(ugly.language, {}), "ugly.language of a Lua table: an error, it isn't foreign")
 
 -- Python code using Lua through its own ugly module, reaching back into this very interpreter.
 ok(ugly.eval("python", "__import__('ugly').module('lua', 'string').upper('abc')") == "ABC",

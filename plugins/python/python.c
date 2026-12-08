@@ -1592,6 +1592,64 @@ static PyObject *mod_eval(PyObject *mod, PyObject *args){
 }
 
 
+/* The proxy an argument is, or NULL with TypeError: only a foreign value has a language and traits. */
+static proxy *foreign_arg(PyObject *o, const char *fn){
+	if (! PyObject_TypeCheck(o, &ProxyType)){
+		PyErr_Format(PyExc_TypeError, "ugly.%s: not a foreign value (%s)", fn, Py_TYPE(o)->tp_name) ;
+		return NULL ;
+	}
+	return (proxy *)o ;
+}
+
+
+/* ugly.language(p): the language a foreign value lives in ("lua", "java"...). */
+static PyObject *mod_language(PyObject *mod, PyObject *o){
+	(void)mod ;
+	proxy *p = foreign_arg(o, "language") ;
+	ugly_ctx *ctx = (p != NULL ? need_ctx() : NULL) ;
+	if (ctx == NULL){
+		return NULL ;
+	}
+	ugly_rt *home = NULL ;
+	ugly_status st = ugly_handle_rt(ctx, p->h, &home) ;
+	if (st != UGLY_OK){
+		return raise_ugly(ctx, st) ;
+	}
+	return PyUnicode_FromString(ugly_lang_name(ugly_rt_lang(home))) ;
+}
+
+
+/* ugly.traits(p): what a foreign value supports, as a frozenset of names ("elements", "entries"...). */
+static PyObject *mod_traits(PyObject *mod, PyObject *o){
+	(void)mod ;
+	proxy *p = foreign_arg(o, "traits") ;
+	ugly_ctx *ctx = (p != NULL ? need_ctx() : NULL) ;
+	if (ctx == NULL){
+		return NULL ;
+	}
+	uint32_t traits = 0 ;
+	ugly_val tn = ugly_null() ;
+	ugly_status st = OUT(ugly_describe(ctx, p->h, &traits, &tn)) ;
+	if (st != UGLY_OK){
+		return raise_ugly(ctx, st) ;
+	}
+	ugly_val_release(ctx, &tn) ;
+	PyObject *names = PySet_New(NULL) ;
+	int bit ;
+	for (bit = 0 ; (names != NULL)&&(bit < 32) ; bit++){
+		const char *n = ((traits >> bit) & 1u ? ugly_trait_name(1u << bit) : NULL) ;
+		PyObject *s = (n != NULL ? PyUnicode_FromString(n) : NULL) ;
+		if ((s != NULL)&&(PySet_Add(names, s) != 0)){
+			Py_CLEAR(names) ;
+		}
+		Py_XDECREF(s) ;
+	}
+	PyObject *frozen = (names != NULL ? PyFrozenSet_New(names) : NULL) ;
+	Py_XDECREF(names) ;
+	return frozen ;
+}
+
+
 /* ugly_configure for each value of one option: a str, or a list or tuple of them. */
 static int configure_one(ugly_ctx *ctx, const char *lang, const char *key, PyObject *v){
 	if (PyUnicode_Check(v)){
@@ -1650,6 +1708,8 @@ static PyMethodDef mod_methods[] = {
 	{ "module", mod_module, METH_VARARGS, "module(lang, name): a module of any language." },
 	{ "eval", mod_eval, METH_VARARGS, "eval(lang, code): the value of code in any language." },
 	{ "rethrow", mod_rethrow, METH_O, "Raise e again; a foreign exception object keeps its identity." },
+	{ "language", mod_language, METH_O, "language(p): the language a foreign value lives in." },
+	{ "traits", mod_traits, METH_O, "traits(p): what a foreign value supports, as a frozenset of names." },
 	{ "opts", (PyCFunction)(void (*)(void))mod_opts, METH_VARARGS | METH_KEYWORDS,
 		"opts(hint=None, context=None): call options, for the last argument of a foreign call." },
 	{ NULL, NULL, 0, NULL }

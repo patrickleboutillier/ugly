@@ -23,6 +23,7 @@ module Ugly.Native
   , c_ugly_dup, c_ugly_release, c_ugly_val_release
   , c_ugly_call, c_ugly_invoke, c_ugly_get_member, c_ugly_get_index, c_ugly_length, c_ugly_member_names
   , c_ugly_describe, c_ugly_iter, c_ugly_next, c_ugly_to_string
+  , c_ugly_handle_rt, c_ugly_rt_lang, c_ugly_lang_name, c_ugly_trait_name
   , c_get_entry, c_set_entry, c_delete_entry, c_ugly_entry_count, c_ugly_entry_keys
   , c_ugly_take_error, c_ugly_restore_error, c_ugly_error_free, c_ugly_error_payload, c_ugly_raise_handle
   , c_ugly_error_status, c_ugly_error_language, c_ugly_error_type, c_ugly_error_message
@@ -138,6 +139,10 @@ foreign import ccall safe "ugly_get_index"
 foreign import ccall safe "ugly_length" c_ugly_length :: Ptr Ctx -> Handle -> Ptr Int64 -> IO Status
 foreign import ccall safe "ugly_member_names" c_ugly_member_names :: Ptr Ctx -> Handle -> Ptr Handle -> IO Status
 foreign import ccall safe "ugly_describe" c_ugly_describe :: Ptr Ctx -> Handle -> Ptr Word32 -> Ptr Val -> IO Status
+foreign import ccall unsafe "ugly_handle_rt" c_ugly_handle_rt :: Ptr Ctx -> Handle -> Ptr (Ptr Rt) -> IO Status
+foreign import ccall unsafe "ugly_rt_lang" c_ugly_rt_lang :: Ptr Rt -> IO (Ptr ())
+foreign import ccall unsafe "ugly_lang_name" c_ugly_lang_name :: Ptr () -> IO CString
+foreign import ccall unsafe "ugly_trait_name" c_ugly_trait_name :: Word32 -> IO CString
 foreign import ccall safe "ugly_iter" c_ugly_iter :: Ptr Ctx -> Handle -> Ptr Handle -> IO Status
 foreign import ccall safe "ugly_next"
   c_ugly_next :: Ptr Ctx -> Handle -> Kind -> Ptr Val -> CSize -> Ptr CSize -> IO Status

@@ -33,6 +33,7 @@ list(squares)                                       # [1, 4, 9]
 | `ugly.configure(lang, key=value or [values])` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `ugly.opts(hint=..., context=...)` | call options other than keyword arguments, passed last |
 | `ugly.Proxy` | the type of every foreign value |
+| `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"lua"`), and what it supports as a frozenset (`{"elements", "entries", "members"}`); `TypeError` for a Python value |
 | `ugly.Error` | an error from another language: `.type`, `.message`, `.language`, `.payload` |
 | `ugly.rethrow(e)` | raises a foreign exception object again, keeping its identity |
 

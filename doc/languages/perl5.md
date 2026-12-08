@@ -34,6 +34,7 @@ use Ugly java => { 'java.util.HashMap' => 'HashMap' } ;   # or name the package 
 | `Ugly::opts(hint => ..., context => ...)` | other call options, passed last (beside a `kw`, in either order) |
 | `Ugly::iter($x)` | an iterator over a foreign iterable, a Perl array, or an iterator (itself): `next` returns the next value, or the empty list at the end |
 | `Ugly::is_proxy($v)`, `Ugly::is_error($e)` | whether a value is foreign, or an error from another language |
+| `Ugly::language($p)`, `Ugly::traits($p)` | a foreign value's language (`'python'`), and what it supports as a list (`'members', 'elements', 'iterable'`); dies for a Perl value |
 
 The binding attaches to the running perl at `use`, and tears down in an
 `END` block.

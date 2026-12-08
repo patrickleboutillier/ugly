@@ -5,7 +5,7 @@
 using Ugly;
 
 static class TestBinding {
-    const int Plan = 49;
+    const int Plan = 51;
     static int count;
     static readonly HashSet<string> langs = new((Environment.GetEnvironmentVariable("UGLY_TEST_LANGS") ?? "").Split(','));
 
@@ -49,6 +49,16 @@ static class TestBinding {
         Check("strings", 1, ["lua"], () => {
             string s = "héllo 😀";
             Ok(s.Equals(lua.Invoke("echo", s)), "a string with a non-BMP character goes to Lua and back");
+        });
+
+        Check("language and traits", 2, ["lua"], () => {
+            Foreign t = (Foreign)Interop.Eval("lua", "{ 1, 2, n = 3 }")!;
+            IReadOnlySet<string> traits = Interop.Traits(t);
+            Ok(Interop.Language(t) == "lua" && traits.SetEquals(["members", "elements", "entries"]),
+                $"Interop.Language and Interop.Traits of a Lua table: {Interop.Language(t)} {string.Join(",", traits)}");
+            bool refused = false;
+            try { Interop.Language("not foreign"); } catch (ArgumentException) { refused = true; }
+            Ok(refused && t.Language == "lua", "Interop.Language of a C# value: ArgumentException");
         });
 
         Check("callbacks", 1, ["lua"], () => {
