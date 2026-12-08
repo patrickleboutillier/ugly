@@ -250,7 +250,7 @@ ugly_rt *ugly_rt_find(ugly_ctx *ctx, ugly_lang *lang) ;
 ugly_status ugly_rt_import(ugly_ctx *ctx, ugly_rt *rt, const char *name, ugly_handle *out) ;
 /* The runtime's global namespace (Lua _G, Python __main__, JS globalThis, Perl main::). */
 ugly_status ugly_rt_globals(ugly_ctx *ctx, ugly_rt *rt, ugly_handle *out) ;
-/* Optional (UGLY_CAP_EVAL). */
+/* Optional (UGLY_CAP_EVAL): an expression's value; statements give what their language makes of them (contract §2). */
 ugly_status ugly_rt_eval(ugly_ctx *ctx, ugly_rt *rt, const char *code, size_t len, ugly_kind want, ugly_val *out) ;
 
 

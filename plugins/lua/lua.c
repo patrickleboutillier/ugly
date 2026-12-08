@@ -545,13 +545,30 @@ static int op_body(lua_State *L){
 			o->st = to_val(ctx, r, L, -1, UGLY_HANDLE, o->out) ;
 			return 0 ;
 
-		case OP_EVAL:
-			if (luaL_loadbuffer(L, o->name, o->len, "=eval") != LUA_OK){
-				return lua_error(L) ;
+		case OP_EVAL: {
+			/*
+			 * An expression's value, as lua.c's REPL gives it: "return <code>"
+			 * first, then the code as a chunk if that doesn't compile (its
+			 * error is the one reported). A chunk gives what it returns.
+			 */
+			lua_pushliteral(L, "return ") ;
+			lua_pushlstring(L, o->name, o->len) ;
+			lua_concat(L, 2) ;
+			size_t rlen = 0 ;
+			const char *ret = lua_tolstring(L, -1, &rlen) ;
+			if (luaL_loadbuffer(L, ret, rlen, "=eval") == LUA_OK){
+				lua_remove(L, -2) ;     /* the source string */
+			}
+			else {
+				lua_pop(L, 2) ;
+				if (luaL_loadbuffer(L, o->name, o->len, "=eval") != LUA_OK){
+					return lua_error(L) ;
+				}
 			}
 			lua_call(L, 0, 1) ;
 			o->st = to_val(ctx, r, L, -1, o->want, o->out) ;
 			return 0 ;
+		}
 
 		case OP_DESCRIBE: {
 			uint32_t t = 0 ;

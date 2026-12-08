@@ -10,4 +10,5 @@ Notes for Claude Code, loaded when working in this directory. Shared rules: `plu
 - `ugly.tostring(v)` is `ugly_to_string` for a foreign function (a closure: Lua's `tostring` of it can't be ours). An element's index is an integer or a float with an integer's value (`index_key`).
 - Entries (contract §2): a table has ENTRIES, every key through `lua_gettable`/`lua_settable`; `entry_keys` is an `ugly.iterator` over a `keys_step` closure (`lua_next`). On the consumer side a proxy keeps its value's traits: `proxy_index` reads a name as the member, then the entry, then nil (not a method closure) for a value with ENTRIES, and any other key as an entry; `proxy_newindex` stores entries on such a value (`nil` deletes); `__pairs`, `ugly.entries`, `ugly.entry`, `ugly.set_entry`.
 - Elements are 0-based in the protocol and 1-based in Lua.
+- `eval` (`OP_EVAL`) loads `"return " .. code` first, as `lua.c` does, then the code as a chunk if that doesn't compile (the chunk's error is the one raised): an expression needs no `return` (contract §2).
 - `invoke` passes `self` only to methods found through the metatable, not to raw fields.

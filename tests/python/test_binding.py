@@ -74,6 +74,17 @@ except Mine as e:
     ok(e is mine, "a Python exception crossing Lua comes back as the same object")
 
 ok(ugly.eval("lua", "return 6 * 7") == 42, "ugly.eval('lua', code)")
+# An expression's value without a return, as lua.c gives it; statements run, and give what they return.
+ok(ugly.eval("lua", "6 * 7") == 42 and ugly.eval("lua", "math.max(3, 7)") == 7, "ugly.eval('lua', expression): its value")
+ok(ugly.eval("lua", "evals = (evals or 0) + 1") is None and ugly.eval("lua", "evals") == 1,
+   "ugly.eval('lua', statement): runs once, gives None")
+ok(ugly.eval("lua", "(function() evals = evals + 1 return evals end)()") == 2 and ugly.eval("lua", "evals") == 2,
+   "an expression with a side effect runs once")
+try:
+    ugly.eval("lua", "x = = 1")
+    ok(False, "a syntax error in Lua's eval")
+except ugly.Error as e:
+    ok("eval:1:" in str(e) and "return" not in str(e), "a syntax error is the code's own, not the 'return' try's: " + str(e))
 string = ugly.module("lua", "string")
 ok(string.upper("abc") == "ABC", "Lua's string library: string.upper from Python")
 
