@@ -7,6 +7,17 @@ local function ok(cond, what)
 	print((cond and "ok " or "not ok ") .. count .. " - " .. what)
 end
 
+-- Finalized after the binding's own sentinel (marked before it), when the state closes: using ugly
+-- then is refused, rather than attaching the state again with nothing left to tear it down.
+local late_ugly, late_n
+local late = setmetatable({}, { __gc = function()
+	local used, err = pcall(late_ugly.eval, "lua", "1")
+	print(((not used and tostring(err):find("torn down")) and "ok " or "not ok ") .. late_n
+		.. " - ugly after the binding tore down is refused: " .. tostring(err))
+	print("1.." .. late_n)     -- last: without the teardown, there is no plan
+	io.stdout:flush()
+end })
+
 local ugly = require "ugly"
 ok(type(ugly.module) == "function" and type(ugly.eval) == "function", 'require "ugly" in a plain lua process')
 
@@ -35,6 +46,17 @@ ok(not ok1 and ugly.is_error(e) and e.type == "ConformanceError" and e.message =
 local mine = setmetatable({}, { __name = "Mine" })
 local ok2, e2 = pcall(py.apply, function() error(mine) end, 1)
 ok(not ok2 and rawequal(e2, mine), "a Lua error crossing Python comes back as the same value")
+
+-- An ugly.error gives its error back to the core when it escapes; the one Lua keeps still reads, and raises again.
+local ok3, e3 = pcall(py.apply, function() error(e) end, 1)
+ok(not ok3 and ugly.is_error(e3) and e3.type == "ConformanceError" and e3.message == "boom",
+	"an ugly.error raised in a Lua callback crosses Python and comes back")
+ok(e.type == "ConformanceError" and e.message == "boom" and e.language == "python" and ugly.is_proxy(e.payload)
+	and tostring(e) == "[python] ConformanceError: boom", "  ... and the one Lua kept still reads: " .. tostring(e))
+local ok4, e4 = pcall(py.apply, function() error(e) end, 1)
+ok(not ok4 and ugly.is_error(e4) and e4.type == "ConformanceError" and e4.message == "boom", "  ... and raises again, the same")
+local ok5, e5 = pcall(py.catch_and_return, function() error(e) end)
+ok(ok5 and rawequal(e5, e.payload), "  ... with its payload, the Python exception")
 
 local pymath = ugly.module("python", "math")
 ok(math.abs(pymath.sqrt(2) - 1.4142135623731) < 1e-9, "Python's math.sqrt from Lua")
@@ -173,5 +195,5 @@ collectgarbage()
 collectgarbage()
 ok(weak[1] == nil, "  ... and the value it didn't store isn't kept alive")
 
-print("1.." .. count)
+late_ugly, late_n = ugly, count + 1     -- the last test and the plan, printed by late's finalizer
 os.exit(failures == 0 and 0 or 1, true)      -- true: close the state, so the binding tears down
