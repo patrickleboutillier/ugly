@@ -228,6 +228,9 @@ sub is_proxy { ref($_[0]) && UNIVERSAL::isa($_[0], 'Ugly::Proxy') }
 # Entries by key, for a key that isn't a string (a hash's are): Ugly::entry($p, $key)
 # is the value or undef, Ugly::has_entry whether it is there, Ugly::set_entry and
 # Ugly::delete_entry change it, and Ugly::entry_keys($p) lists the keys as they are.
+# Invokes a method by name, whatever the name: isa, can, DOES, VERSION and
+# DESTROY are Perl's own on a proxy (Perl code calls them on any object).
+sub invoke { my ($p, $m, @a) = @_ ; Ugly::Core::_invoke($p, $m, @a) }
 sub entry { (Ugly::Core::_entry_get($_[0], $_[1]))[0] }
 sub has_entry { scalar(my @v = Ugly::Core::_entry_get($_[0], $_[1])) }
 sub set_entry { Ugly::Core::_entry_set($_[0], $_[1], $_[2]) }
