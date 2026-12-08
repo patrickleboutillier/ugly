@@ -35,6 +35,7 @@ module Ugly
   , UglyException, uglyToException, uglyFromException, exceptionValue, rethrow
   ) where
 
+import Control.Concurrent (runInBoundThread)
 import Control.Exception (bracket_, throwIO, ErrorCall (..))
 import System.IO.Unsafe (unsafeInterleaveIO)
 
@@ -57,8 +58,12 @@ import qualified Ugly.Value as V
 --
 -- Other languages start on first use, on the calling thread (a runtime
 -- bound to a thread, Lua's, must then be used from that one).
+--
+-- Several threads may use it at once. The first attaches, and its
+-- 'withUgly' returns only after every other thread's has ended. It runs in
+-- a bound thread, so attaching and detaching happen on one OS thread.
 withUgly :: IO a -> IO a
-withUgly = bracket_ attach detach
+withUgly = runInBoundThread . bracket_ attach detach
 
 -- | A module of another language: ugly.module(lang, name).
 module_ :: String -> String -> IO Foreign
