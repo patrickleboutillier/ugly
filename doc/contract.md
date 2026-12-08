@@ -151,6 +151,14 @@ Modules are just handles. `ugly_rt_import("calc")` returns a handle with
 members, and v1's `call_function("calc::add")` becomes "get member `add`,
 then call it". `ugly_rt_globals` gives the global namespace.
 
+**`eval` gives an expression's value** (`UGLY_CAP_EVAL`, 2026-12-08):
+`ugly_rt_eval(rt, "6 * 7")` is 42 in every language that evals. Code that
+is statements gives what its language makes of it: Python runs them and
+gives `None`, JS gives the completion value, Perl the last statement's,
+and Lua what the chunk returns. Lua compiles `return <code>` first, as its
+own REPL does, so an expression needs no `return`; if that doesn't
+compile, the code runs as a chunk, and a syntax error is the chunk's.
+
 **How a module comes to exist is the language's business.** The contract
 asks only that `import` turn a name into a handle. An interpreter finds the
 source and loads it. A compiled language has nothing to find at run time

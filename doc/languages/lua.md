@@ -125,7 +125,10 @@ end
 
 `ugly_rt_import` and `ugly.module("lua", name)` use `require`, so modules
 come from `package.path` and `package.cpath`. `ugly_rt_globals` is `_G`, and
-`eval` runs a chunk (`return` its value).
+`eval` gives an expression's value, as Lua's own REPL does: it compiles
+`return <code>` first, so `ugly.eval("lua", "1 + 2")` is 3. Code that
+isn't an expression runs as a chunk and gives what it returns (`nil` if
+nothing), and a syntax error is the chunk's.
 
 ## Calls and options
 

@@ -49,7 +49,9 @@ int main(void){
 		is_status(ctx, st, UGLY_ERR_NOT_SUPPORTED, "eval without UGLY_CAP_EVAL: UGLY_ERR_NOT_SUPPORTED") ;
 	}
 	else {
-		skip("plugin has UGLY_CAP_EVAL") ;
+		/* eval gives an expression's value (§2): "6 * 7" is one in every language that evals. */
+		st = ugly_rt_eval(ctx, f.rt, "6 * 7", 5, UGLY_INT, &v) ;
+		ok((st == UGLY_OK)&&(v.kind == UGLY_INT)&&(v.as.i == 42), "eval(\"6 * 7\"): an expression's value, 42") ;
 	}
 	if (! (caps & UGLY_CAP_ATTACH)){
 		ugly_rt *rt ;

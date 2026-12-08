@@ -190,12 +190,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   type's name. Add it (`ugly_handle_lang`, or an argument of
   `ugly_describe`), then expose it and the traits in the bindings (see
   "Smaller"). Found writing ugly-repl.
-- [ ] **One meaning for `eval`**: an expression's value, or statements run
-  and null, as Python's already is (JS gives the completion value, Perl
-  the last statement's). Lua alone needs a `return`:
-  `ugly.eval("lua", "1+2")` is a syntax error. The Lua plugin would try
-  `"return " .. code` first, as `lua.c` does; what compiles today still
-  runs the same. Then contract §5 says it once. Found writing ugly-repl.
 
 ## Languages
 
@@ -410,6 +404,10 @@ contract and in the pull requests.
   a character cut by the end of the text and puts U+FFFD for other bytes
   that aren't UTF-8), so Python no longer raises `UnicodeDecodeError` in
   place of the error; a Perl `die` with Latin-1 text keeps its characters.
+- **One meaning for `eval`** (2026-12-08): an expression's value in every
+  language that evals (contract §2; `lifecycle` checks `6 * 7` in each).
+  Lua compiles `return <code>` first, as `lua.c` does, so
+  `ugly.eval("lua", "1 + 2")` is 3; what compiled before runs the same.
 - **JS: a foreign sequence has `Array`'s methods** (2026-12-08): its
   proxy's prototype inherits `Array.prototype`, so `xs.map(f)`, `filter`,
   `slice`, `sort`... work on a Python, Haskell or Lua list, own members
