@@ -62,10 +62,13 @@ A foreign value is a proxy object, one per value (`===` is identity).
   `Array.prototype` (below).
 - **A foreign keyed collection** (a dict, a table, a hash) reads as an
   object does: `p.k` and `p["k"]` are the member of that name, then the
-  entry; `p[3]` the entry 3, else `"3"`. `p.k = v` and `delete p.k` change
-  entries, and `Object.keys(p)` lists the keys a property can spell
-  (strings and integers). JS has one syntax for both, so a member hides an
-  entry of its name, and a property key is a string: `ugly.entry(p, key)`,
+  entry; `p[3]` the entry 3, else `"3"`, unless the value has elements
+  too (a Lua table), where `p[3]` is the element, 0-based, as on every
+  sequence (`ugly.entry(t, 1)` is Lua's key 1). `p.k = v` and
+  `delete p.k` change entries, and `Object.keys(p)` lists the keys a
+  property can spell (strings and integers). JS has one syntax for both,
+  so a member hides an entry of its name, and a property key is a string:
+  `ugly.entry(p, key)`,
   `ugly.setEntry(p, key, value)` and `ugly.deleteEntry(p, key)` take any
   key and mean the entry, and `ugly.entries(p)` is an array of
   `[key, value]` (`new Map(ugly.entries(p))`).

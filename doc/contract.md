@@ -955,6 +955,18 @@ recommendations were taken):
     `Ugly.next` for control.
 25. **`ugly_to_string` comes in the same ABI bump** (5).
 
+A value with both elements and entries (a Lua table), decided on
+2026-12-08 (found writing ugly-repl):
+
+26. **Where a binding's syntax can't tell an element from an entry**
+    (Python's and JS's `p[k]`), **an int subscript is an element**,
+    0-based, as on every other sequence: `t[0]` is a Lua table's first
+    element. Its entries keep every key (§10), so `keys()` lists Lua's
+    1-based ones, and the binding's entry calls read them (`get(k)` and
+    `items()` in Python, `ugly.entry` in JS). The other way, the entry
+    first, would have made a Lua array the one 1-based sequence in Python,
+    and broken the common case for the rare one.
+
 ## Clarifications from the first implementation
 
 The core and the mock plugin (2026-11-24) needed these points pinned down.

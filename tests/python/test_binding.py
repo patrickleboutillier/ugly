@@ -152,6 +152,11 @@ t = ugly.module("lua", "os").date("!*t", 0)
 ok((t.year, t.month) == (1970, 1), "os.date('!*t', 0) gives a Lua table: t.year, t.month")
 squares = ugly.eval("lua", "local t = {} for i = 1, 4 do t[i] = i * i end return t")
 ok(list(squares) == [1, 4, 9, 16], "a Lua table as a Python sequence: list(squares)")
+# Decision 26: an int subscript on a table with elements and entries is an element, 0-based; get(k) is Lua's key.
+mixed = ugly.eval("lua", "{ 10, 20, 30, n = 3 }")
+ok(mixed[0] == 10 and mixed[-1] == 30 and mixed["n"] == 3 and mixed.get(1) == 10 and dict(mixed.items())[3] == 30
+   and sorted(k for k in mixed.keys() if isinstance(k, int)) == [1, 2, 3],
+   "a Lua table: t[0] is its first element, t.get(1) and items() its key 1")
 
 # Iteration (contract §2): Lua's iterators are functions, and Python's for takes them.
 words = [w for w in string.gmatch("one two three", "%a+")]
