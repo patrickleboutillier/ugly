@@ -24,6 +24,11 @@ public final class Ugly {
 		return Foreign.module(lang, name);
 	}
 
+	/** Another language's global namespace (Lua's _G, Python's __main__, JS's globalThis, Perl's main::): its variables are members. */
+	public static Object globals(String lang){
+		return Foreign.globals(lang);
+	}
+
 	/** The value of code in another language. */
 	public static Object eval(String lang, String code){
 		return Foreign.eval(lang, code);

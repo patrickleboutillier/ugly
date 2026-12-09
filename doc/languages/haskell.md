@@ -45,6 +45,7 @@ ghc -dynamic -threaded -package-db /usr/local/lib/x86_64-linux-gnu/ugly/haskell/
 | `withUgly act` | runs `act` with UGLY attached to this program's runtime, and detaches after (nesting is fine, and so are several threads: the first attaches, and its `withUgly` returns once the others' have ended) |
 | `module_ lang name` | a module of another language, as a `Foreign` |
 | `eval lang code` | code evaluated in a language that can (`UGLY_CAP_EVAL`) |
+| `globals lang` | a language's global namespace, its variables as members, as a `Foreign`: `globals "lua" >>= \g -> get g "x"` |
 | `call f args`, `invoke f "m" args` | call a foreign value; invoke its method with its language's receiver rules |
 | `call_`, `invoke_`, `callValue_` | the same, dropping the result (a call made for its effect) |
 | `get f "x"`, `index f i`, `size f`, `members f`, `typeOf f` | members; elements, 0-based; their count; member names; its type's name |

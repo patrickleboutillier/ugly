@@ -82,6 +82,46 @@ try:
     ok(False, "ugly.traits of a Python list")
 except TypeError:
     ok(True, "ugly.traits of a Python list: TypeError, it isn't foreign")
+
+# ugly.globals(lang): a language's global namespace, its variables its members.
+ugly.eval("lua", "shared_x = 42")
+lg = ugly.globals("lua")
+lg.shared_y = 7
+ok(lg.shared_x == 42 and ugly.eval("lua", "shared_y") == 7 and lg.string.upper("a") == "A",
+   "ugly.globals('lua'): Lua's globals as members, read and set")
+ok(ugly.globals("python") is __import__("__main__").__dict__, "ugly.globals('python') is __main__'s dict")
+if "js" in built:
+    ugly.eval("js", "var jv = 1; const jc = 2; let jl = 3")
+    jsg = ugly.globals("js")
+    jsg.jl = 4
+    jsg.jn = 5
+    ok(jsg.jv == 1 and jsg.jc == 2 and ugly.eval("js", "jl") == 4 and ugly.eval("js", "jn") == 5,
+       "ugly.globals('js'): a var, and a top-level const and let (not globalThis's properties), read and set")
+    try:
+        jsg.jc = 0
+        ok(False, "  ... a const isn't set")
+    except ugly.Error as e:
+        ok(e.type == "TypeError" and ugly.eval("js", "jc") == 2, f"  ... a const isn't set: {e.type}")
+else:
+    for what in ("ugly.globals('js')", "  ... a const isn't set"):
+        skip(what, "js")
+if "perl5" in built:
+    ugly.eval("perl5", "our $gx = 'perl'; our @ga = (1, 2); sub gsub { 'sub ' . shift }")
+    pl = ugly.globals("perl5")
+    ok(pl.gx == "perl" and getattr(pl, "$gx") == "perl" and list(getattr(pl, "@ga")) == [1, 2] and pl.gsub("x") == "sub x",
+       "ugly.globals('perl5'): $gx by name or sigil, @ga by sigil, and a sub main:: holds as a code reference")
+    pl.gx = "set"
+    setattr(pl, "$gnew", 3)
+    getattr(pl, "@ga").append(3)
+    ok(ugly.eval("perl5", '"$gx $gnew @ga"') == "set 3 1 2 3", "  ... a scalar set (made if new), an array changed through its elements")
+    try:
+        setattr(pl, "@ga", [1])
+        ok(False, "  ... an array isn't set whole")
+    except ugly.Error as e:
+        ok("elements" in e.message, f"  ... an array isn't set whole: {e.message}")
+else:
+    for what in ("ugly.globals('perl5')", "  ... a scalar set", "  ... an array isn't set whole"):
+        skip(what, "perl5")
 # An expression's value without a return, as lua.c gives it; statements run, and give what they return.
 ok(ugly.eval("lua", "6 * 7") == 42 and ugly.eval("lua", "math.max(3, 7)") == 7, "ugly.eval('lua', expression): its value")
 ok(ugly.eval("lua", "evals = (evals or 0) + 1") is None and ugly.eval("lua", "evals") == 1,

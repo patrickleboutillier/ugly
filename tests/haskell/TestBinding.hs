@@ -184,6 +184,10 @@ main = do
       ok tap (ws == ["one", "two", "three" :: String]) "Ugly.toList over string.gmatch: a Lua iterator function"
       wrong <- throws (\(_ :: TypeError) -> True) (Ugly.invoke str "upper" ["abc"] >>= \(i :: Int) -> return i)
       ok tap wrong "a result that isn't the type asked for: a TypeError"
+      _ <- Ugly.eval "lua" "shared_x = 42" :: IO Ugly.Value
+      lg <- Ugly.globals "lua"
+      sx <- Ugly.get lg "shared_x"
+      ok tap (sx == (42 :: Int)) "Ugly.globals \"lua\": Lua's globals as members"
 
     Ugly.withUgly (ok tap True "withUgly nested: attached once")
 

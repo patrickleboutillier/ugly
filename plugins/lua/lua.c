@@ -1782,6 +1782,22 @@ static int api_module(lua_State *L){
 }
 
 
+/* ugly.globals(lang): a language's global namespace (Python's __main__, JS's globalThis, Perl's main::); Lua's is _G. */
+static int api_globals(lua_State *L){
+	const char *lang = luaL_checkstring(L, 1) ;
+	if (strcmp(lang, "lua") == 0){
+		lua_pushglobaltable(L) ;
+		return 1 ;
+	}
+	ugly_ctx *ctx = need_ctx(L) ;
+	ugly_rt *rt = other(L, ctx, lang) ;
+	ugly_handle h ;
+	ugly_status st = ugly_rt_globals(ctx, rt, &h) ;
+	ugly_val v = ugly_hval(h) ;
+	return finish(L, ctx, st, &v) ;
+}
+
+
 /* ugly.eval(lang, code): the value of code in any language. */
 static int api_eval(lua_State *L){
 	const char *lang = luaL_checkstring(L, 1) ;
@@ -1904,7 +1920,7 @@ static int api_traits(lua_State *L){
 
 
 static const luaL_Reg api[] = {
-	{ "module", api_module }, { "eval", api_eval }, { "configure", api_configure },
+	{ "module", api_module }, { "globals", api_globals }, { "eval", api_eval }, { "configure", api_configure },
 	{ "shared_by_threads", api_shared_by_threads }, { "kw", api_kw }, { "opts", api_opts }, { "is_error", api_is_error }, { "is_proxy", api_is_proxy },
 	{ "iter", api_iter }, { "tostring", api_tostring }, { "language", api_language }, { "traits", api_traits },
 	{ "entry", api_entry }, { "set_entry", api_set_entry }, { "entries", api_entries },

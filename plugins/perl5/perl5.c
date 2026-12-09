@@ -1432,6 +1432,22 @@ XS(xs_module){
 	XSRETURN(1) ;
 }
 
+/* Ugly::globals($lang): another language's global namespace (Lua's _G, Python's __main__, JS's globalThis). */
+XS(xs_globals){
+	dXSARGS ;
+	plrt *r = R(my_perl) ;
+	ugly_ctx *ctx = xs_ctx(aTHX) ;
+	if (items < 1){
+		croak("usage: Ugly::globals(lang)") ;
+	}
+	ugly_rt *rt = other(aTHX_ ctx, r, SvPV_nolen(ST(0))) ;
+	ugly_handle h ;
+	ugly_status st = ugly_rt_globals(ctx, rt, &h) ;
+	ugly_val v = ugly_hval(h) ;
+	ST(0) = xs_result(aTHX_ ctx, r, st, &v) ;
+	XSRETURN(1) ;
+}
+
 /* Ugly::_configure(lang, key, value) */
 XS(xs_configure){
 	dXSARGS ;
@@ -1497,6 +1513,7 @@ static void register_xs(pTHX){
 	newXS("Ugly::Core::_entry_keys", xs_entry_keys, file) ;
 	newXS("Ugly::Error::_free", xs_error_free, file) ;
 	newXS("Ugly::module", xs_module, file) ;
+	newXS("Ugly::globals", xs_globals, file) ;
 	newXS("Ugly::eval", xs_eval, file) ;
 	newXS("Ugly::language", xs_language, file) ;
 	newXS("Ugly::traits", xs_traits, file) ;
@@ -1548,6 +1565,18 @@ static char *nested_package(pTHX_ const char *pkg, const char *name){
 }
 
 
+/*
+ * A stash entry's sub: a glob's, or the entry itself when perl stored a
+ * sub as a bare code reference, as it does for one compiled before its
+ * glob is needed (5.22 and later: sub f {} in main::).
+ */
+static CV *entry_sub(SV *entry){
+	if (isGV(entry)){
+		return GvCV((GV *)entry) ;
+	}
+	return ((SvROK(entry)&&(SvTYPE(SvRV(entry)) == SVt_PVCV)) ? (CV *)SvRV(entry) : NULL) ;
+}
+
 /* The sub pkg::name, or NULL. */
 static CV *package_sub(pTHX_ const char *pkg, const char *name){
 	HV *stash = gv_stashpv(pkg, 0) ;
@@ -1555,10 +1584,37 @@ static CV *package_sub(pTHX_ const char *pkg, const char *name){
 		return NULL ;
 	}
 	SV **gvp = hv_fetch(stash, name, key_len(name), 0) ;
+	return (gvp == NULL ? NULL : entry_sub(*gvp)) ;
+}
+
+/*
+ * A package's variable: name with its sigil ($x, @x, %x), or a bare name
+ * for the scalar. NULL if there isn't one; with add, a scalar is made.
+ */
+static SV *package_var(pTHX_ const char *pkg, const char *name, int add){
+	char sigil = ((name[0] == '$')||(name[0] == '@')||(name[0] == '%') ? name[0] : '$') ;
+	const char *bare = (sigil == name[0] ? name + 1 : name) ;
+	HV *stash = gv_stashpv(pkg, add ? GV_ADD : 0) ;
+	if ((stash == NULL)||(bare[0] == '\0')){
+		return NULL ;
+	}
+	if (add){
+		size_t len = strlen(pkg) + strlen(bare) + 3 ;
+		char *full = malloc(len) ;
+		if (full == NULL){
+			return NULL ;
+		}
+		snprintf(full, len, "%s::%s", pkg, bare) ;
+		SV *sv = get_sv(full, GV_ADD | (key_len(bare) < 0 ? SVf_UTF8 : 0)) ;
+		free(full) ;
+		return sv ;
+	}
+	SV **gvp = hv_fetch(stash, bare, key_len(bare), 0) ;
 	if ((gvp == NULL)||(! isGV(*gvp))){
 		return NULL ;
 	}
-	return GvCV((GV *)*gvp) ;
+	GV *gv = (GV *)*gvp ;
+	return (sigil == '$' ? GvSV(gv) : sigil == '@' ? (SV *)GvAV(gv) : (SV *)GvHV(gv)) ;
 }
 
 
@@ -1685,18 +1741,26 @@ static ugly_status pl_get_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ch
 	SV *sv = ref ;
 	ugly_status st = UGLY_ERR_NOT_FOUND ;
 	if (IS_PACKAGE(sv)){
-		/* Members of a package: nested packages, then subs. */
+		/*
+		 * Members of a package: its variables by their sigils ($x, the
+		 * scalar's value; @x and %x, references to them); for a bare
+		 * name, a nested package, then a sub, then the scalar.
+		 */
 		const char *pkg = PACKAGE_NAME(sv) ;
-		char *nested = nested_package(aTHX_ pkg, name) ;
+		int sigil = ((name[0] == '$')||(name[0] == '@')||(name[0] == '%')) ;
+		char *nested = (sigil ? NULL : nested_package(aTHX_ pkg, name)) ;
+		CV *cv = ((sigil||(nested != NULL)) ? NULL : package_sub(aTHX_ pkg, name)) ;
+		SV *var = ((nested != NULL)||(cv != NULL) ? NULL : package_var(aTHX_ pkg, name, 0)) ;
 		if (nested != NULL){
 			st = to_val(aTHX_ ctx, r, sv_2mortal(new_package(aTHX_ nested)), want, out) ;
 			free(nested) ;
 		}
-		else {
-			CV *cv = package_sub(aTHX_ pkg, name) ;
-			if (cv != NULL){
-				st = to_val(aTHX_ ctx, r, sv_2mortal(newRV_inc((SV *)cv)), want, out) ;
-			}
+		else if (cv != NULL){
+			st = to_val(aTHX_ ctx, r, sv_2mortal(newRV_inc((SV *)cv)), want, out) ;
+		}
+		else if (var != NULL){
+			st = to_val(aTHX_ ctx, r, (SvTYPE(var) == SVt_PVAV)||(SvTYPE(var) == SVt_PVHV) ? sv_2mortal(newRV_inc(var)) : var,
+				want, out) ;
 		}
 	}
 	else if (SvROK(sv)){
@@ -1783,7 +1847,30 @@ static ugly_status pl_set_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ch
 	ENTER_PERL(r) ;
 	SV *sv = ref ;
 	ugly_status st = UGLY_OK ;
-	if ((! SvROK(sv))||IS_PACKAGE(sv)||(SvTYPE(SvRV(sv)) != SVt_PVHV)||(! SvOBJECT(SvRV(sv)))){
+	if (IS_PACKAGE(sv)){
+		/* A package's scalar, by $x or a bare name that isn't a sub or a package: made if it isn't there. */
+		const char *pkg = PACKAGE_NAME(sv) ;
+		char *nested = NULL ;
+		if ((name[0] == '@')||(name[0] == '%')){
+			st = fail(ctx, r, UGLY_ERR_NOT_SUPPORTED, "TypeError", "a package's array or hash changes through its elements or entries") ;
+		}
+		else if ((name[0] != '$')&&((package_sub(aTHX_ pkg, name) != NULL)||((nested = nested_package(aTHX_ pkg, name)) != NULL))){
+			free(nested) ;
+			st = fail(ctx, r, UGLY_ERR_NOT_SUPPORTED, "TypeError", "a package's subs and nested packages aren't set") ;
+		}
+		else {
+			SV *pv = from_val(aTHX_ ctx, r, v, &st) ;
+			SV *var = (pv != NULL ? package_var(aTHX_ pkg, name, 1) : NULL) ;
+			if (var != NULL){
+				sv_setsv_mg(var, pv) ;
+			}
+			else if (pv != NULL){
+				st = fail(ctx, r, UGLY_ERR_USAGE, "Error", "not a variable name") ;
+			}
+			SvREFCNT_dec(pv) ;
+		}
+	}
+	else if ((! SvROK(sv))||(SvTYPE(SvRV(sv)) != SVt_PVHV)||(! SvOBJECT(SvRV(sv)))){
 		st = fail(ctx, r, UGLY_ERR_NOT_CAPABLE, "TypeError", "only objects that are hashes take members") ;
 	}
 	else {
@@ -1851,7 +1938,7 @@ static ugly_status pl_member_names(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_h
 				/* A package's subs, and its nested packages (Name::). */
 				SV *val = hv_iterval(hv, he) ;
 				int nested = ((klen > 2)&&(strcmp(k + klen - 2, "::") == 0)) ;
-				if (! nested && ! (isGV(val)&&GvCV((GV *)val))){
+				if (! nested && (entry_sub(val) == NULL)){
 					continue ;
 				}
 				if (nested){

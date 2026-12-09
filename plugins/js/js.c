@@ -23,6 +23,7 @@
  * - Pending jobs (promises, FinalizationRegistry callbacks) run when the
  *   outermost call into the runtime returns.
  */
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1616,6 +1617,27 @@ static JSValue api_module(JSContext *c, JSValueConst this_val, int argc, JSValue
 }
 
 
+/* ugly.globals(lang): another language's global namespace (Lua's _G, Python's __main__, Perl's main::). */
+static JSValue api_globals(JSContext *c, JSValueConst this_val, int argc, JSValueConst *argv){
+	(void)this_val ;
+	ugly_ctx *ctx = need_ctx(c) ;
+	if ((ctx == NULL)||(argc < 1)){
+		return (ctx == NULL ? JS_EXCEPTION : JS_ThrowTypeError(c, "ugly.globals(lang)")) ;
+	}
+	const char *lang = NULL ;
+	ugly_rt *rt = other(c, ctx, argv[0], &lang) ;
+	JSValue ret = JS_EXCEPTION ;
+	if (rt != NULL){
+		ugly_handle h ;
+		ugly_status st = ugly_rt_globals(ctx, rt, &h) ;
+		ugly_val v = ugly_hval(h) ;
+		ret = result(c, ctx, st, &v) ;
+	}
+	JS_FreeCString(c, lang) ;
+	return ret ;
+}
+
+
 /* ugly.eval(lang, code): the value of code in another language. */
 static JSValue api_eval(JSContext *c, JSValueConst this_val, int argc, JSValueConst *argv){
 	(void)this_val ;
@@ -1936,6 +1958,7 @@ static JSValue api_gc(JSContext *c, JSValueConst this_val, int argc, JSValueCons
 
 static const JSCFunctionListEntry api[] = {
 	JS_CFUNC_DEF("module", 2, api_module),
+	JS_CFUNC_DEF("globals", 1, api_globals),
 	JS_CFUNC_DEF("eval", 2, api_eval),
 	JS_CFUNC_DEF("configure", 2, api_configure),
 	JS_CFUNC_DEF("kw", 1, api_kw),
@@ -2250,6 +2273,43 @@ static ugly_status js_describe(ugly_ctx *ctx, ugly_rt *rt, void *ref, uint32_t *
 
 
 /* Looks up member 'name' (own or inherited). 0: absent, 1: present (*val set), -1: exception. */
+/*
+ * The global namespace's members are its variables, let and const too
+ * (ugly_rt_globals, pl.clean's counterpart js.words): a top-level let or
+ * const isn't a property of globalThis, so a name that isn't one is looked
+ * up as a global binding. Only for the global object and a name that is
+ * an identifier, after its properties.
+ */
+static int is_global(JSContext *c, JSValueConst obj){
+	JSValue g = JS_GetGlobalObject(c) ;
+	int is = (JS_VALUE_GET_PTR(g) == JS_VALUE_GET_PTR(obj)) ;
+	JS_FreeValue(c, g) ;
+	return is ;
+}
+
+static int is_identifier(const char *name){
+	const char *p ;
+	if ((name[0] == '\0')||isdigit((unsigned char)name[0])||(strlen(name) > 255)){
+		return 0 ;
+	}
+	for (p = name ; *p ; p++){
+		if (! (isalnum((unsigned char)*p)||(*p == '_')||(*p == '$'))){
+			return 0 ;
+		}
+	}
+	return 1 ;
+}
+
+/* The global binding name's value: 1, or 0 when there is none (the ReferenceError dropped). */
+static int global_binding(JSContext *c, const char *name, JSValue *val){
+	*val = JS_Eval(c, name, strlen(name), "<globals>", JS_EVAL_TYPE_GLOBAL) ;
+	if (JS_IsException(*val)){
+		JS_FreeValue(c, JS_GetException(c)) ;
+		return 0 ;
+	}
+	return 1 ;
+}
+
 static int member(jsrt *r, JSValueConst obj, const char *name, JSValue *val){
 	JSContext *c = r->c ;
 	JSAtom atom = JS_NewAtom(c, name) ;
@@ -2259,6 +2319,9 @@ static int member(jsrt *r, JSValueConst obj, const char *name, JSValue *val){
 		if (JS_IsException(*val)){
 			has = -1 ;
 		}
+	}
+	else if ((has == 0)&&is_identifier(name)&&is_global(c, obj)){
+		has = global_binding(c, name, val) ;
 	}
 	JS_FreeAtom(c, atom) ;
 	return has ;
@@ -2290,9 +2353,27 @@ static ugly_status js_set_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const ch
 	enter(r) ;
 	JSValue jv = from_val(ctx, r, v) ;
 	ugly_status st = UGLY_OK ;
-	if (JS_IsException(jv)||(JS_SetPropertyStr(r->c, obj, name, jv) < 0)){
+	JSValue binding = JS_UNDEFINED ;
+	JSAtom atom = JS_NewAtom(r->c, name) ;
+	if ((! JS_IsException(jv))&&is_identifier(name)&&is_global(r->c, obj)&&(JS_HasProperty(r->c, obj, atom) == 0)
+		&&global_binding(r->c, name, &binding)){
+		/* A global let (a const refuses, a TypeError): assigned by a function that names it. */
+		char src[300] ;
+		snprintf(src, sizeof(src), "(v) => { %s = v; }", name) ;
+		JSValue f = JS_Eval(r->c, src, strlen(src), "<globals>", JS_EVAL_TYPE_GLOBAL) ;
+		JSValue res = (JS_IsException(f) ? JS_EXCEPTION : JS_Call(r->c, f, JS_UNDEFINED, 1, &jv)) ;
+		if (JS_IsException(res)){
+			st = js_failure(ctx, r) ;
+		}
+		JS_FreeValue(r->c, res) ;
+		JS_FreeValue(r->c, f) ;
+		JS_FreeValue(r->c, jv) ;
+	}
+	else if (JS_IsException(jv)||(JS_SetPropertyStr(r->c, obj, name, jv) < 0)){
 		st = js_failure(ctx, r) ;
 	}
+	JS_FreeValue(r->c, binding) ;
+	JS_FreeAtom(r->c, atom) ;
 	return leave(r, st) ;
 }
 

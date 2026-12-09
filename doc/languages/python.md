@@ -30,6 +30,7 @@ list(squares)                                       # [1, 4, 9]
 |---|---|
 | `ugly.module(lang, name)` | imports a module of `lang` in this thread's runtime of it |
 | `ugly.eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
+| `ugly.globals(lang)` | a language's global namespace, its variables as members: `ugly.globals("perl5").x` is Perl's `$x`, `ugly.globals("js").words` a JS global (`let` and `const` too); `ugly.globals("python")` is `__main__`'s dict |
 | `ugly.configure(lang, key=value or [values])` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `ugly.opts(hint=..., context=...)` | call options other than keyword arguments, passed last |
 | `ugly.Proxy` | the type of every foreign value |

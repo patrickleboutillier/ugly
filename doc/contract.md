@@ -157,6 +157,19 @@ Modules are just handles. `ugly_rt_import("calc")` returns a handle with
 members, and v1's `call_function("calc::add")` becomes "get member `add`,
 then call it". `ugly_rt_globals` gives the global namespace.
 
+**A global namespace's members are its variables** (2026-12-09, found
+using ugly-repl): what a program of that language reads by a bare name.
+Lua's `_G` has its keys; Python's is `__main__`'s dict (the attached
+runtime's) or the runtime's own, a mapping, so its variables are entries;
+JS's `globalThis` has its properties, then its top-level `let` and `const`
+(which aren't properties: a name that isn't one is looked up as a global
+binding, and a `const` refuses to be set); Perl's `main::` has its nested
+packages and subs, then its variables by sigil (`$x` the scalar's value,
+`@x` and `%x` references to them; a bare name is the scalar when no sub or
+package has it). A scalar can be set, and is made if new; an array or hash
+changes through its elements or entries. Java, C# and Haskell have no
+globals (`UGLY_ERR_NOT_SUPPORTED`). Every binding has `globals(lang)`.
+
 **A handle's language** (libugly 2.9, 2026-12-08): `ugly_handle_rt`
 gives its home runtime, so `ugly_lang_name(ugly_rt_lang(rt))` is the
 language its value lives in ("c" for C callables and core lists and maps).
@@ -630,6 +643,10 @@ essay's "2N" becomes about N plus N thin API wrappers.
   - `ugly.module(lang, name)` gives a module of any language. It's not called
     `import` because that's a keyword in Python.
   - `ugly.eval(lang, code)` gives the value of code in any language.
+  - `ugly.globals(lang)` (2026-12-09, in every binding under its own
+    spelling) gives a language's global namespace, `ugly_rt_globals`, so
+    `ugly.globals("perl5").x` is Perl's `$x` (§2). JS and Perl refuse their
+    own (they have `globalThis` and `main::`), as their `module` does.
   - In Lua, `ugly.is_error(e)` and `ugly.is_proxy(x)`; in Python,
     `ugly.Error`, `ugly.Proxy` and `ugly.rethrow(e)`.
   - `ugly.language(p)` and `ugly.traits(p)` (libugly 2.9, in every
@@ -807,7 +824,7 @@ releases its handle reference.
 | null | `nil` | `None` | `null`, `undefined` (NULL goes in as `null`) | `undef` | `null` | `null` | `()`, `Nothing` |
 | int / double | integer / float subtypes | `int` (`TYPE` beyond int64) / `float`; no implicit str↔number or float→int | number: INT if integral and within ±2^53, else DOUBLE; INT beyond 2^53 goes in as `BigInt`, and a `BigInt` comes out as INT if it fits | IOK → INT, NOK → DOUBLE, POK → STRING (POK first on 5.36+: decision 10); booleans by `SvIsBOOL` (5.36+) or `PL_sv_yes`/`PL_sv_no`'s signature; an explicit `want` numifies only what `looks_like_number` | boxed integers and `BigInteger` (if it fits) → INT, `Double`/`Float` → DOUBLE; INT goes in as `Long`, and narrows to `int`/`short`/`byte` parameters when it fits; integers widen to DOUBLE | integers (`long`, `int`...; `ulong`, `BigInteger`, `Int128` if they fit) → INT, `double`/`float` → DOUBLE; INT goes in as `long`, and narrows to `int`, `short`... parameters when it fits; integers widen to DOUBLE; `decimal` is a handle | `Int` and the integer types / `Double`, `Float`; an INT goes in as any integer type it fits (never wrapped) or a `Double`; an `Integer` beyond int64 comes out as a box of its digits |
 | string vs bytes | strings are bytes: STRING if valid UTF-8, else BYTES | `str` / `bytes` | string (STRING if valid UTF-8, no lone surrogates) / `ArrayBuffer` | UTF-8 flag on → STRING; off → STRING if valid UTF-8, else BYTES; `want = STRING` decodes unflagged strings as Latin-1 (see decision 6) | `String`/`Character` / `byte[]`; strings are converted from UTF-16 by the plugin, not with JNI's modified UTF-8 | `string`/`char` / `byte[]`; converted strictly: invalid UTF-8 going in, or a lone surrogate coming out, is `TYPE` | `String`, `Text`, `Char` / `ByteString`; a `String` holding a lone surrogate is a box |
-| members | table string keys; metatable `__index`. Every table has MEMBERS, ELEMENTS and ENTRIES (every key); INSTANTIABLE if `t.new` is a function; type name from `__name` | `getattr`; a mapping's keys are its entries (any hashable key) | properties, own or inherited; a `Map`'s keys are its entries (any value, compared by SameValueZero), a plain object has none; type name is the constructor's name, `module` for a namespace | an object's keys (when it is a hash), then its methods; a hash's keys are its entries (string keys), an object's both; a package's subs and nested packages. Modules and classes are packages (`Ugly::Package`); `new` instantiates | public fields and methods, then bean getters (`getX`, `isX`); a `Map`'s keys are its entries (by `equals()`). Classes are imported by name; a class with a public constructor is INSTANTIABLE (`class`), else `module` | public fields, properties and methods; a dictionary's keys are its entries (`IDictionary`; an `ExpandoObject`'s are members too). Types are imported by full name, from loaded assemblies or the module path; a static class is a `module`, a type with a public constructor a `class` (INSTANTIABLE) | a module's exports, listed in an export module (`uglyModule`); a record's fields; a `Map`'s keys are its entries (converted to its key type, by `Ord`); read only (a mutable value a module makes may set them). Types aren't members; a data constructor is INSTANTIABLE (`new` calls it) |
+| members | table string keys; metatable `__index`. Every table has MEMBERS, ELEMENTS and ENTRIES (every key); INSTANTIABLE if `t.new` is a function; type name from `__name` | `getattr`; a mapping's keys are its entries (any hashable key) | properties, own or inherited; a `Map`'s keys are its entries (any value, compared by SameValueZero), a plain object has none; type name is the constructor's name, `module` for a namespace; the global object's are also its top-level `let` and `const` | an object's keys (when it is a hash), then its methods; a hash's keys are its entries (string keys), an object's both; a package's subs and nested packages, then its variables by sigil (`$x`, `@x`, `%x`; a bare name is the scalar after subs and packages; a scalar can be set). Modules and classes are packages (`Ugly::Package`); `new` instantiates | public fields and methods, then bean getters (`getX`, `isX`); a `Map`'s keys are its entries (by `equals()`). Classes are imported by name; a class with a public constructor is INSTANTIABLE (`class`), else `module` | public fields, properties and methods; a dictionary's keys are its entries (`IDictionary`; an `ExpandoObject`'s are members too). Types are imported by full name, from loaded assemblies or the module path; a static class is a `module`, a type with a public constructor a `class` (INSTANTIABLE) | a module's exports, listed in an export module (`uglyModule`); a record's fields; a `Map`'s keys are its entries (converted to its key type, by `Ord`); read only (a mutable value a module makes may set them). Types aren't members; a data constructor is INSTANTIABLE (`new` calls it) |
 | elements | sequence `1..#t`, shown 0-based | sequence protocol | arrays | arrays | arrays and `List`s | arrays and `IList`s | lists and tuples, read only and lazy |
 | iteration (§2) | every function, as `for v in f do`: a step is `f(nil, control)`, the first value until `nil`; tables aren't iterable. In Lua, `for v in ugly.iter(p) do` | what `iter()` takes; a step is `next()`. Proxies take part in `for`, `iter()` and `next()`; a foreign value its language doesn't iterate but with elements gets Python's sequence protocol | what `for...of` takes (`Symbol.iterator`); a step is `next()` until `done`; release calls `return()` if not done. Proxies take part in `for...of` and spread; a foreign value its language doesn't iterate but with elements iterates as an array-like | arrays (an `Ugly::Iterator` walking the indices) and objects with a `next` method, which are their own iterators; a step is `next` in list context, the empty list ending it. In Perl, `Ugly::iter($p)` gives such an object over a foreign iterable (or a foreign value with elements, walked by index), a Perl array, or an iterator itself: `while (my ($x) = $it->next)` | what for-each takes (`Iterable`, arrays), an `Iterator` (itself) and streams; a step is `hasNext()`/`next()`, batched once per 256 across JNI; release of a stream's iterator closes the stream. `ugly.Foreign` is an `Iterable<Object>`; a foreign value its language doesn't iterate but with elements is walked by index | what `foreach` takes (`IEnumerable`, `IEnumerator`); a step is `MoveNext()`; release of an enumerator `ugly_iter` gave calls `Dispose()`. `Ugly.Foreign` is an `IEnumerable<object?>` (`foreach`, LINQ), and becomes an `IEnumerable<T>` parameter; a foreign value its language doesn't iterate but with elements is walked by index | lists, lazily: a step forces one cell; a box declares it (`infoIter`). A foreign iterable that isn't a sequence is a lazy list where a list is wanted; `Ugly.toList`, `Ugly.iter`, `Ugly.next` |
 | stringification (§2) | `tostring`: STRING if valid UTF-8, else BYTES; a proxy's `tostring` is its language's | `str()`; a proxy's `str()` is its language's, its `repr()` stays the proxy's | `String()`; a proxy's `toString()` (so `String(p)`, templates) is its language's | `"$x"`, overloads included (STRING if valid UTF-8, else BYTES); a package is its name. A proxy's `""` is its language's, or `Ugly::Proxy(<handle>)` if it has none | `toString()`; `ugly.Foreign.toString()` is its language's | `ToString()`; `Ugly.Foreign.ToString()` is its language's | `show` (`NOT_SUPPORTED` without `Show`); `Ugly.toString` |
@@ -1181,6 +1198,14 @@ All of them are in the headers and covered by the conformance suite.
 - **The mock plugin** (`plugins/mock/`) is a small language written in C,
   with lenient, Perl-like conversions. It implements every rule of
   `ugly_plugin.h` and every conformance fixture.
+- **Globals by name** (2026-12-09, found using ugly-repl): a global
+  namespace's members are its variables (§2), so `ugly.globals(lang)`
+  reads another language's variable without code: `pl.clean` in place of
+  `ugly.eval("perl5", "$clean")`. Two plugins changed: JS's global object
+  reaches its top-level `let` and `const`, and Perl's packages have their
+  variables by sigil. Writing it found that Perl missed a sub perl keeps
+  in its stash as a bare code reference (5.22+, `sub f {}` in `main::`):
+  `invoke` and member reads on a package didn't see it.
 - **What Haskell made explicit** (2026-11-26). Haskell needed no change to
   the core or the plugin ABI, but it broke four assumptions the contract had
   made without stating them. Each is now stated where it belongs:

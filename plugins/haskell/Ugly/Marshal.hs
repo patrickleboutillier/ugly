@@ -25,7 +25,7 @@ module Ugly.Marshal
   , foreignEntry, foreignSetEntry, foreignDeleteEntry, foreignEntryCount, foreignEntryKeys
   , throwConv
     -- * The binding
-  , attach, detach, moduleIn, evalIn
+  , attach, detach, moduleIn, globalsIn, evalIn
   ) where
 
 import Control.DeepSeq (force)
@@ -638,6 +638,16 @@ moduleIn lang name = bound $ do
   rt <- runtimeOf ctx lang
   h <- withUtf8 name $ \n -> alloca $ \hp -> do
     st <- c_ugly_rt_import ctx rt n hp
+    if st /= ok then failed ctx st else peek hp
+  handleValue ctx h
+
+-- | A language's global namespace: ugly.globals(lang).
+globalsIn :: String -> IO Value
+globalsIn lang = bound $ do
+  ctx <- currentCtx
+  rt <- runtimeOf ctx lang
+  h <- alloca $ \hp -> do
+    st <- c_ugly_rt_globals ctx rt hp
     if st /= ok then failed ctx st else peek hp
   handleValue ctx h
 

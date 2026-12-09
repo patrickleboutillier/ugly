@@ -104,5 +104,6 @@ static unsafe class Core {
     [DllImport(L)] public static extern Status ugly_new_opts(nint ctx, ulong h, Val* args, nuint n, Opts* opts, ulong* o);
     [DllImport(L)] public static extern Status ugly_rt_get(nint ctx, byte* lang, nint* o);
     [DllImport(L)] public static extern Status ugly_rt_import(nint ctx, nint rt, byte* name, ulong* o);
+    [DllImport(L)] public static extern Status ugly_rt_globals(nint ctx, nint rt, ulong* o);
     [DllImport(L)] public static extern Status ugly_rt_eval(nint ctx, nint rt, byte* code, nuint len, Kind want, Val* o);
 }
