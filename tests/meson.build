@@ -134,6 +134,8 @@ if binding_dirs.has_key('python') and binding_dirs.has_key('lua')
   env.prepend('PYTHONPATH', binding_dirs['python'])
   test('binding-python', pyinst, args: files('python' / 'test_binding.py'), protocol: 'tap', env: env,
     suite: 'bindings', depends: plugins + bindings)
+  test('binding-python-thread', pyinst, args: files('python' / 'test_binding_thread.py'), protocol: 'tap', env: env,
+    suite: 'bindings', depends: plugins + bindings)
 
   if binding_dirs.has_key('js') and is_variable('qjs_exe')
     env = environment(test_env_vars)

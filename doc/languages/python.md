@@ -38,7 +38,7 @@ list(squares)                                       # [1, 4, 9]
 | `ugly.rethrow(e)` | raises a foreign exception object again, keeping its identity |
 
 The binding attaches to the running interpreter at import, and tears down
-at exit (`atexit`).
+at exit (`atexit`), whichever thread imported it first.
 
 ## Foreign values in Python
 

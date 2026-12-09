@@ -42,8 +42,6 @@ fixing them.
 
 ### Smaller
 
-- [ ] **Python binding imported first on another thread:** teardown
-  (`atexit`, on the main thread) does nothing.
 - [ ] **Perl:** a string once used as a number goes out as a number (IOK
   before POK): a design call, or a pitfall for the guide.
 - [ ] **Core:** deleting a shared any-thread runtime can race with a
@@ -344,7 +342,9 @@ contract and in the pull requests.
   several threads at once is safe; it locks, and the attaching thread
   detaches, after the others, with its own ctx; before, the last thread
   out tore down with the first one's ctx, which the core refused, leaking
-  it all. `withUgly` runs in a bound thread.
+  it all. `withUgly` runs in a bound thread. Python: the binding imported
+  first on another thread tears down at exit anyway (Python's runtime is
+  deleted with the main thread's ctx; it did nothing).
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls
