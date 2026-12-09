@@ -57,9 +57,17 @@ A foreign value is a proxy object, one per value (`===` is identity).
 - `String(p)`, `` `${p}` `` and `p.toString()` give the foreign language's
   stringification (Python's `str()`, Lua's `tostring`); a value it has none
   for is `[object ugly.Proxy]`.
-- A proxy's prototype holds only those two (`[Symbol.iterator]`,
-  `toString`); its own members come first, so a Java object's `toString`
-  is Java's. A foreign sequence's prototype then inherits
+- `JSON.stringify(p)` gives what the value holds, through the proxy's
+  `toJSON`: a foreign sequence is an array (a Python list, a Perl array),
+  a keyed collection an object of its entries (a dict, a Perl hash), by
+  key, so a member doesn't hide one (a dict's `"items"`), and a key that
+  isn't a string or a number is left out. A Lua table is an array when its
+  entries are its elements (`{10, 20}`), an object by key otherwise
+  (`{10, n = 1}` is `{"1":10,"n":1}`). Any other value is its members,
+  methods left out as JSON leaves out functions.
+- A proxy's prototype holds only those three (`[Symbol.iterator]`,
+  `toString`, `toJSON`); its own members come first, so a Java object's
+  `toString` is Java's. A foreign sequence's prototype then inherits
   `Array.prototype` (below).
 - **A foreign keyed collection** (a dict, a table, a hash) reads as an
   object does: `p.k` and `p["k"]` are the member of that name, then the

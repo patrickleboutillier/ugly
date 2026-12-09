@@ -170,6 +170,15 @@ ok(lt.n === 1 && lt.map(x => x + 1).join(",") === "11,21", "a Lua table: its ent
 ok(lt[0] === 10 && ugly.entry(lt, 1) === 10, "decision 26: lt[0] is a Lua table's first element, ugly.entry(lt, 1) its key 1");
 ok(ugly.eval("python", "{'a': 1}").map === undefined, "a foreign value that isn't a sequence has no map");
 
+// JSON.stringify: toJSON gives a sequence as an array and a keyed collection's entries as an object.
+ok(JSON.stringify(ugly.eval("python", "[1, (2, 'x'), None]")) === '[1,[2,"x"],null]', "JSON: a Python list and tuple are arrays");
+ok(JSON.stringify(ugly.eval("python", "{'items': 1, 'b': [2, {'c': 3}], 4: 'four', (5,): 'left out'}"))
+	=== '{"4":"four","items":1,"b":[2,{"c":3}]}', "JSON: a dict is its entries, a member doesn't hide one (items), a tuple key is left out");
+ok(JSON.stringify(ugly.eval("lua", "return { 10, 20 }")) === "[10,20]" && JSON.stringify(ugly.eval("lua", "return { 10, n = 1 }")) === '{"1":10,"n":1}',
+	"JSON: a Lua table is an array when its entries are its elements, an object by key otherwise");
+ok(JSON.stringify(ugly.eval("python", "type('P', (), {'a': 1, 'm': lambda s: 0})()")) === '{"a":1}', "JSON: an object is its members, its methods left out");
+ok(JSON.stringify({ k: ugly.eval("python", "[1, 2]") }, null, 1) === '{\n "k": [\n  1,\n  2\n ]\n}', "JSON: nested in a JS object, indented");
+
 // delete p.k removes the foreign member; an element isn't deleted (a foreign sequence has no holes).
 const fdict = ugly.eval("lua", "return { a = 1, b = 2 }");
 const deleted = delete fdict.a;

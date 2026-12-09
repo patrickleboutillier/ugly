@@ -1485,6 +1485,77 @@ static JSValue proxy_to_string(JSContext *c, JSValueConst this_val, int argc, JS
 }
 
 
+static JSValue api_entries(JSContext *c, JSValueConst this_val, int argc, JSValueConst *argv) ;
+
+/*
+ * proxy.toJSON(), so JSON.stringify sees what the value holds: a sequence
+ * as an array of its elements; a keyed collection as an object of its
+ * entries, by key (a member doesn't hide one: a dict's "items"), keys that
+ * aren't a string or a number left out. A value with both (a Lua table) is
+ * an array when its entries are its elements (as many of each), an object
+ * otherwise. Anything else is itself, its members as properties.
+ */
+static JSValue proxy_to_json(JSContext *c, JSValueConst this_val, int argc, JSValueConst *argv){
+	(void)argc ; (void)argv ;
+	jsproxy *p = proxy_of(this_val) ;
+	ugly_ctx *ctx = need_ctx(c) ;
+	if ((p == NULL)||(ctx == NULL)){
+		return (ctx == NULL ? JS_EXCEPTION : JS_ThrowTypeError(c, "ugly: not a proxy")) ;
+	}
+	int64_t len = 0, count = 0 ;
+	if (p->traits & UGLY_TRAIT_ELEMENTS){
+		ugly_status st = ugly_length(ctx, p->h, &len) ;
+		if (st != UGLY_OK){
+			return throw_ugly(c, ctx, st) ;
+		}
+		if ((p->traits & UGLY_TRAIT_ENTRIES)&&((st = ugly_entry_count(ctx, p->h, &count)) != UGLY_OK)){
+			return throw_ugly(c, ctx, st) ;
+		}
+	}
+	if ((p->traits & UGLY_TRAIT_ENTRIES)&&(! ((p->traits & UGLY_TRAIT_ELEMENTS)&&(count == len)))){
+		JSValue pairs = api_entries(c, JS_UNDEFINED, 1, &this_val) ;
+		if (JS_IsException(pairs)){
+			return pairs ;
+		}
+		JSValue obj = JS_NewObject(c) ;
+		int64_t n = 0, i ;
+		JSValue length = JS_GetPropertyStr(c, pairs, "length") ;
+		JS_ToInt64(c, &n, length) ;
+		JS_FreeValue(c, length) ;
+		for (i = 0 ; (i < n)&&(! JS_IsException(obj)) ; i++){
+			JSValue pair = JS_GetPropertyUint32(c, pairs, (uint32_t)i) ;
+			JSValue k = JS_GetPropertyUint32(c, pair, 0) ;
+			if (JS_IsString(k)||JS_IsNumber(k)){
+				JSAtom a = JS_ValueToAtom(c, k) ;
+				if ((a == JS_ATOM_NULL)||(JS_SetProperty(c, obj, a, JS_GetPropertyUint32(c, pair, 1)) < 0)){
+					JS_FreeValue(c, obj) ;
+					obj = JS_EXCEPTION ;
+				}
+				JS_FreeAtom(c, a) ;
+			}
+			JS_FreeValue(c, k) ;
+			JS_FreeValue(c, pair) ;
+		}
+		JS_FreeValue(c, pairs) ;
+		return obj ;
+	}
+	if (! (p->traits & UGLY_TRAIT_ELEMENTS)){
+		return JS_DupValue(c, this_val) ;
+	}
+	JSValue arr = JS_NewArray(c) ;
+	int64_t i ;
+	for (i = 0 ; i < len ; i++){
+		ugly_val v = ugly_null() ;
+		JSValue x = result(c, ctx, ugly_get_index(ctx, p->h, i, UGLY_ANY, &v), &v) ;
+		if (JS_IsException(x)||(JS_SetPropertyInt64(c, arr, i, x) < 0)){
+			JS_FreeValue(c, arr) ;
+			return JS_EXCEPTION ;
+		}
+	}
+	return arr ;
+}
+
+
 static JSClassExoticMethods proxy_exotic = {
 	.get_own_property = proxy_get_own_property,
 	.get_own_property_names = proxy_get_own_property_names,
@@ -2830,15 +2901,16 @@ static void setup(jsrt *r){
 	r->iterator = JS_ValueToAtom(c, iterator) ;
 	JS_FreeValue(c, iterator) ;
 
-	/* The proxies' prototype (a foreign value has no JS methods): iteration and toString. */
+	/* The proxies' prototype (a foreign value has no JS methods): iteration, toString and toJSON. */
 	JSValue proto = JS_NewObjectProto(c, JS_NULL) ;
 	JS_SetProperty(c, proto, r->iterator, JS_NewCFunction(c, proxy_iterate, "[Symbol.iterator]", 0)) ;
 	JS_SetPropertyStr(c, proto, "toString", JS_NewCFunction(c, proxy_to_string, "toString", 0)) ;
+	JS_SetPropertyStr(c, proto, "toJSON", JS_NewCFunction(c, proxy_to_json, "toJSON", 1)) ;
 	JS_SetClassProto(c, proxy_class, JS_DupValue(c, proto)) ;
 	JS_SetClassProto(c, proxy_fn_class, proto) ;
 
 	/*
-	 * A sequence's (ELEMENTS): the same two, then Array.prototype, so
+	 * A sequence's (ELEMENTS): the same three, then Array.prototype, so
 	 * xs.map(f), filter, slice, join... work as on any array-like, through
 	 * length and indexes. Its own members still come first (a Java List's
 	 * indexOf is Java's), and push, pop, shift, unshift and splice are
@@ -2849,6 +2921,7 @@ static void setup(jsrt *r){
 	r->seq_proto = JS_NewObjectProto(c, array_proto) ;
 	JS_SetProperty(c, r->seq_proto, r->iterator, JS_NewCFunction(c, proxy_iterate, "[Symbol.iterator]", 0)) ;
 	JS_SetPropertyStr(c, r->seq_proto, "toString", JS_NewCFunction(c, proxy_to_string, "toString", 0)) ;
+	JS_SetPropertyStr(c, r->seq_proto, "toJSON", JS_NewCFunction(c, proxy_to_json, "toJSON", 1)) ;
 	JSValue spreadable = JS_GetPropertyStr(c, symbol, "isConcatSpreadable") ;
 	JSAtom spreadable_atom = JS_ValueToAtom(c, spreadable) ;
 	JS_SetProperty(c, r->seq_proto, spreadable_atom, JS_TRUE) ;
