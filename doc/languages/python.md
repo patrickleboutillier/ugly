@@ -33,6 +33,7 @@ list(squares)                                       # [1, 4, 9]
 | `ugly.configure(lang, key=value or [values])` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `ugly.opts(hint=..., context=...)` | call options other than keyword arguments, passed last |
 | `ugly.Proxy` | the type of every foreign value |
+| `ugly.Method` | the type of `p.m`, a method bound to its foreign value (`__self__`, `__name__`) |
 | `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"lua"`), and what it supports as a frozenset (`{"elements", "entries", "members"}`); `TypeError` for a Python value |
 | `ugly.Error` | an error from another language: `.type`, `.message`, `.language`, `.payload` |
 | `ugly.rethrow(e)` | raises a foreign exception object again, keeping its identity |
@@ -67,7 +68,12 @@ proxies hash).
   there unless the value has a member of that name itself, which comes
   first (a JS array's own `pop`). A sequence its language can't resize
   refuses (a Haskell list, a Java array).
-- `p.m(x)` invokes `m` with the foreign language's receiver rules. A member
+- `p.m(x)` invokes `m` with the foreign language's receiver rules. `p.m`
+  is an `ugly.Method` bound to `p` (`<ugly method m of <ugly.Proxy Object>>`).
+  A name that isn't a member is a method too, because `invoke` reaches what
+  a member lookup doesn't (a Haskell module's function of the value's
+  type), so `p.nosuch` is a method and calling it is what fails;
+  `hasattr(p, name)` is always true. A member
   that is a class stays the class, so `mod.Point.origin` is its member; one
   that is callable too (a JS function, which is also a constructor) is
   still called on its owner, so `this` is right.

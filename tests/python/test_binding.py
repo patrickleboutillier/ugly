@@ -509,6 +509,23 @@ table["count"] = 99
 ok(table["count"] == 99 and table.count() == 4 and len(table) == 4 and sorted(map(str, table)) == ["3", "count", "one", "two"],
     f"p['count'] is the entry, p.count() the method; iterating gives the keys: {sorted(map(str, table))}")
 
+# p.m is an ugly.Method bound to p, whether m is a member, a list's or dict's method, or not there at all.
+obj = ugly.eval("lua", "return { f = function(x) return x + 1 end }")
+ok(isinstance(obj.f, ugly.Method) and obj.f.__self__ is obj and obj.f.__name__ == "f" and obj.f(1) == 2
+    and repr(obj.f) == "<ugly method f of <ugly.Proxy table>>", f"a method: {obj.f!r}")
+ok(repr(table.append) == "<ugly method append of <ugly.Proxy table>>" and repr(table.keys) == "<ugly method keys of <ugly.Proxy table>>",
+    "a list's and a dict's method name themselves")
+try:
+    table.get("count", default=1)
+    ok(False, "a dict's method takes no keyword arguments")
+except TypeError as e:
+    ok("get() takes no keyword arguments" in str(e), f"a dict's method takes no keyword arguments: {e}")
+try:
+    obj.nosuch()
+    ok(False, "a method that isn't there fails when called")
+except ugly.Error as e:
+    ok(isinstance(obj.nosuch, ugly.Method), f"a method that isn't there is one until called: {e.type}")
+
 # A JS Map is a keyed collection: its keys are any value, and its methods are still its members.
 if "js" in built:
     m = ugly.eval("js", "new Map([['one', 1], [3, 'three'], ['get', 'an entry']])")
