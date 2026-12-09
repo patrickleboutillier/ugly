@@ -353,6 +353,9 @@ contract and in the pull requests.
   is an `ugly.Method` whose repr names it, not `<built-in method method of
   tuple object>`; a name that isn't a member still is one, as Haskell's
   module functions and the mock's methods are reached only by `invoke`.
+  ugly-repl: `--quiet` shows a session's results without its lines, and a
+  blank line ends a Python block in a session (it was skipped as a comment,
+  so a `def` swallowed the next line).
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls

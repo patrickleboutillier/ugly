@@ -1,0 +1,6 @@
+# --quiet shows the results only: not this comment, nor the lines.
+py> def double(x):
+    return x * 2
+
+lua> 21
+py> double(_)

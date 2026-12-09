@@ -27,8 +27,9 @@ build tree's paths in it (the plugins, the Python binding, ghc and the
 package 'ugly'). This script itself takes them from the environment
 (UGLY_PLUGIN_PATH, PYTHONPATH, UGLY_REPL_GHC, UGLY_REPL_HS_PACKAGE_DB).
 A file of lines (or a pipe) is run as a session, a line naming its own
-language as js> ... does; --strict stops at the first error, with status 1.
-tour.txt is one.
+language as js> ... does. Each line is shown before its result, as on
+screen; --quiet shows only the results (and errors), and --strict stops at
+the first error, with status 1. tour.txt is one.
 
 A call into another language can't be interrupted: Ctrl-C reaches Python
 when the call returns, so hs> sum [1..] runs until the process is killed.
@@ -625,6 +626,7 @@ def is_comment(line):
 
 def main(argv):
     strict = "--strict" in argv
+    quiet = "--quiet" in argv
     files = [a for a in argv if not a.startswith("--")]
     src = open(files[0]) if files else sys.stdin
     interactive = src.isatty()
@@ -648,11 +650,14 @@ def main(argv):
 
         def input_fn(prompt):
             line = next(lines)          # StopIteration ends the session
-            while is_comment(line):
-                print(line)
+            cont = (prompt == session.prompt(cont=True))
+            while is_comment(line) and not (cont and not line.strip()):     # a blank line ends a Python block
+                if not quiet:
+                    print(line)
                 line = next(lines)
-            named = not line.startswith(":") and session.target(line)[1] != line
-            print(line if named else prompt + line)
+            if not quiet:
+                named = not line.startswith(":") and session.target(line)[1] != line
+                print(line if named else prompt + line)
             return line
     try:
         while True:

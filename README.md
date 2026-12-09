@@ -143,6 +143,12 @@ lines. The prompt is a Python program using the Python binding. Run
 [tour.txt](examples/repl/tour.txt) is a session through all seven, run as
 a test.
 
+A file of lines (`ugly-repl session.txt`, or `ugly-repl < session.txt`) runs
+as a session: each line is shown before its result, as on screen, and a
+line starting with `# ` is a comment, shown but not run. `--quiet` shows only
+the results and errors, and `--strict` stops at the first error, with
+status 1.
+
 ### I wish I could do X in Y like you can in Z
 
 Every language has something the others envy. With UGLY you don't port it,
