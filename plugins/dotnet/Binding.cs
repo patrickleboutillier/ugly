@@ -61,6 +61,17 @@ public static unsafe class Interop {
         return Foreign.Of(h);
     }
 
+    /** Language 'lang''s global namespace (Lua's _G, Python's __main__, JS's globalThis, Perl's main::): its variables are members. */
+    public static Foreign Globals(string lang) {
+        Binding.Ensure();
+        nint ctx = Ops.Ctx();
+        nint rt = Ops.Runtime(ctx, lang);
+        ulong h;
+        Status st = Core.ugly_rt_globals(ctx, rt, &h);
+        if (st != Status.Ok) Errors.Throw(ctx, st);
+        return Foreign.Of(h);
+    }
+
     /** Evaluates code in language 'lang' (if it can). */
     public static object? Eval(string lang, string code) {
         Binding.Ensure();

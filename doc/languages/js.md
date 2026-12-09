@@ -26,6 +26,7 @@ date.isoformat(); date.year;                              // "2026-11-25", 2026
 |---|---|
 | `ugly.module(lang, name)` | imports a module of `lang` in this thread's runtime of it |
 | `ugly.eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
+| `ugly.globals(lang)` | another language's global namespace, its variables as members: `ugly.globals("perl5").x` (or `.$x`) is Perl's `$x`, `ugly.globals("python").n` a Python global; JS's own is `globalThis` |
 | `ugly.configure(lang, { key: value or [ ... ] })` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `ugly.kw({ name: value })` | keyword arguments, passed last |
 | `ugly.opts({ hint: ..., context: ... })` | other call options (strings), passed last (beside a `kw`, in either order) |
@@ -159,7 +160,12 @@ for (const x of itertools.count(1)) {      // an infinite Python iterator
 
 `ugly_rt_import` loads an ES module: `<name>.js` from the module path
 (`UGLY_JS_PATH`, or the `path` option); `"ugly"` is built in.
-`ugly_rt_globals` is `globalThis`, and `eval` evaluates a script.
+`ugly_rt_globals` is `globalThis`, and `eval` evaluates a script. Its
+members are the global variables, top-level `let` and `const` included,
+though they aren't properties of `globalThis`: a name that isn't a property
+is looked up as a global binding. So `ugly.globals("js").words` reads
+`const words = ...` from Python, setting a `let` assigns it, and setting a
+`const` is a `TypeError`.
 
 ## Errors
 

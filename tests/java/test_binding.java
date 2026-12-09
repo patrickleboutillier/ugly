@@ -13,7 +13,7 @@ import ugly.Ugly;
  * when UGLY tears down at JVM exit.
  */
 public class test_binding {
-	static final int PLAN = 68;
+	static final int PLAN = 69;
 	static int count = 0;
 
 	static void ok(boolean cond, String what){
@@ -86,6 +86,14 @@ public class test_binding {
 			boolean refused = false;
 			try { Ugly.language("not foreign"); } catch (IllegalArgumentException e){ refused = true; }
 			ok(refused && "lua".equals(t.language()), "Ugly.language of a Java value: IllegalArgumentException");
+		});
+
+		check("globals", () -> {
+			Ugly.eval("lua", "shared_x = 42");
+			Foreign g = (Foreign)Ugly.globals("lua");
+			g.set("shared_y", 7);
+			ok(Long.valueOf(42).equals(g.get("shared_x")) && Long.valueOf(7).equals(Ugly.eval("lua", "shared_y")),
+				"Ugly.globals(\"lua\"): Lua's globals as members, read and set");
 		});
 
 		check("callbacks", () -> {

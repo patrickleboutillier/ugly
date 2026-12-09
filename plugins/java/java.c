@@ -1061,6 +1061,21 @@ static jobject JNICALL n_module(JNIEnv *env, jclass cls, jstring lang, jstring n
 }
 
 
+/* Ugly.globals(lang): another language's global namespace. */
+static jobject JNICALL n_globals(JNIEnv *env, jclass cls, jstring lang){
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	ugly_rt *rt = (ctx != NULL ? other(env, ctx, lang) : NULL) ;
+	if (rt == NULL){
+		return NULL ;
+	}
+	ugly_handle h = UGLY_NO_HANDLE ;
+	ugly_status st = ugly_rt_globals(ctx, rt, &h) ;
+	ugly_val v = ugly_hval(h) ;
+	return native_result(env, ctx, st, &v) ;
+}
+
+
 static jobject JNICALL n_eval(JNIEnv *env, jclass cls, jstring lang, jstring code){
 	(void)cls ;
 	ugly_ctx *ctx = native_ctx(env) ;
@@ -1137,6 +1152,7 @@ static JNINativeMethod natives[] = {
 	{ "release", "(J)V", (void *)n_release },
 	{ "freeError", "(J)V", (void *)n_free_error },
 	{ "module", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;", (void *)n_module },
+	{ "globals", "(Ljava/lang/String;)Ljava/lang/Object;", (void *)n_globals },
 	{ "eval", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;", (void *)n_eval },
 	{ "configure", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", (void *)n_configure },
 	{ "iter", "(J)Ljava/lang/Object;", (void *)n_iter },

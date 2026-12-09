@@ -240,6 +240,7 @@ public final class Foreign implements Iterable<Object> {
 	static native void release(long h);
 	static native void freeError(long err);
 	static native Object module(String lang, String name);
+	static native Object globals(String lang);
 	static native Object eval(String lang, String code);
 	static native void configure(String lang, String key, String value);
 	static native Object iter(long h);

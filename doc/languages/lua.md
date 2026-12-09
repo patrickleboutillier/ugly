@@ -30,6 +30,7 @@ print(ugly.is_proxy(t), t.a)                         --> true   1
 |---|---|
 | `ugly.module(lang, name)` | imports a module of `lang` in this thread's runtime of it |
 | `ugly.eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
+| `ugly.globals(lang)` | a language's global namespace, its variables as members: `ugly.globals("perl5").x` is Perl's `$x`, `ugly.globals("python").n` a Python global; `ugly.globals("lua")` is `_G` |
 | `ugly.configure(lang, { key = value or { ... } })` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `ugly.kw{ name = value }` | keyword arguments, passed last |
 | `ugly.opts{ hint = ..., context = ... }` | other call options, passed last (beside a `kw`, in either order) |

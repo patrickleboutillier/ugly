@@ -5,7 +5,7 @@
 using Ugly;
 
 static class TestBinding {
-    const int Plan = 51;
+    const int Plan = 52;
     static int count;
     static readonly HashSet<string> langs = new((Environment.GetEnvironmentVariable("UGLY_TEST_LANGS") ?? "").Split(','));
 
@@ -59,6 +59,14 @@ static class TestBinding {
             bool refused = false;
             try { Interop.Language("not foreign"); } catch (ArgumentException) { refused = true; }
             Ok(refused && t.Language == "lua", "Interop.Language of a C# value: ArgumentException");
+        });
+
+        Check("globals", 1, ["lua"], () => {
+            Interop.Eval("lua", "shared_x = 42");
+            Foreign g = Interop.Globals("lua");
+            g.Set("shared_y", 7);
+            Ok(Equals(g.Get("shared_x"), 42L) && Equals(Interop.Eval("lua", "shared_y"), 7L),
+                "Interop.Globals(\"lua\"): Lua's globals as members, read and set");
         });
 
         Check("callbacks", 1, ["lua"], () => {

@@ -28,6 +28,12 @@ my $pylist = Ugly::eval("python", "[1, 2]") ;
 ok(Ugly::language($pylist) eq 'python' && join(',', Ugly::traits($pylist)) eq 'members,elements,iterable',
 	"Ugly::language and Ugly::traits of a Python list: python, " . join(',', Ugly::traits($pylist))) ;
 ok(! eval { Ugly::language([1, 2]) ; 1 } && $@ =~ /not a foreign value/, "Ugly::language of a Perl array: dies, it isn't foreign") ;
+# Ugly::globals($lang): a language's global namespace, its variables its members.
+Ugly::eval("python", "shared_x = 42") ;
+my $pyg = Ugly::globals("python") ;
+$pyg->{shared_y} = 7 ;
+ok($pyg->{shared_x} == 42 && Ugly::eval("python", "shared_y") == 7, "Ugly::globals('python'): its globals, read and set") ;
+ok(! eval { Ugly::globals("perl5") ; 1 } && $@ =~ /Perl itself/, "Ugly::globals('perl5'): dies, Perl has main::") ;
 my $text = "h\x{e9}llo" ;
 utf8::upgrade($text) ;
 ok($py->echo($text) eq $text, "a character string goes to Python and back") ;

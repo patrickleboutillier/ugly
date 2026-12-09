@@ -19,7 +19,7 @@
 -- arguments and results: 'toValue' (ToUgly) and 'fromValue' (FromUgly).
 module Ugly
   ( -- * A Haskell program as the host
-    withUgly, module_, eval
+    withUgly, module_, globals, eval
     -- * Values
   , Value (..), Foreign, ToUgly (..), FromUgly, toValue, fromValue
     -- * Operations on a foreign value
@@ -72,6 +72,16 @@ module_ lang name = do
   case v of
     VForeign f -> return f
     _ -> throwIO (ErrorCall ("ugly: " ++ lang ++ " module " ++ name ++ " isn't a foreign value"))
+
+-- | Another language's global namespace (Lua's _G, Python's __main__,
+-- JS's globalThis, Perl's main::): ugly.globals(lang). Its variables are
+-- its members: @get g "x"@.
+globals :: String -> IO Foreign
+globals lang = do
+  v <- globalsIn lang
+  case v of
+    VForeign f -> return f
+    _ -> throwIO (ErrorCall ("ugly: " ++ lang ++ "'s globals aren't a foreign value"))
 
 -- Results: every operation returns the type its caller wants ('FromUgly':
 -- a [Int], a String, a Foreign, or the Value itself), converted as an

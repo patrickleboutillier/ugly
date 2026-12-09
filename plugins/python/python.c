@@ -1645,6 +1645,29 @@ static PyObject *mod_module(PyObject *mod, PyObject *args){
 }
 
 
+/* ugly.globals(lang): a language's global namespace (Lua's _G, JS's globalThis, Perl's main::, Python's __main__ dict). */
+static PyObject *mod_globals(PyObject *mod, PyObject *args){
+	(void)mod ;
+	const char *lang ;
+	if (! PyArg_ParseTuple(args, "s:globals", &lang)){
+		return NULL ;
+	}
+	ugly_ctx *ctx = need_ctx() ;
+	if (ctx == NULL){
+		return NULL ;
+	}
+	ugly_rt *rt ;
+	ugly_status st = OUT(ugly_rt_get(ctx, lang, &rt)) ;
+	if (st != UGLY_OK){
+		return raise_ugly(ctx, st) ;
+	}
+	ugly_handle h ;
+	st = OUT(ugly_rt_globals(ctx, rt, &h)) ;
+	ugly_val v = ugly_hval(h) ;
+	return result(ctx, st, &v) ;
+}
+
+
 /* ugly.eval(lang, code): the value of code in any language. */
 static PyObject *mod_eval(PyObject *mod, PyObject *args){
 	(void)mod ;
@@ -1782,6 +1805,7 @@ static PyMethodDef mod_methods[] = {
 	{ "configure", (PyCFunction)(void (*)(void))mod_configure, METH_VARARGS | METH_KEYWORDS,
 		"configure(lang, path=..., ...): options for lang, before its first use." },
 	{ "module", mod_module, METH_VARARGS, "module(lang, name): a module of any language." },
+	{ "globals", mod_globals, METH_VARARGS, "globals(lang): a language's global namespace." },
 	{ "eval", mod_eval, METH_VARARGS, "eval(lang, code): the value of code in any language." },
 	{ "rethrow", mod_rethrow, METH_O, "Raise e again; a foreign exception object keeps its identity." },
 	{ "language", mod_language, METH_O, "language(p): the language a foreign value lives in." },

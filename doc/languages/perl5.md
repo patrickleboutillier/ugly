@@ -29,6 +29,7 @@ use Ugly java => { 'java.util.HashMap' => 'HashMap' } ;   # or name the package 
 |---|---|
 | `Ugly::module($lang, $name)` | a module of `$lang`, as a proxy (no package) |
 | `Ugly::eval($lang, $code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
+| `Ugly::globals($lang)` | another language's global namespace, its variables as members: `Ugly::globals('python')->{n}`, `Ugly::globals('js')->{words}`; Perl's own is `main::` |
 | `Ugly::configure($lang => { key => value or [ ... ] }, ...)` | options for a language that hasn't started: in a `BEGIN` block, before `use Ugly LANG => ...` starts it |
 | `Ugly::invoke($p, $name, @args)` | invokes a method by name, whatever the name (`isa`, `DOES` and `VERSION` are Perl's own on a proxy) |
 | `Ugly::kw(name => value, ...)` | keyword arguments, passed last |
@@ -95,6 +96,14 @@ method of any name, those included.
 - An array has elements. A code ref is callable.
 - Modules and classes are packages (`Ugly::Package` objects): their members
   are subs and nested packages, and `new` instantiates.
+- A package's variables are members too, by their sigils: `$x` is the
+  scalar's value, `@x` and `%x` references to the array and the hash. A
+  bare name is the scalar when no sub or nested package has it. So from
+  Python, `ugly.globals("perl5").clean` (or `["$clean"]` in JS) is
+  `$main::clean`. A scalar can be set (it's made if it's new); an array
+  or a hash changes through its elements or entries, not as a whole. Use
+  `our` or no declaration for a variable meant to be read this way: a
+  `my` variable isn't the package's.
 - `invoke` passes the invocant for an object, and none for a package's
   function.
 - Arrays are iterable, and so are objects with a `next` method, which are

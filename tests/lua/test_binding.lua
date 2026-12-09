@@ -66,6 +66,12 @@ local pt = ugly.traits(pd)
 ok(ugly.language(pd) == "python" and pt.entries and pt.members and not pt.elements,
 	"ugly.language and ugly.traits of a Python dict: python, { entries, members, iterable }")
 ok(not pcall(ugly.language, {}), "ugly.language of a Lua table: an error, it isn't foreign")
+-- ugly.globals(lang): a language's global namespace, its variables its members.
+ugly.eval("python", "shared_x = 42")
+local pyg = ugly.globals("python")
+pyg.shared_y = 7
+ok(pyg.shared_x == 42 and ugly.eval("python", "shared_y") == 7 and rawequal(ugly.globals("lua"), _G),
+	"ugly.globals: Python's globals as members, read and set; Lua's own is _G")
 
 -- Python code using Lua through its own ugly module, reaching back into this very interpreter.
 ok(ugly.eval("python", "__import__('ugly').module('lua', 'string').upper('abc')") == "ABC",

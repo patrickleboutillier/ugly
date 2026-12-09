@@ -24,6 +24,22 @@ ok(ugly.language(pyList) === "python" && ugly.traits(pyList).join(",") === "memb
 let notForeign = false;
 try { ugly.language([1, 2]); } catch (e) { notForeign = e instanceof TypeError; }
 ok(notForeign, "ugly.language of a JS array: TypeError, it isn't foreign");
+// ugly.globals(lang): a language's global namespace, its variables its members.
+ugly.eval("python", "shared_x = 42");
+const pyg = ugly.globals("python");
+pyg.shared_y = 7;
+ok(pyg.shared_x === 42 && ugly.eval("python", "shared_y") === 7 && ugly.globals("lua").string.upper("a") === "A",
+	"ugly.globals: Python's and Lua's globals as members, read and set");
+let ownGlobals = false;
+try { ugly.globals("js"); } catch (e) { ownGlobals = e instanceof TypeError; }
+ok(ownGlobals, "ugly.globals('js'): a TypeError, JS has globalThis");
+if ((std.getenv("UGLY_TEST_LANGS") || "").split(",").includes("perl5")) {
+	ugly.eval("perl5", "our $jx = 'perl'; our %jh = (k => 'v')");
+	const pl = ugly.globals("perl5");
+	ok(pl.jx === "perl" && pl.$jx === "perl" && pl["%jh"].k === "v", "ugly.globals('perl5'): pl.jx, pl.$jx, pl['%jh']");
+} else {
+	console.log("ok " + (++count) + " - ugly.globals('perl5') # SKIP perl5 isn't built");
+}
 ok(py.echo("héllo") === "héllo", "a string goes to Python and back");
 ok(py.apply(x => x * 2, 21) === 42, "Python calls a JS arrow function");
 

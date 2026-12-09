@@ -32,6 +32,7 @@ functools.invoke("reduce", times, List.of(1L, 2L, 3L));   // 6: Python calls a J
 |---|---|
 | `module(lang, name)` | imports a module of `lang` in this thread's runtime of it |
 | `eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
+| `globals(lang)` | a language's global namespace, its variables as members: `((Foreign)Ugly.globals("lua")).get("x")` is Lua's `x` |
 | `configure(lang, key, values...)` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `kw("name", value, ...)`, `kw(map)` | keyword arguments, passed last |
 | `opts().hint(...).context(...)` | other call options, passed last (beside a `kw`, in either order) |

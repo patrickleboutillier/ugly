@@ -40,6 +40,7 @@ Interop.Shutdown();                                           // on this thread,
 |---|---|
 | `Module(lang, name)` | imports a module of `lang` in this thread's runtime of it, as a `Foreign` |
 | `Eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`): a `Foreign`, or a plain value |
+| `Globals(lang)` | a language's global namespace, its variables as members, as a `Foreign`: `Interop.Globals("lua").Get("x")` is Lua's `x` |
 | `Configure(lang, key, values...)` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `Kw("name", value, ...)`, `Kw(dictionary)` | keyword arguments, passed last (or named arguments, through `dynamic`) |
 | `Opts(hint: ..., context: ...)` | other call options, passed last (beside a `Kw`, in either order) |
