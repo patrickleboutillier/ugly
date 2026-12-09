@@ -353,6 +353,14 @@ contract and in the pull requests.
   is an `ugly.Method` whose repr names it, not `<built-in method method of
   tuple object>`; a name that isn't a member still is one, as Haskell's
   module functions and the mock's methods are reached only by `invoke`.
+- **Globals by name** (2026-12-09): `ugly.globals(lang)` in all seven
+  bindings (`ugly_rt_globals`); a global namespace's members are its
+  variables, so JS's global object reaches top-level `let` and `const`, and
+  Perl's packages have their variables by sigil (`$x`, `@x`, `%x`; a bare
+  name is the scalar). Perl missed subs kept in a stash as bare code
+  references (5.22+): `invoke` on `main::` didn't find them. ugly-repl
+  names each language's globals `py`, `lua`, `js`, `pl` in the others, and
+  defines `ugly` in Lua and JS.
   ugly-repl: `--quiet` shows a session's results without its lines, and a
   blank line ends a Python block in a session (it was skipped as a comment,
   so a `def` swallowed the next line).

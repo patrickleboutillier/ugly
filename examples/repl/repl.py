@@ -12,10 +12,15 @@ every language sees under its own name: _ in Python, Lua, JS, Java and C#,
 $_ in Perl, it in Haskell. It's the same value everywhere, not a copy: a
 Python list stays a Python list, a proxy in each language it visits.
 
+Variables cross by name too: each language's globals (ugly.globals) are
+py, lua, js and pl in the others ($py, $lua, $js in Perl), so pl.clean is
+Perl's $clean, js.words a JS global (let and const too), py.counts a
+Python variable. ugly is defined in Lua and JS as well.
+
 How a line runs depends on what the language can do at run time:
 
   Lua, JS, Perl   ugly.eval, with _ (or $_) set first
-  Python          the REPL's own namespace (it's the host)
+  Python          the session's __main__ (the REPL is the host)
   Java, C#        no eval: Python syntax, with names resolved by reflection
                   (java.util.UUID.randomUUID(), System.Math.Sqrt(2))
   Haskell         no eval and no reflection: each line is compiled by ghc
@@ -58,7 +63,15 @@ if GHC.startswith("@"):
     GHC = os.environ.get("UGLY_REPL_GHC", "ghc")
     HS_PACKAGE_DB = os.environ.get("UGLY_REPL_HS_PACKAGE_DB", "")
 
-import ugly  # noqa: E402 (after the paths)
+# Python lines run in a module of their own, made the process's __main__
+# before the binding attaches, so it is what ugly.globals("python") gives
+# the other languages (py.counts); this script keeps its own globals.
+import types  # noqa: E402
+_script = sys.modules["__main__"]
+_session = types.ModuleType("__main__")
+sys.modules["__main__"] = _session
+
+import ugly  # noqa: E402 (after the paths and __main__)
 
 libc = ctypes.CDLL(None)
 
@@ -173,6 +186,23 @@ def show_map(items, depth, n=None):
 
 # --- The languages --------------------------------------------------------
 
+# Each language's globals under a short name in the others: pl.clean,
+# js.words, py.counts, lua.x ($py, $js, $lua in Perl).
+SHARED = {"py": "python", "lua": "lua", "js": "js", "pl": "perl5"}
+
+
+def shared_names(own):
+    """The other languages' global namespaces, by their short names."""
+    names = {}
+    for name, lang in SHARED.items():
+        if lang != own:
+            try:
+                names[name] = ugly.globals(lang)
+            except ugly.Error:
+                pass        # not built
+    return names
+
+
 class Lang:
     name = ""           # the prompt's
     ugly = ""           # the plugin's
@@ -192,10 +222,15 @@ class EvalLang(Lang):
     setter_code = ""
     _setter = None
 
+    define_code = ""    # a function(name, value) that sets a global
+
     def setter(self):
         if self._setter is None:
             self._setter = ugly.eval(self.ugly, self.setter_code)
             self.start()
+            define = ugly.eval(self.ugly, self.define_code)
+            for name, value in shared_names(self.ugly).items():
+                define(name, value)
         return self._setter
 
     def start(self):
@@ -227,6 +262,11 @@ class Lua(EvalLang):
   return r[1]
 end"""
 
+    define_code = "return function(k, v) _G[k] = v end"
+
+    def start(self):
+        ugly.eval("lua", "ugly = require 'ugly'")
+
     def run(self, line, last):
         return self.setter()(last, line)
 
@@ -234,8 +274,11 @@ end"""
 class JS(EvalLang):
     name, ugly, aliases = "js", "js", ("javascript",)
     setter_code = "(v) => { globalThis._ = v; }"
+    define_code = "(k, v) => { globalThis[k] = v; }"
 
     def start(self):
+        # The module "ugly" as a global: import() settles when the call returns.
+        ugly.eval("js", 'import("ugly").then(u => { globalThis.ugly = u; })')
         # QuickJS embedded has no console: Python's print is lent to it.
         def log(*args):
             print(*(a if isinstance(a, str) else show(a) for a in args))
@@ -248,13 +291,16 @@ class JS(EvalLang):
 class Perl(EvalLang):
     name, ugly, it, aliases = "pl", "perl5", "$_", ("perl", "perl5")
     setter_code = "$| = 1; sub { $_ = shift; return }"
+    define_code = 'sub { no strict "refs"; ${"main::$_[0]"} = $_[1]; return }'
 
 
 class Python(Lang):
     name, ugly, aliases = "py", "python", ("python",)
 
     def __init__(self):
-        self.ns = {"__name__": "__repl__", "ugly": ugly}
+        self.ns = _session.__dict__
+        self.ns["ugly"] = ugly
+        self.shared = False
 
     def complete(self, text):
         try:
@@ -263,6 +309,9 @@ class Python(Lang):
             return True
 
     def run(self, line, last):
+        if not self.shared:
+            self.ns.update(shared_names(self.ugly))
+            self.shared = True
         self.ns["_"] = last
         return run_python(line, self.ns, "<py>")
 
@@ -331,8 +380,12 @@ class Reflective(Lang):
 
     def __init__(self):
         self.ns = Names(self.ugly, self.roots, self.defaults, ugly=ugly)
+        self.shared = False
 
     def run(self, line, last):
+        if not self.shared:
+            self.ns.update(shared_names(self.ugly))
+            self.shared = True
         self.ns["_"] = last
         return run_python(line, self.ns, f"<{self.name}>")
 
@@ -519,14 +572,17 @@ for cls in (Python, Lua, JS, Perl, Java, CSharp, Haskell):
 BANNER = """ugly-repl: Python, Lua, JS, Perl, Java, C# and Haskell, one process.
 :js (and :py :lua :pl :java :cs :hs) switches language; js> line, or :js line,
 runs one line in it. The last result is _ ($_ in Perl, it in Haskell), the same
-value in every language. :help for more, :quit (or Ctrl-D) to leave."""
+value in every language; py.x, lua.x, js.x and pl.x are each one's variables.
+:help for more, :quit (or Ctrl-D) to leave."""
 
 HELP = """Languages: py, lua, js, pl, java, cs, hs.
   :LANG            switch to it                 LANG> line   run one line in it
   :LANG line       the same                     :help :quit
 The last result:   _ in py lua js java cs,  $_ in pl,  it in hs
+Variables by name: py.x, lua.x, js.x, pl.x ($py->{x}... in Perl; pl.x is $x,
+                   pl["@x"] @x); in Java and C# lines too
 Lua, JS, Perl      a line is eval'd (Lua tries 'return line' first)
-Python             the REPL's own namespace; a block continues until a blank line
+Python             the session's __main__; a block continues until a blank line
 Java, C#           Python syntax; names are classes by reflection: java.util.UUID,
                    System.Math, and the short names of java.lang, java.util, System
 Haskell            a line is compiled with ghc (a second or so); `f x = ...`,
