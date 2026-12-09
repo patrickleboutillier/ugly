@@ -138,6 +138,52 @@ lines. The prompt is a Python program using the Python binding. Run
 [tour.txt](examples/repl/tour.txt) is a session through all seven, run as
 a test.
 
+### I wish I could do X in Y like you can in Z
+
+Every language has something the others envy. With UGLY you don't port it,
+you call it.
+
+| Language | What the others wish they had |
+|---|---|
+| **Perl** | `s///e`, a substitution whose replacement is code; `tr///`; `pack`/`unpack` for binary formats; CPAN |
+| **JavaScript** | Unicode property escapes in regexes (`\p{Script=Greek}`, `\p{Extended_Pictographic}`, `v`-flag set operations), which Python's `re` lacks; named groups and lookbehind; `Object.groupBy`, `flatMap`, `?.` and `??` |
+| **Lua** | `%b()`, a pattern that matches balanced delimiters; `gsub` with captures; coroutines, which every other language iterates as generators |
+| **Python** | the standard library: `collections`, `itertools`, `datetime`, `decimal`, `fractions`, `difflib`, `statistics`, `json`; integers of any size; keyword arguments |
+| **Haskell** | infinite lazy lists that other languages consume one value at a time; parser combinators (`parsec`, `megaparsec`); `Data.Map` |
+| **Java** | `java.time`; `BigDecimal`; `java.util.concurrent`; `MessageDigest` and `javax.crypto` |
+| **C#** | LINQ over any sequence; `System.Numerics.BigInteger` and `Complex`; `System.Text.Json`; regex balancing groups |
+
+From Python, for example:
+
+```python
+import ugly
+
+greek = ugly.eval("js", r'(s) => s.match(/\p{Script=Greek}+/gu)')
+list(greek("alpha αλφα beta βήτα"))                 # ['αλφα', 'βήτα']: a JS regex
+
+double = ugly.eval("perl5", r'sub { $_[0] =~ s/(\d+)/$1 * 2/ger }')
+double("3 apples, 10 pears")                        # '6 apples, 20 pears': Perl's s///e
+
+ugly.module("lua", "string").match("f(a(b)c) d", "%b()")   # '(a(b)c)': Lua's %b()
+```
+
+Or several at once, in the REPL (the end of [tour.txt](examples/repl/tour.txt)):
+Perl's `s///e` decodes HTML entities, a JS `\p{Script}` regex names the
+script of each word, and Python's `Counter` counts them.
+
+```
+pl> "Caf&#233; &lt;&#945;&#955;&#966;&#945;&gt; &amp; &#946;&#942;&#964;&#945;, &#1087;&#1088;&#1080;&#1074;&#1077;&#1090; &#26481;&#20140; Tokyo &#1605;&#1585;&#1581;&#1576;&#1575;"
+pl> s/&(#?)(\w+);/$1 ? chr $2 : {amp => "&", lt => "<", gt => ">"}->{$2}/ger
+'Café <αλφα> & βήτα, привет 東京 Tokyo مرحبا'
+js> const scripts = ["Latin", "Greek", "Cyrillic", "Han"]
+js> [..._.matchAll(/\p{L}+/gu)].map(([w]) => scripts.find(s => new RegExp(`^\\p{Script=${s}}+$`, "u").test(w)) ?? "other")
+['Latin', 'Greek', 'Greek', 'Cyrillic', 'Han', 'Latin', 'other']  ‹js Array›
+py> import collections; collections.Counter(_)
+{'Latin': 2, 'Greek': 2, 'Cyrillic': 1, 'Han': 1, 'other': 1}
+py> _.most_common(2)
+[('Latin', 2), ('Greek', 2)]
+```
+
 ### In HAProxy
 
 HAProxy has Lua built in, and the Lua binding attaches to it, so a Lua
