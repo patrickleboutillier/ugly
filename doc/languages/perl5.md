@@ -79,6 +79,12 @@ method of any name, those included.
 | string without it | STRING if valid UTF-8, else BYTES | BYTES: a byte string |
 | reference (hash, array, code, object) | a handle | the original reference |
 
+- **A string used as a number** (`$s == 42`) has a number too. On Perl
+  5.36 and later it still goes out as a string, as
+  `builtin::created_as_string` says. Before 5.36, Perl can't tell it from a
+  number that was printed, so it goes out as a number: pass `"$s"` to send
+  the string.
+
 - **A hash is a keyed collection** (`ENTRIES`): its keys are its entries,
   not its members, so a Python program reads `h["k"]` and a Lua or JS one
   `h.k`. A key is a string: an integer key isn't there to read (`h["3"]`,
