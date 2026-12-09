@@ -440,11 +440,17 @@ static PyObject *args_tuple(ugly_ctx *ctx, const ugly_val *args, size_t n){
  * queued (UGLY_CAP_ANY_THREAD), and a program that only calls out never
  * enters its runtime through the core, where they would otherwise run.
  */
+/* Whether this thread's ctx is one we made (ugly_ctx_thread): the binding's teardown deletes it. */
+static _Thread_local int ctx_ours ;
+
 static ugly_ctx *need_ctx(void){
-	ugly_ctx *ctx = NULL ;
-	if (ugly_ctx_thread(&ctx) != UGLY_OK){
-		PyErr_SetString(PyExc_RuntimeError, "ugly: can't create a ctx on this thread") ;
-		return NULL ;
+	ugly_ctx *ctx = ugly_current_ctx() ;
+	if (ctx == NULL){
+		if (ugly_ctx_thread(&ctx) != UGLY_OK){
+			PyErr_SetString(PyExc_RuntimeError, "ugly: can't create a ctx on this thread") ;
+			return NULL ;
+		}
+		ctx_ours = 1 ;
 	}
 	ugly_rt_drain(URT()) ;
 	return ctx ;
@@ -2684,20 +2690,33 @@ const ugly_plugin *ugly_plugin_python(void){
  * the same ugly module embedded runtimes get. An atexit handler tears down
  * everything it created.
  */
-static ugly_ctx *b_ctx ;
 static ugly_lang *b_lang ;
 static ugly_rt *b_rt ;
-static int b_owns_ctx ;
 
+/*
+ * At exit, on the main thread: not always the thread that imported ugly,
+ * whose ctx may have gone with it. Python's runtime is any-thread, so this
+ * thread's ctx deletes it. A ctx we made here goes too, with the runtimes
+ * ugly.module made for it; one made on another thread is that thread's
+ * (deleted when it ends).
+ */
 static PyObject *binding_teardown(PyObject *mod, PyObject *noargs){
 	(void)mod ; (void)noargs ;
 	if (b_rt != NULL){
-		ugly_rt_delete(b_ctx, b_rt) ;
-		ugly_lang_unload(b_ctx, b_lang) ;
-		if (b_owns_ctx){
-			ugly_ctx_delete(b_ctx) ;     /* also deletes the runtimes ugly.module created */
+		ugly_ctx *c = ugly_current_ctx() ;
+		if (c == NULL){
+			if (ugly_ctx_thread(&c) != UGLY_OK){
+				Py_RETURN_NONE ;
+			}
+			ctx_ours = 1 ;
 		}
+		ugly_rt_delete(c, b_rt) ;
+		ugly_lang_unload(c, b_lang) ;
 		b_rt = NULL ;
+		if (ctx_ours){
+			ctx_ours = 0 ;
+			ugly_ctx_delete(c) ;
+		}
 	}
 	Py_RETURN_NONE ;
 }
@@ -2707,13 +2726,13 @@ static PyMethodDef teardown_def = { "_teardown", binding_teardown, METH_NOARGS, 
 
 PyMODINIT_FUNC PyInit_ugly(void){
 	if (b_rt == NULL){
-		b_ctx = ugly_current_ctx() ;
+		ugly_ctx *b_ctx = ugly_current_ctx() ;
 		if (b_ctx == NULL){
-			if (ugly_ctx_new(&b_ctx) != UGLY_OK){
+			if (ugly_ctx_thread(&b_ctx) != UGLY_OK){
 				PyErr_SetString(PyExc_ImportError, "ugly: can't create a context") ;
 				return NULL ;
 			}
-			b_owns_ctx = 1 ;
+			ctx_ours = 1 ;
 		}
 		ugly_status st = ugly_lang_register(b_ctx, &plugin, &b_lang) ;
 		if (st == UGLY_OK){
