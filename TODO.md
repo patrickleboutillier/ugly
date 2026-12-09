@@ -42,8 +42,6 @@ fixing them.
 
 ### Smaller
 
-- [ ] **Perl:** a string once used as a number goes out as a number (IOK
-  before POK): a design call, or a pitfall for the guide.
 - [ ] **Core:** deleting a shared any-thread runtime can race with a
   thread between `h_lookup` and `rt_enter` (teardown only): the thread
   enters a freed `ugly_rt`. A fix needs the struct (and its language) to
@@ -344,7 +342,10 @@ contract and in the pull requests.
   out tore down with the first one's ctx, which the core refused, leaking
   it all. `withUgly` runs in a bound thread. Python: the binding imported
   first on another thread tears down at exit anyway (Python's runtime is
-  deleted with the main thread's ctx; it did nothing).
+  deleted with the main thread's ctx; it did nothing). Perl: on 5.36+ a
+  string used as a number goes out as a string (POK first, as
+  `builtin::created_as_string`); before, IOK stays first, and the guide
+  says so (the author's choice).
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls

@@ -34,6 +34,18 @@ ok($py->echo($text) eq $text, "a character string goes to Python and back") ;
 ok($py->kind_of($text) eq "string", "  ... as a Python str") ;
 ok($py->apply(sub { $_[0] * 2 }, 21) == 42, "Python calls a Perl sub") ;
 
+# A string since used as a number, and a number since printed. From 5.36 a string stays one (POK says it
+# was made a string: builtin::created_as_string); before, a printed number has POK too, so the number wins.
+{
+	my $s = "42" ;
+	my $used = ($s == 42) ;
+	my $n = 42 ;
+	my $printed = "$n" ;
+	my $expect = ($] >= 5.036 ? "string" : "int") ;
+	ok($py->kind_of($s) eq $expect, "\"42\" used as a number goes out as: " . $py->kind_of($s) . " (Perl $])") ;
+	ok($py->kind_of($n) eq "int", "  ... and 42 once printed, as: " . $py->kind_of($n)) ;
+}
+
 my $c = $py->make_counter ;
 $c->inc ;
 ok($c->inc == 2, "a method call on a Python object: \$c->inc") ;

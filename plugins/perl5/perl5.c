@@ -275,6 +275,19 @@ static ugly_status type_error(ugly_ctx *ctx, plrt *r, const char *to){
 }
 
 
+/*
+ * Whether a scalar with a string goes out as one before its number. Since
+ * 5.36, stringifying a number no longer sets POK, so POK means the scalar
+ * was made a string (builtin::created_as_string): "42" compared with ==
+ * stays a STRING. Before, a printed number has POK too, so the number
+ * comes first, and a string once used as a number goes out as one.
+ */
+#if (PERL_REVISION > 5)||((PERL_REVISION == 5)&&(PERL_VERSION >= 36))
+#define STRING_FIRST 1
+#else
+#define STRING_FIRST 0
+#endif
+
 static int is_bool(pTHX_ SV *sv){
 #ifdef SvIsBOOL
 	return SvIsBOOL(sv) ;
@@ -320,14 +333,14 @@ static ugly_status to_val(pTHX_ ugly_ctx *ctx, plrt *r, SV *sv, ugly_kind want, 
 		else if (is_bool(aTHX_ sv)){
 			want = UGLY_BOOL ;
 		}
-		else if (SvIOK(sv)){
+		else if (SvIOK(sv)&&(! (STRING_FIRST && SvPOK(sv)))){
 			want = UGLY_INT ;
 		}
-		else if (SvNOK(sv)){
+		else if (SvNOK(sv)&&(! (STRING_FIRST && SvPOK(sv)))){
 			want = UGLY_DOUBLE ;
 		}
 		else {
-			/* An unflagged string: text if it's valid UTF-8 (ASCII, undecoded UTF-8), else bytes. */
+			/* A string (unflagged: text if it's valid UTF-8, ASCII or undecoded UTF-8, else bytes). */
 			STRLEN len ;
 			const char *s = SvPV(sv, len) ;
 			want = ((SvUTF8(sv)||valid_utf8((const unsigned char *)s, len)) ? UGLY_STRING : UGLY_BYTES) ;
