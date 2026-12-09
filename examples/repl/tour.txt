@@ -45,3 +45,12 @@ hs> \x -> x * 3
 py> _(14)
 lua> function(f) return f(3) end
 py> _(lambda x: x + 0.5)
+
+# Each language for what it does best: Perl's s///e decodes the entities,
+# a JS \p{Script} regex names each word's script, Python's Counter counts them.
+pl> "Caf&#233; &lt;&#945;&#955;&#966;&#945;&gt; &amp; &#946;&#942;&#964;&#945;, &#1087;&#1088;&#1080;&#1074;&#1077;&#1090; &#26481;&#20140; Tokyo &#1605;&#1585;&#1581;&#1576;&#1575;"
+pl> s/&(#?)(\w+);/$1 ? chr $2 : {amp => "&", lt => "<", gt => ">"}->{$2}/ger
+js> const scripts = ["Latin", "Greek", "Cyrillic", "Han"]
+js> [..._.matchAll(/\p{L}+/gu)].map(([w]) => scripts.find(s => new RegExp(`^\\p{Script=${s}}+$`, "u").test(w)) ?? "other")
+py> import collections; collections.Counter(_)
+py> _.most_common(2)
