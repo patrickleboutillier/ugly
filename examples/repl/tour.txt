@@ -54,3 +54,11 @@ js> const scripts = ["Latin", "Greek", "Cyrillic", "Han"]
 js> [..._.matchAll(/\p{L}+/gu)].map(([w]) => scripts.find(s => new RegExp(`^\\p{Script=${s}}+$`, "u").test(w)) ?? "other")
 py> import collections; collections.Counter(_)
 py> _.most_common(2)
+
+# The same by name: each language's globals are py, lua, js and pl in the
+# others ($py, $lua, $js in Perl).
+pl> $clean = "Caf&#233; &amp; &#945;&#955;&#966;&#945;" =~ s/&(#?)(\w+);/$1 ? chr $2 : {amp => "&"}->{$2}/ger
+js> const words = [...pl.clean.matchAll(/\p{L}+/gu)].map(([w]) => scripts.find(s => new RegExp(`^\\p{Script=${s}}+$`, "u").test(w)) ?? "other")
+py> counts = collections.Counter(js.words)
+lua> py.counts.most_common(1)
+pl> $py->{counts}{Greek}

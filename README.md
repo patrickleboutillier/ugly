@@ -149,6 +149,12 @@ line starting with `# ` is a comment, shown but not run. `--quiet` shows only
 the results and errors, and `--strict` stops at the first error, with
 status 1.
 
+Variables cross by name too: each language's globals are `py`, `lua`, `js`
+and `pl` in the others (`$py`, `$lua`, `$js` in Perl), so `pl.clean` is
+Perl's `$clean` (`our`, not `my`), `js.words` a JS global (`let` and
+`const` too), and `py.counts` a Python variable. Outside the REPL, that's
+`ugly.globals(lang)`, in every binding.
+
 ### I wish I could do X in Y like you can in Z
 
 Every language has something the others envy. With UGLY you don't port it,
@@ -192,6 +198,25 @@ js> [..._.matchAll(/\p{L}+/gu)].map(([w]) => scripts.find(s => new RegExp(`^\\p{
 py> import collections; collections.Counter(_)
 {'Latin': 2, 'Greek': 2, 'Cyrillic': 1, 'Han': 1, 'other': 1}
 py> _.most_common(2)
+[('Latin', 2), ('Greek', 2)]
+```
+
+Or by name, without `_`: in the REPL each language's globals are `py`,
+`lua`, `js` and `pl` in the others, so `pl.clean` is Perl's `$clean`,
+`js.words` a JS `const`, and `py.counts` a Python variable:
+
+```
+# Init stuff in each language
+py> import collections
+js> const scripts = ["Latin", "Greek", "Cyrillic", "Han"]
+pl> $str = "Caf&#233; &lt;&#945;&#955;&#966;&#945;&gt; &amp; &#946;&#942;&#964;&#945;, &#1087;&#1088;&#1080;&#1074;&#1077;&#1090; &#26481;&#20140; Tokyo &#1605;&#1585;&#1581;&#1576;&#1575;"
+'Caf&#233; &lt;&#945;&#955;&#966;&#945;&gt; &amp; &#946;&#942;&#964;&#945;, &#1087;&#1088;&#1080;&#1074;&#1077;&#1090; &#26481;&#20140; Tokyo &#1605;&#1585;&#1581;&#1576;&#1575;'
+# Start the work, each step reading the last one's variable by name
+pl> $clean = $str =~ s/&(#?)(\w+);/$1 ? chr $2 : {amp => "&", lt => "<", gt => ">"}->{$2}/ger
+'Café <αλφα> & βήτα, привет 東京 Tokyo مرحبا'
+js> const words = [...pl.clean.matchAll(/\p{L}+/gu)].map(([w]) => scripts.find(s => new RegExp(`^\\p{Script=${s}}+$`, "u").test(w)) ?? "other")
+py> counts = collections.Counter(js.words)
+lua> py.counts.most_common(2)
 [('Latin', 2), ('Greek', 2)]
 ```
 
