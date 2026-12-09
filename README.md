@@ -105,7 +105,12 @@ build, or in the [Docker image](#trying-it-the-docker-image):
 [examples/repl/](examples/repl/) is a REPL where each line is in the
 language you pick, and the last result is shared by all of them: `_` in
 Python, Lua, JS, Java and C#, `$_` in Perl, `it` in Haskell. It's the same
-value everywhere, not a copy:
+value everywhere, not a copy.
+
+`:pl` switches to Perl, and its prompt is `pl>`. You can also type that
+prefix yourself: `pl> code` runs one line in Perl at any prompt, without
+switching. The sessions below are written that way, so each line can be
+pasted as it is:
 
 ```
 py> [3, 1, 2]
