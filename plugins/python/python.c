@@ -701,8 +701,6 @@ static PyObject *invoke_bound(PyObject *bound, PyObject *args, PyObject *kw){
 	return result(ctx, st, &out) ;
 }
 
-static PyMethodDef invoke_def = { "method", (PyCFunction)(void (*)(void))invoke_bound, METH_VARARGS | METH_KEYWORDS,
-	"a method of a foreign object" } ;
 
 
 /*
@@ -732,21 +730,101 @@ static PyObject *member_proxy(ugly_ctx *ctx, PyObject *owner, PyObject *name, ug
 }
 
 
-static PyObject *bound_method(PyObject *self, PyObject *name){
+/*
+ * ugly.Method, what p.m is when m is a method: bound to (proxy, name), and
+ * called as invoke_bound (the foreign object's method, ugly_invoke),
+ * list_method (a list's, on a foreign sequence: below, with slices and
+ * del) or dict_method (a dict's, on a keyed collection: below, with its
+ * entries). Its repr names it: <ugly method m of <ugly.Proxy Object>>.
+ * A name that isn't a member is a method too, as invoke may reach what
+ * get_member doesn't (a Haskell module's function of the value's type), so
+ * calling it is what fails.
+ */
+typedef enum { METHOD_INVOKE, METHOD_LIST, METHOD_DICT } method_kind ;
+
+typedef struct {
+	PyObject_HEAD
+	PyObject *bound ;            /* (proxy, name) */
+	method_kind kind ;
+} method ;
+
+static PyTypeObject MethodType ;
+static PyObject *list_method(PyObject *bound, PyObject *args) ;
+static int is_list_method(const char *n) ;
+static PyObject *dict_method(PyObject *bound, PyObject *args) ;
+static int is_dict_method(const char *n) ;
+
+static PyObject *new_method(PyObject *self, PyObject *name, method_kind kind){
 	PyObject *bound = PyTuple_Pack(2, self, name) ;
 	if (bound == NULL){
 		return NULL ;
 	}
-	PyObject *f = PyCFunction_New(&invoke_def, bound) ;
-	Py_DECREF(bound) ;
-	return f ;
+	method *m = PyObject_New(method, &MethodType) ;
+	if (m == NULL){
+		Py_DECREF(bound) ;
+		return NULL ;
+	}
+	m->bound = bound ;
+	m->kind = kind ;
+	return (PyObject *)m ;
 }
 
+static PyObject *bound_method(PyObject *self, PyObject *name){
+	return new_method(self, name, METHOD_INVOKE) ;
+}
 
-static PyMethodDef list_def ;     /* a list's methods on a foreign sequence: below, with slices and del */
-static int is_list_method(const char *n) ;
-static PyMethodDef dict_def ;     /* a dict's, on a foreign keyed collection: below, with its entries */
-static int is_dict_method(const char *n) ;
+static PyObject *method_call(PyObject *self, PyObject *args, PyObject *kw){
+	method *m = (method *)self ;
+	if (m->kind == METHOD_INVOKE){
+		return invoke_bound(m->bound, args, kw) ;
+	}
+	if ((kw != NULL)&&(PyDict_GET_SIZE(kw) > 0)){
+		return PyErr_Format(PyExc_TypeError, "%U() takes no keyword arguments", PyTuple_GET_ITEM(m->bound, 1)) ;
+	}
+	return (m->kind == METHOD_LIST ? list_method : dict_method)(m->bound, args) ;
+}
+
+static void method_dealloc(PyObject *self){
+	Py_DECREF(((method *)self)->bound) ;
+	PyObject_Free(self) ;
+}
+
+static PyObject *method_repr(PyObject *self){
+	PyObject *b = ((method *)self)->bound ;
+	return PyUnicode_FromFormat("<ugly method %U of %R>", PyTuple_GET_ITEM(b, 1), PyTuple_GET_ITEM(b, 0)) ;
+}
+
+static PyObject *method_self(PyObject *self, void *closure){
+	(void)closure ;
+	PyObject *p = PyTuple_GET_ITEM(((method *)self)->bound, 0) ;
+	Py_INCREF(p) ;
+	return p ;
+}
+
+static PyObject *method_name(PyObject *self, void *closure){
+	(void)closure ;
+	PyObject *n = PyTuple_GET_ITEM(((method *)self)->bound, 1) ;
+	Py_INCREF(n) ;
+	return n ;
+}
+
+static PyGetSetDef method_getset[] = {
+	{ "__self__", method_self, NULL, "the foreign object", NULL },
+	{ "__name__", method_name, NULL, "the method's name", NULL },
+	{ NULL, NULL, NULL, NULL, NULL },
+} ;
+
+static PyTypeObject MethodType = {
+	PyVarObject_HEAD_INIT(NULL, 0)
+	.tp_name = "ugly.Method",
+	.tp_doc = "A method of a value that lives in another language's runtime, bound to it.",
+	.tp_basicsize = sizeof(method),
+	.tp_flags = Py_TPFLAGS_DEFAULT,
+	.tp_dealloc = method_dealloc,
+	.tp_call = method_call,
+	.tp_repr = method_repr,
+	.tp_getset = method_getset,
+} ;
 
 static PyObject *proxy_getattro(PyObject *self, PyObject *name){
 	const char *n = PyUnicode_AsUTF8(name) ;
@@ -765,17 +843,11 @@ static PyObject *proxy_getattro(PyObject *self, PyObject *name){
 	if ((st == UGLY_ERR_NOT_FOUND)||(st == UGLY_ERR_NOT_CAPABLE)){
 		/* Not a member. On a sequence, a list's method of that name is Python's own, over ugly_splice. */
 		if (is_list_method(n)&&(proxy_traits(ctx, (proxy *)self) & UGLY_TRAIT_ELEMENTS)){
-			PyObject *bound = PyTuple_Pack(2, self, name) ;
-			PyObject *f = (bound != NULL ? PyCFunction_New(&list_def, bound) : NULL) ;
-			Py_XDECREF(bound) ;
-			return f ;
+			return new_method(self, name, METHOD_LIST) ;
 		}
 		/* On a keyed collection, a dict's reading methods are Python's own, over its entries. */
 		if (is_dict_method(n)&&(proxy_traits(ctx, (proxy *)self) & UGLY_TRAIT_ENTRIES)){
-			PyObject *bound = PyTuple_Pack(2, self, name) ;
-			PyObject *f = (bound != NULL ? PyCFunction_New(&dict_def, bound) : NULL) ;
-			Py_XDECREF(bound) ;
-			return f ;
+			return new_method(self, name, METHOD_DICT) ;
 		}
 		return bound_method(self, name) ;     /* a method of the foreign object */
 	}
@@ -968,7 +1040,6 @@ static PyObject *dict_method(PyObject *bound, PyObject *args){
 	return out ;
 }
 
-static PyMethodDef dict_def = { "method", dict_method, METH_VARARGS, "a dict method on a foreign keyed collection" } ;
 
 static int is_dict_method(const char *n){
 	return (strcmp(n, "keys") == 0)||(strcmp(n, "values") == 0)||(strcmp(n, "items") == 0)||(strcmp(n, "get") == 0) ;
@@ -1160,7 +1231,6 @@ static PyObject *list_method(PyObject *bound, PyObject *args){
 	Py_RETURN_NONE ;
 }
 
-static PyMethodDef list_def = { "method", list_method, METH_VARARGS, "a list method on a foreign sequence" } ;
 
 static int is_list_method(const char *n){
 	return (strcmp(n, "append") == 0)||(strcmp(n, "extend") == 0)||(strcmp(n, "insert") == 0)
@@ -2530,6 +2600,7 @@ static ugly_status py_init(ugly_ctx *ctx, const char *dir){
 	ugly_status st = UGLY_OK ;
 	if (ugly_module == NULL){
 		if ((PyType_Ready(&ProxyType) < 0)
+			||(PyType_Ready(&MethodType) < 0)
 			||((ugly_module = PyModule_Create(&mod_def)) == NULL)
 			||((ErrorType = PyErr_NewExceptionWithDoc("ugly.Error",
 				"An error from another language: .type, .message, .language, .payload", NULL, NULL)) == NULL)
@@ -2540,6 +2611,8 @@ static ugly_status py_init(ugly_ctx *ctx, const char *dir){
 		else {
 			Py_INCREF(&ProxyType) ;
 			PyModule_AddObject(ugly_module, "Proxy", (PyObject *)&ProxyType) ;
+			Py_INCREF(&MethodType) ;
+			PyModule_AddObject(ugly_module, "Method", (PyObject *)&MethodType) ;
 			Py_INCREF(ErrorType) ;
 			PyModule_AddObject(ugly_module, "Error", ErrorType) ;
 			OptsType = PyObject_CallFunction((PyObject *)&PyType_Type, "s(){}", "Opts") ;

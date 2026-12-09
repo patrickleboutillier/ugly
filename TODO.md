@@ -346,6 +346,13 @@ contract and in the pull requests.
   string used as a number goes out as a string (POK first, as
   `builtin::created_as_string`); before, IOK stays first, and the guide
   says so (the author's choice).
+- **Found writing README's wish list** (2026-12-09): JS's
+  `JSON.stringify` of a foreign value gives what it holds, through a
+  `toJSON` on the proxies' prototypes: a Python list or Perl array was
+  `{}`, and a dict lost an entry its member hid (`"items"`). In Python, `p.m`
+  is an `ugly.Method` whose repr names it, not `<built-in method method of
+  tuple object>`; a name that isn't a member still is one, as Haskell's
+  module functions and the mock's methods are reached only by `invoke`.
 - **Java's call cost** (2026-12-08): one JNI call into Java per call
   instead of about five. Primitives and ASCII strings cross in a
   per-thread direct buffer that both sides share (`Bridge.fast` for calls
