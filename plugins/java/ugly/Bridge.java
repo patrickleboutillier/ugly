@@ -66,6 +66,13 @@ public final class Bridge {
 		@Override public String toString(){ return cls.getSimpleName() + "." + name; }
 	}
 
+	/** A package, as a module: its members are its classes and the packages below it. */
+	public static final class PackageRef {
+		final String name;
+		PackageRef(String name){ this.name = name; }
+		@Override public String toString(){ return "package " + name; }
+	}
+
 	/* ---------------------------------------------------------------- */
 	/* Identity: the core dedups handles by an identity key per object. */
 	/* ---------------------------------------------------------------- */
@@ -111,8 +118,16 @@ public final class Bridge {
 	/* Describe                                                         */
 	/* ---------------------------------------------------------------- */
 
-	public static Class<?> importClass(String name) throws ClassNotFoundException {
-		return Class.forName(name, true, ClassLoader.getSystemClassLoader());
+	/** A class by its full name, else a package the JVM knows (Packages). */
+	public static Object importClass(String name) throws ClassNotFoundException {
+		try {
+			return Class.forName(name, true, ClassLoader.getSystemClassLoader());
+		}
+		catch (ClassNotFoundException e){
+			PackageRef p = Packages.ref(name);
+			if (p == null) throw e;
+			return p;
+		}
 	}
 
 	static boolean instantiable(Class<?> c){
@@ -122,6 +137,7 @@ public final class Bridge {
 	public static int traits(Object o){
 		if (o instanceof Class) return MEMBERS | (instantiable((Class<?>)o) ? INSTANTIABLE : 0);
 		if (o instanceof MethodRef) return CALLABLE;
+		if (o instanceof PackageRef) return MEMBERS;
 		if (o instanceof Foreign) return ((Foreign)o).traits();
 		int t = MEMBERS;
 		if (o.getClass().isArray()||(o instanceof List)) t |= ELEMENTS;
@@ -234,6 +250,7 @@ public final class Bridge {
 	public static String typeName(Object o){
 		if (o instanceof Class) return instantiable((Class<?>)o) ? "class" : "module";
 		if (o instanceof MethodRef) return "method";
+		if (o instanceof PackageRef) return "package";
 		return o.getClass().getSimpleName();
 	}
 
@@ -243,6 +260,7 @@ public final class Bridge {
 
 	/* A Map's keys are its entries (below); its members are any object's: size, get, isEmpty. */
 	public static Object getMember(Object o, String name) throws Throwable {
+		if (o instanceof PackageRef) return Packages.member((PackageRef)o, name);
 		if (o instanceof Class){
 			Class<?> c = (Class<?>)o;
 			for (Class<?> n : c.getClasses()){
@@ -251,6 +269,8 @@ public final class Bridge {
 			Field f = field(c, name, true);
 			if (f != null) return f.get(null);
 			if (methods(c, name, true).size() > 0) return staticRef(c, name);
+			// Then the Class object's own methods (getName, getField), which a static member hides.
+			if (methods(Class.class, name, false).size() > 0) return new MethodRef(Class.class, c, name);
 			throw new NotFound(name);
 		}
 		Class<?> c = o.getClass();
@@ -269,6 +289,7 @@ public final class Bridge {
 	}
 
 	public static void setMember(Object o, String name, Object v) throws Throwable {
+		if (o instanceof PackageRef) throw new NotCapable("a package's members can't be set");
 		boolean isStatic = (o instanceof Class);
 		Class<?> c = (isStatic ? (Class<?>)o : o.getClass());
 		Field f = field(c, name, isStatic);
@@ -282,6 +303,7 @@ public final class Bridge {
 	}
 
 	public static String[] memberNames(Object o){
+		if (o instanceof PackageRef) return Packages.names((PackageRef)o);
 		Set<String> names = new LinkedHashSet<>();
 		boolean isStatic = (o instanceof Class);
 		Class<?> c = (isStatic ? (Class<?>)o : o.getClass());
@@ -580,7 +602,14 @@ public final class Bridge {
 	}
 
 	public static Object invoke(Object o, String name, Object[] args) throws Throwable {
-		if (o instanceof Class) return invokeOn((Class<?>)o, null, name, args);
+		if (o instanceof Class){
+			Class<?> c = (Class<?>)o;
+			// No static method of that name: the Class object's own (getName, getField).
+			if ((overloads(c, name, true).methods.length == 0)&&(overloads(Class.class, name, false).methods.length > 0))
+				return invokeOn(Class.class, c, name, args);
+			return invokeOn(c, null, name, args);
+		}
+		if (o instanceof PackageRef) throw new NotCapable("a package has no methods");
 		if (o instanceof Foreign) return ((Foreign)o).invoke(name, args);
 		return invokeOn(o.getClass(), o, name, args);
 	}
@@ -596,12 +625,16 @@ public final class Bridge {
 		return unwrap(() -> ctor.newInstance(a));
 	}
 
-	private static Object invokeOn(Class<?> c, Object target, String name, Object[] args) throws Throwable {
-		Overloads cands = methodCache.computeIfAbsent(new Key(c, name, target == null), k -> {
+	private static Overloads overloads(Class<?> c, String name, boolean isStatic){
+		return methodCache.computeIfAbsent(new Key(c, name, isStatic), k -> {
 			List<Executable> ms = new ArrayList<>();
 			for (Method m : methods(k.cls(), k.name(), k.isStatic())) ms.add(accessible(m));
 			return new Overloads(ms);
 		});
+	}
+
+	private static Object invokeOn(Class<?> c, Object target, String name, Object[] args) throws Throwable {
+		Overloads cands = overloads(c, name, target == null);
 		if (cands.methods.length == 0) throw new NotFound(name);
 		int best = choose(cands, args, name);
 		Object[] a = convert(cands.params[best], args);

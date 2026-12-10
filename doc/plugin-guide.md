@@ -127,6 +127,17 @@ lines of C, with no interpreter in the way: read it first.
   perl 5.22+ may keep a sub as a bare code reference instead of a glob.
   A language with no run-time global namespace (Haskell) refuses
   `globals` with `UGLY_ERR_NOT_SUPPORTED`.
+- **Every name the language's dot reaches imports**, packages included,
+  even where the platform can't list them. A Java package or a .NET
+  namespace is a module (`package`, `namespace`) whose member is found by
+  loading `<package>.<name>` as a class, else as a package below; what it
+  lists comes from an index of what can be known cheaply (the JDK's
+  exported packages and the class path; the loaded assemblies' types, after
+  loading the assemblies a missed name could be in). Give one value per
+  package, so identity holds. A class value that shows static members can
+  still reach its reflection object's own (`Class.getName`,
+  `Type.FullName`) after them, unlisted, as Python's `dir(cls)` leaves out
+  `type`'s methods.
 - **Rule 7: errors.** A native exception escaping becomes `ugly_raise_native`
   with the exception as payload; a non-exception failure (no such member)
   is `ugly_fail` with its status; a foreign value rethrown is

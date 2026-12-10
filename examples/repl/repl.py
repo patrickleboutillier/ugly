@@ -316,24 +316,6 @@ class Python(Lang):
         return run_python(line, self.ns, "<py>")
 
 
-class Package:
-    """A dotted name in Java or C#: a class (or type) once it is one."""
-
-    def __init__(self, lang, name):
-        self._lang, self._name = lang, name
-
-    def __getattr__(self, attr):
-        if attr.startswith("__"):
-            raise AttributeError(attr)
-        return resolve(self._lang, f"{self._name}.{attr}")
-
-    def __repr__(self):
-        return f"<{self._lang} package {self._name}>"
-
-
-_resolved = {}
-
-
 def run_python(line, ns, filename):
     """Runs a Python line as the REPL does: its statements, and gives the
     value of the last one if it's an expression (import x; x.f())."""
@@ -346,40 +328,30 @@ def run_python(line, ns, filename):
     return None
 
 
-def resolve(lang, name):
-    """A class (or type) by its full name, else a package to go further."""
-    key = (lang, name)
-    if key not in _resolved:
-        try:
-            _resolved[key] = ugly.module(lang, name)
-        except ugly.Error:
-            _resolved[key] = Package(lang, name)
-    return _resolved[key]
-
-
 class Names(dict):
-    """The globals of a Java or C# line: what Python lacks is looked up."""
+    """The globals of a Java or C# line: what Python lacks is a class (or
+    type) in one of the default packages (namespaces), else a package or a
+    class by that name: java.util.UUID is java's util's UUID."""
 
-    def __init__(self, lang, roots, defaults, **kw):
+    def __init__(self, lang, defaults, **kw):
         super().__init__(**kw)
-        self.lang, self.roots, self.defaults = lang, roots, defaults
+        self.lang, self.defaults = lang, defaults
 
     def __missing__(self, name):
-        if name in self.roots:
-            return resolve(self.lang, name)
-        for prefix in self.defaults:
-            v = resolve(self.lang, f"{prefix}.{name}")
-            if not isinstance(v, Package):
-                return v
+        for full in [f"{p}.{name}" for p in self.defaults] + [name]:
+            try:
+                return ugly.module(self.lang, full)
+            except ugly.Error:
+                pass
         raise NameError(f"name {name!r} is not defined in Python or {self.lang}")
 
 
 class Reflective(Lang):
     """Java and C#: no eval, so the line is Python, and names are classes."""
-    roots, defaults = (), ()
+    defaults = ()
 
     def __init__(self):
-        self.ns = Names(self.ugly, self.roots, self.defaults, ugly=ugly)
+        self.ns = Names(self.ugly, self.defaults, ugly=ugly)
         self.shared = False
 
     def run(self, line, last):
@@ -392,13 +364,11 @@ class Reflective(Lang):
 
 class Java(Reflective):
     name, ugly, aliases = "java", "java", ()
-    roots = ("java", "javax", "jdk", "org", "com", "net")
     defaults = ("java.lang", "java.util")
 
 
 class CSharp(Reflective):
     name, ugly, aliases = "cs", "dotnet", ("c#", "csharp", "dotnet")
-    roots = ("System", "Microsoft")
     defaults = ("System", "System.Text", "System.IO")
 
 

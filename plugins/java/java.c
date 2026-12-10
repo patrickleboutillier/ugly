@@ -2142,7 +2142,7 @@ static int lookup(JNIEnv *env){
 
 	const char *O = "Ljava/lang/Object;" ;
 	char sig[256] ;
-	J.b_importClass = (*env)->GetStaticMethodID(env, J.Bridge, "importClass", "(Ljava/lang/String;)Ljava/lang/Class;") ;
+	J.b_importClass = (*env)->GetStaticMethodID(env, J.Bridge, "importClass", "(Ljava/lang/String;)Ljava/lang/Object;") ;
 	snprintf(sig, sizeof(sig), "(%s)I", O) ;
 	J.b_traits = (*env)->GetStaticMethodID(env, J.Bridge, "traits", sig) ;
 	J.b_length = (*env)->GetStaticMethodID(env, J.Bridge, "length", sig) ;

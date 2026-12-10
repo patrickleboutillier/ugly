@@ -53,6 +53,7 @@ static class Protocol {
     public static uint Traits(object o) {
         if (o is Type t) return MEMBERS | (Instantiable(t) ? INSTANTIABLE : 0);
         if (o is MethodRef) return CALLABLE;
+        if (o is NamespaceRef) return MEMBERS;
         uint traits = MEMBERS;
         if (o is Delegate) traits |= CALLABLE;
         if (HasElements(o)) traits |= ELEMENTS;
@@ -116,6 +117,7 @@ static class Protocol {
     public static string TypeName(object o) => o switch {
         Type t => Instantiable(t) ? "class" : "module",
         MethodRef => "method",
+        NamespaceRef => "namespace",
         _ => o.GetType().Name,
     };
 
@@ -151,6 +153,7 @@ static class Protocol {
             if (((IDictionary<string, object?>)x).TryGetValue(name, out object? v)) return v;
             throw Fail.NotFound(name);
         }
+        if (o is NamespaceRef ns) return Loader.Member(ns, name);
         bool isStatic = o is Type;
         Type t = isStatic ? (Type)o : o.GetType();
         object? target = isStatic ? null : o;
@@ -159,6 +162,11 @@ static class Protocol {
         if (t.GetField(name, flags) is FieldInfo f) return f.GetValue(target);
         if (Property(t, name, flags) is PropertyInfo p && p.CanRead) return p.GetValue(target, NoWrap, null, null, null);
         if (HasMethods(t, name, flags)) return isStatic ? statics.GetOrAdd((t, name), k => new MethodRef(k.Item1, null, k.Item2)) : new MethodRef(t, o, name);
+        // Then the Type object's own (FullName, GetMethods), which a static member hides.
+        if (isStatic) {
+            if (Property(typeof(Type), name, Instance) is PropertyInfo tp && tp.CanRead) return tp.GetValue(o, NoWrap, null, null, null);
+            if (HasMethods(typeof(Type), name, Instance)) return new MethodRef(typeof(Type), o, name);
+        }
         throw Fail.NotFound(name);
     }
 
@@ -167,6 +175,7 @@ static class Protocol {
             ((IDictionary<string, object?>)x)[name] = v;
             return;
         }
+        if (o is NamespaceRef) throw Fail.NotCapable("a namespace's members can't be set");
         bool isStatic = o is Type;
         Type t = isStatic ? (Type)o : o.GetType();
         object? target = isStatic ? null : o;
@@ -202,6 +211,7 @@ static class Protocol {
             foreach (string k in ((IDictionary<string, object?>)x).Keys) Add(k);
             return names;
         }
+        if (o is NamespaceRef ns) return Loader.Names(ns);
         bool isStatic = o is Type;
         Type t = isStatic ? (Type)o : o.GetType();
         BindingFlags flags = isStatic ? Static : Instance;
@@ -383,8 +393,11 @@ static class Protocol {
         }
     }
 
-    public static object? Invoke(object o, string name, object?[] args, Kw? kw) =>
-        o is Type t ? InvokeOn(t, null, name, args, kw) : InvokeOn(o.GetType(), o, name, args, kw);
+    public static object? Invoke(object o, string name, object?[] args, Kw? kw) => o switch {
+        Type t => InvokeOn(t, null, name, args, kw),
+        NamespaceRef => throw Fail.NotCapable("a namespace has no methods"),
+        _ => InvokeOn(o.GetType(), o, name, args, kw),
+    };
 
     static object? InvokeOn(Type t, object? target, string name, object?[] args, Kw? kw) {
         bool isStatic = target == null;

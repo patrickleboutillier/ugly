@@ -114,7 +114,7 @@ for (Object x : (Foreign)itertools.invoke("count", 1)){     // an infinite Pytho
   map's order, from its own iterator, which fails fast if the map changes
   meanwhile.
 - `invoke` calls an instance method on the object, or a static method of a
-  class.
+  class (then a method of its `Class` object, `getName`).
 - **A function is CALLABLE**: a lambda, whatever its interface, or an object
   whose class implements a `@FunctionalInterface` (`Runnable`, `Function`,
   `Comparator`), and calling it calls that interface's method. An object
@@ -136,7 +136,28 @@ for (Object x : (Foreign)itertools.invoke("count", 1)){     // an infinite Pytho
 The plugin creates the JVM when it loads, with `-Xrs`, its class path being
 `ugly.jar`, then the `classpath` option, `UGLY_JAVA_CLASSPATH` and
 `CLASSPATH`. `ugly_rt_import` loads a class by its full name
-(`java.util.ArrayList`). There's no `eval` and no globals.
+(`java.util.ArrayList`), or gives a package (`java.util`) as a module whose
+members are its classes and the packages below it. There's no `eval` and no
+globals.
+
+```python
+java = ugly.module("java", "java")                 # <ugly.Proxy package>
+java.util.UUID.randomUUID().toString()             # a class, reached through its packages
+java.lang.String.getName()                         # 'java.lang.String': the Class object's own method
+```
+
+- **A package is found by loading its classes.** The JVM can't list a
+  package, so a member is `<package>.<name>` loaded as a class, else a
+  package the JVM knows: one the JDK's modules export, one on the class
+  path (its directories and jars, read once, the first time a package is
+  asked for), or one a class loaded since is in. What a package lists is
+  its public classes and the packages below it, from the same places: a
+  class only another class loader can find is reachable but not listed.
+  A package is read-only, and one value per name.
+- **A class's members are its static ones, then the `Class` object's.**
+  `String.valueOf` is the static method; `String.getName()` and
+  `System.getField("out")`, which no static member hides, are `Class`'s
+  own methods. Only the static ones are listed.
 
 **Overloads** are chosen by scoring how well each argument converts: an
 exact type is best, then an integer narrowed to a parameter it fits, then a
