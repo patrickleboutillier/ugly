@@ -36,15 +36,16 @@ static ugly_status begin(call *c, ugly_ctx *ctx, ugly_handle h, const ugly_val *
 	if ((nargs > 0)&&(args == NULL)){
 		return ctx_fail(ctx, UGLY_ERR_USAGE, "core", "", "args is NULL") ;
 	}
-	if (h_lookup(h, &c->rt, &c->ref) != UGLY_OK){
+	uint32_t inc ;
+	if (h_lookup(h, &c->rt, &c->ref, &inc) != UGLY_OK){
 		return ctx_fail(ctx, UGLY_ERR_STALE_HANDLE, "core", "", "stale or invalid handle") ;
 	}
-	c->p = c->rt->lang->plugin ;
-	st = rt_enter(ctx, c->rt, &c->f) ;
+	st = rt_enter(ctx, c->rt, inc, &c->f) ;
 	if (st != UGLY_OK){
 		c->rt = NULL ;
 		return st ;
 	}
+	c->p = c->rt->lang->plugin ;     /* once entered: the runtime, and so its language, stays */
 	c->bargs = (nargs <= 8 ? c->inline_args : malloc(nargs * sizeof(ugly_val))) ;
 	if (c->bargs == NULL){
 		return ctx_fail(ctx, UGLY_ERR_NOMEM, "core", "", "out of memory") ;
@@ -685,8 +686,9 @@ ugly_status ugly_handle_rt(ugly_ctx *ctx, ugly_handle h, ugly_rt **out){
 		return ctx_fail(ctx, UGLY_ERR_USAGE, "core", "", "ugly_handle_rt: out is required") ;
 	}
 	void *ref ;
+	uint32_t inc ;
 	*out = NULL ;
-	if (h_lookup(h, out, &ref) != UGLY_OK){
+	if (h_lookup(h, out, &ref, &inc) != UGLY_OK){
 		*out = NULL ;
 		return ctx_fail(ctx, UGLY_ERR_STALE_HANDLE, "core", "", "ugly_handle_rt: a stale or invalid handle") ;
 	}
@@ -731,8 +733,9 @@ ugly_status ugly_resolve(ugly_ctx *ctx, ugly_rt *rt, ugly_handle h, void **ref){
 	(void)ctx ;
 	ugly_rt *home ;
 	void *r ;
+	uint32_t inc ;
 	*ref = NULL ;
-	ugly_status st = h_lookup(h, &home, &r) ;
+	ugly_status st = h_lookup(h, &home, &r, &inc) ;
 	if ((st == UGLY_OK)&&(home == rt)){
 		*ref = r ;
 	}

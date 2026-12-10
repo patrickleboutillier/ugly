@@ -11,7 +11,7 @@
  * h_lookup, which every call makes, doesn't take it: with one lock, threads
  * calling into their own runtimes slowed each other down (tests/bench.c).
  * Slots live in chunks that never move, and a slot's fields that a lookup
- * reads (kind, gen, target, home, ref) are written under the lock, inside a
+ * reads (kind, gen, target, home, ref, inc) are written under the lock, inside a
  * per-slot sequence: odd while they change. A lookup reads the sequence, the
  * fields, then the sequence again, and retries if it moved (a seqlock).
  * Reference counts and the other fields are the lock's alone.
@@ -28,6 +28,7 @@ typedef struct slot {
 	uint32_t seq ;           /* odd while kind, gen, target, home or ref change */
 	uint32_t gen ;
 	uint8_t kind ;
+	uint32_t inc ;           /* OWNED: home's incarnation when the value was exported (rt_enter checks it) */
 	uint32_t free_next ;     /* FREE: next free slot, index + 1 (0: none) */
 	uint32_t id_next ;       /* OWNED with identity: next in its bucket, index + 1 */
 	ugly_rt *home ;
@@ -292,7 +293,7 @@ static void native_release(ugly_rt *home, void *ref){
 ugly_status h_export(ugly_rt *rt, void *ref, uintptr_t identity, ugly_handle *out, int *duplicate){
 	*duplicate = 0 ;
 	pthread_mutex_lock(&lock) ;
-	if (rt->dying){
+	if (__atomic_load_n(&rt->dying, __ATOMIC_SEQ_CST)){
 		pthread_mutex_unlock(&lock) ;
 		return UGLY_ERR_STALE_HANDLE ;
 	}
@@ -316,6 +317,7 @@ ugly_status h_export(ugly_rt *rt, void *ref, uintptr_t identity, ugly_handle *ou
 	PUT(s->kind, SLOT_OWNED) ;
 	PUT(s->home, rt) ;
 	PUT(s->ref, ref) ;
+	PUT(s->inc, __atomic_load_n(&rt->incarnation, __ATOMIC_SEQ_CST)) ;
 	write_end(s) ;
 	s->identity = identity ;
 	s->refs = 1 ;
@@ -337,7 +339,7 @@ static slot *slot_acquire(uint32_t i){
 }
 
 
-static ugly_status lookup_locked(ugly_handle h, ugly_rt **home, void **ref){
+static ugly_status lookup_locked(ugly_handle h, ugly_rt **home, void **ref, uint32_t *inc){
 	pthread_mutex_lock(&lock) ;
 	uint32_t i ;
 	if (! decode_owned(h, &i)){
@@ -346,6 +348,7 @@ static ugly_status lookup_locked(ugly_handle h, ugly_rt **home, void **ref){
 	}
 	*home = S(i)->home ;
 	*ref = S(i)->ref ;
+	*inc = S(i)->inc ;
 	pthread_mutex_unlock(&lock) ;
 	return UGLY_OK ;
 }
@@ -357,7 +360,7 @@ static ugly_status lookup_locked(ugly_handle h, ugly_rt **home, void **ref){
  * the middle of a change makes us try again, a few times, then take the
  * lock like everyone else.
  */
-ugly_status h_lookup(ugly_handle h, ugly_rt **home, void **ref){
+ugly_status h_lookup(ugly_handle h, ugly_rt **home, void **ref, uint32_t *inc){
 	uint64_t lo = h & 0xffffffffu ;
 	if ((lo == 0)||(lo > __atomic_load_n(&nslots, __ATOMIC_ACQUIRE))){
 		return UGLY_ERR_STALE_HANDLE ;
@@ -382,6 +385,7 @@ ugly_status h_lookup(ugly_handle h, ugly_rt **home, void **ref){
 		}
 		ugly_rt *hm = (live ? GET(t->home) : NULL) ;
 		void *r = (live ? GET(t->ref) : NULL) ;
+		uint32_t n = (live ? GET(t->inc) : 0) ;
 		__atomic_thread_fence(__ATOMIC_ACQUIRE) ;
 		if ((__atomic_load_n(&s->seq, __ATOMIC_RELAXED) != q)
 			||((t != s)&&(__atomic_load_n(&t->seq, __ATOMIC_RELAXED) != qt))){
@@ -392,9 +396,10 @@ ugly_status h_lookup(ugly_handle h, ugly_rt **home, void **ref){
 		}
 		*home = hm ;
 		*ref = r ;
+		*inc = n ;
 		return UGLY_OK ;
 	}
-	return lookup_locked(h, home, ref) ;
+	return lookup_locked(h, home, ref, inc) ;
 }
 
 

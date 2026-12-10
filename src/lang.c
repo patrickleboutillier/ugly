@@ -153,6 +153,36 @@ ugly_status ugly_configure(ugly_ctx *ctx, const char *lang, const char *key, con
 }
 
 
+/*
+ * Language names, kept for the life of the process: a runtime's struct
+ * outlives it (rt.c), and a thread that reaches it late may still name
+ * its language in an error. One copy per name, so loading and unloading
+ * a language again and again doesn't add up.
+ */
+static pthread_mutex_t names_lock = PTHREAD_MUTEX_INITIALIZER ;
+static struct name { struct name *next ; char text[] ; } *names ;
+
+const char *lang_intern(const char *name){
+	pthread_mutex_lock(&names_lock) ;
+	struct name *n ;
+	for (n = names ; n != NULL ; n = n->next){
+		if (strcmp(n->text, name) == 0){
+			break ;
+		}
+	}
+	if (n == NULL){
+		n = malloc(sizeof(struct name) + strlen(name) + 1) ;
+		if (n != NULL){
+			strcpy(n->text, name) ;
+			n->next = names ;
+			names = n ;
+		}
+	}
+	pthread_mutex_unlock(&names_lock) ;
+	return (n != NULL ? n->text : "?") ;
+}
+
+
 ugly_lang *lang_builtin_c(void){
 	return &c_lang ;
 }
@@ -294,7 +324,7 @@ ugly_status ugly_lang_load(ugly_ctx *ctx, const char *name, ugly_lang **out){
 		langs_give() ;
 		return ctx_fail(ctx, UGLY_ERR_NOMEM, "core", "", "out of memory") ;
 	}
-	l->name = xstrdup(name) ;
+	l->name = lang_intern(name) ;
 	l->dir = dir ;
 	l->dl = dl ;
 	l->plugin = plugin ;
@@ -356,7 +386,6 @@ ugly_status ugly_lang_unload(ugly_ctx *ctx, ugly_lang *lang){
 		if (lang->dl != NULL){
 			dlclose(lang->dl) ;
 		}
-		free(lang->name) ;
 		free(lang->dir) ;
 		free(lang) ;
 	}
@@ -560,7 +589,7 @@ ugly_status ugly_lang_register(ugly_ctx *ctx, const ugly_plugin *plugin, ugly_la
 		langs_give() ;
 		return ctx_fail(ctx, UGLY_ERR_NOMEM, "core", "", "out of memory") ;
 	}
-	l->name = xstrdup(plugin->name) ;
+	l->name = lang_intern(plugin->name) ;
 	l->dir = xstrdup("") ;
 	l->plugin = plugin ;
 	__atomic_store_n(&l->loads, 1, __ATOMIC_RELAXED) ;

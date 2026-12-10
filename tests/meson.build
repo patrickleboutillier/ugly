@@ -115,6 +115,11 @@ test('core-rules', executable('core_rules', 'core_rules.c', dependencies: [ugly_
 test('rt-get', executable('rt_get', 'rt_get.c', dependencies: [ugly_dep, dependency('threads')]),
   protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])
 
+# Deleting a runtime any thread may enter while threads call into it: a late call is a stale handle,
+# never the freed runtime, or a new one made in its memory.
+test('rt-race', executable('rt_race', 'rt_race.c', dependencies: [ugly_dep, dependency('threads')]),
+  protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])
+
 # libugly exports only ugly_*: a host exporting the names of its internals doesn't replace them.
 test('symbols', executable('symbols', 'symbols.c', dependencies: [ugly_dep], export_dynamic: true),
   protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])

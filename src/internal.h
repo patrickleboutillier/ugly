@@ -39,7 +39,7 @@ struct ugly_error {
 
 struct ugly_lang {
 	struct ugly_lang *next ;     /* the process-wide list of loaded languages */
-	char *name ;
+	const char *name ;           /* interned (lang_intern): never freed, so a stale ugly_rt's name stays readable */
 	char *dir ;
 	void *dl ;                   /* dlopen handle, NULL for built-in languages */
 	const ugly_plugin *plugin ;
@@ -51,16 +51,30 @@ struct ugly_lang {
 	pthread_t creator ;
 } ;
 
+/*
+ * A runtime. Its struct is never freed, only recycled for a later runtime
+ * (rt_alloc, rt_free), with 'incarnation' bumped: a thread that looked up a
+ * handle just before its runtime was deleted may still reach the struct
+ * (rt_enter), and must find a runtime it can tell isn't its own. So the
+ * fields rt_enter reads before it knows (thread, any_thread,
+ * host_serialized, depth, dying, closing, closer, lang_name, incarnation)
+ * are atomic, and depth is never reset: every late reader's increment has
+ * its decrement.
+ */
 struct ugly_rt {
-	ugly_lang *lang ;
+	ugly_lang *lang ;            /* read only once entered: a language may go with its last runtime */
+	const char *lang_name ;      /* the language's interned name, for messages before that (atomic) */
 	struct ugly_rt *lang_next ;
+	struct ugly_rt *free_next ;  /* recycled structs (rt.c) */
+	uint32_t incarnation ;       /* bumped each time the struct is recycled; a handle records it (atomic) */
+	int any_thread ;             /* UGLY_CAP_ANY_THREAD, copied (atomic) */
 	void *native ;
-	pthread_t thread ;           /* the creator: the only thread that may enter, unless UGLY_CAP_ANY_THREAD */
+	pthread_t thread ;           /* the creator: the only thread that may enter, unless any-thread (atomic) */
 	int depth ;                  /* calls into this runtime in progress, on all threads (atomic) */
 	int dying ;                  /* being torn down: no entry at all (atomic) */
 	int closing ;                /* deletion started: only 'closer' may still enter (atomic) */
 	int host_serialized ;        /* any thread may enter: the host lets one in at a time (atomic) */
-	pthread_t closer ;
+	pthread_t closer ;           /* (atomic) */
 
 	/*
 	 * Shared runtimes (UGLY_CAP_ANY_THREAD; langs lock). Each ctx auto entry
@@ -93,7 +107,7 @@ ugly_error *error_new(ugly_status status, const char *language, const char *type
 
 /* handles.c */
 ugly_status h_export(ugly_rt *rt, void *ref, uintptr_t identity, ugly_handle *out, int *duplicate) ;
-ugly_status h_lookup(ugly_handle h, ugly_rt **home, void **ref) ;
+ugly_status h_lookup(ugly_handle h, ugly_rt **home, void **ref, uint32_t *incarnation) ;     /* incarnation: home's, when the handle was made */
 ugly_status h_dup(ugly_handle h, ugly_handle *out) ;
 ugly_status h_release(ugly_handle h) ;
 ugly_status h_borrow(ugly_handle h, ugly_handle *out) ;
@@ -113,13 +127,14 @@ void lang_fork_safety(void) ;
 /* rt.c */
 ugly_status rt_create(ugly_ctx *ctx, ugly_lang *lang, void *existing, int attach, ugly_rt **out) ;
 ugly_status rt_destroy(ugly_ctx *ctx, ugly_rt *rt) ;
-ugly_status rt_enter(ugly_ctx *ctx, ugly_rt *rt, frame *f) ;
+ugly_status rt_enter(ugly_ctx *ctx, ugly_rt *rt, uint32_t incarnation, frame *f) ;     /* incarnation: from h_lookup */
 void rt_leave(ugly_ctx *ctx, ugly_rt *rt, frame *f) ;
 ugly_status frame_borrow_args(ugly_ctx *ctx, frame *f, const ugly_val *in, size_t n, ugly_val *out) ;
 ugly_status after_call(ugly_ctx *ctx, ugly_rt *rt, ugly_status st, const char *op, ugly_kind want, ugly_val *out) ;
 
 /* lang.c */
 ugly_lang *lang_builtin_c(void) ;
+const char *lang_intern(const char *name) ;           /* a copy that is never freed, one per name */
 void lang_add_rt(ugly_lang *lang, ugly_rt *rt) ;
 void lang_remove_rt(ugly_lang *lang, ugly_rt *rt) ;
 ugly_lang *lang_find(const char *name) ;

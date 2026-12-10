@@ -221,7 +221,10 @@ ugly_status ugly_rt_attach(ugly_ctx *ctx, ugly_lang *lang, void *native, ugly_rt
  * then become stale: proxies for them in other runtimes fail with
  * UGLY_ERR_STALE_HANDLE from then on. Not refused for live handles (see
  * contract.md, section 7), but UGLY_ERR_IN_USE while a call into rt is in
- * progress.
+ * progress. A call on another thread that comes too late gets
+ * UGLY_ERR_STALE_HANDLE, even with a handle it looked up just before.
+ * The rt pointer must not be used after this returns UGLY_OK: its memory
+ * may already hold another runtime.
  */
 ugly_status ugly_rt_delete(ugly_ctx *ctx, ugly_rt *rt) ;
 ugly_lang *ugly_rt_lang(const ugly_rt *rt) ;
@@ -271,7 +274,8 @@ ugly_status ugly_same(ugly_ctx *ctx, ugly_handle a, ugly_handle b, bool *out) ;
 /*
  * A handle's home runtime: the language its value lives in is
  * ugly_lang_name(ugly_rt_lang(rt)), "c" for C callables and core lists and
- * maps (libugly 2.9). UGLY_ERR_STALE_HANDLE once that runtime is gone.
+ * maps (libugly 2.9). UGLY_ERR_STALE_HANDLE once that runtime is gone; the
+ * pointer is only good while the handle is live.
  */
 ugly_status ugly_handle_rt(ugly_ctx *ctx, ugly_handle h, ugly_rt **out) ;
 

@@ -8,10 +8,8 @@ behind each item; what's done is listed at the end. The contract,
 
 In this order:
 
-1. **The teardown race** (under Review findings): deleting a shared
-   any-thread runtime while another thread is between `h_lookup` and
-   `rt_enter`. The last open finding, and "no fourth thread mode" waits
-   on it.
+1. **The teardown race**: deleting a shared any-thread runtime while
+   another thread is between `h_lookup` and `rt_enter`. Done.
 2. **`eval` for Java through JShell** (under Languages): `UGLY_CAP_EVAL`
    with no new dependency, and ugly-repl's Java lines become Java.
 3. **`meson install`** (Install layout, under Engineering): an install that
@@ -38,10 +36,7 @@ fixing them.
 
 ### Smaller
 
-- [ ] **Core:** deleting a shared any-thread runtime can race with a
-  thread between `h_lookup` and `rt_enter` (teardown only): the thread
-  enters a freed `ugly_rt`. A fix needs the struct (and its language) to
-  outlive every lookup, without a counter on `h_lookup`'s hot path.
+All fixed (under "Done").
 
 ## Embedding in real hosts
 
@@ -107,11 +102,9 @@ Lua and JS.
   12, `DESTROY` when the last reference goes).
 - [ ] **No fourth thread mode before the races are closed.** Three exist
   (the owner's thread, `UGLY_CAP_ANY_THREAD`, host-serialized), the last on
-  a promise the core can't check, and both of the core's open races are
-  here (`ugly_rt_get`, fixed since; deleting a shared runtime, still
-  open: "Review findings"). Worth
-  a pass over §6 as one state machine once they're fixed, rather than as
-  three relaxations.
+  a promise the core can't check, and both of the core's races were
+  here (`ugly_rt_get`, and deleting a shared runtime, both fixed). Worth
+  a pass over §6 as one state machine, rather than as three relaxations.
 - [ ] **The blocking model is a harder limit than cycles.** Cycles leak, a
   bounded cost. A blocking call can't be worked around by a host that owns
   an event loop: a Node binding (below) stalls Node for as long as Python
@@ -348,6 +341,13 @@ contract and in the pull requests.
   GHC's stdout is block-buffered there and the RTS is never stopped. The
   plugin flushes stdout and stderr when a runtime is deleted and at exit
   (`ugly_hs_flush`, `BRIDGE_ABI` 9; test `haskell-flush`).
+- **The teardown race** (2026-12-10, the review's last finding): a thread
+  that looked a handle up just before its runtime (one any thread may
+  enter) was deleted entered the freed `ugly_rt`, or a runtime made since
+  in its memory. Runtime structs are recycled, never freed, with an
+  incarnation each handle records and `rt_enter` checks; language names
+  are interned. No counter on the lookup, and no measurable cost. Test
+  `rt-race` (it crashed every run before).
 - **Java packages and .NET namespaces as modules** (2026-12-10):
   `ugly.module("java", "java.util")` and `("dotnet", "System.IO")` give a
   `package` (`namespace`) whose members are its classes (types) and the
