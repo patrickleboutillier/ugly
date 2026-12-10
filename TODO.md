@@ -11,7 +11,7 @@ In this order:
 1. **Two bugs**: Haskell's output lost at exit on a pipe, and Java's
    one-method interfaces making objects CALLABLE. Done.
 2. **Java packages and .NET namespaces as modules**. Done.
-3. **Release v2.10**: what's unreleased since v2.9.0 (#117 on), and 1 and 2.
+3. **Release v2.10**: what's unreleased since v2.9.0 (#117 on), and 1 and 2. Done (2026-12-10).
 4. **Interrupting a call, with the blocking model** (under Design
    questions): Ctrl-C in ugly-repl is the case, and it comes before a Node
    binding.
@@ -250,7 +250,7 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Done
 
-Released as 2.2.0 (the first release) through 2.9.0; details in the
+Released as 2.2.0 (the first release) through 2.10.0; details in the
 contract and in the pull requests.
 
 - **The 2026-11-27 next steps** (released as 2.8.0, 2026-11-29: people can
