@@ -114,6 +114,19 @@ lines of C, with no interpreter in the way: read it first.
   `append` and the rest. The value's own members still come first, and
   the proxy doesn't claim to be native (`Array.isArray` stays false), so
   it still goes out as the foreign value.
+- **`globals`' members are the language's global variables**, all of them,
+  so `ugly.globals("perl5").x` reads `$x` with no `eval`. The object you
+  return is often not enough on its own. JS keeps top-level `let` and
+  `const` outside `globalThis`, so the plugin's `member` falls back to a
+  global binding lookup for an identifier on the global object only, and
+  `set_member` assigns through a closure (so assigning a `const` throws its
+  own `TypeError`). A Perl stash holds globs, not values: a package's
+  members are its subs and nested packages, then its variables by sigil
+  (`$x` gives the value, `@x` and `%x` give references, and a bare name is
+  the scalar). Check what your interpreter keeps in the namespace too:
+  perl 5.22+ may keep a sub as a bare code reference instead of a glob.
+  A language with no run-time global namespace (Haskell) refuses
+  `globals` with `UGLY_ERR_NOT_SUPPORTED`.
 - **Rule 7: errors.** A native exception escaping becomes `ugly_raise_native`
   with the exception as payload; a non-exception failure (no such member)
   is `ugly_fail` with its status; a foreign value rethrown is
