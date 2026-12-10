@@ -507,6 +507,10 @@ and those threads all need the one Python of the process.
   a deletion; deletion marks the runtime closing, then looks for entries.
   One of the two sees the other and backs off (`UGLY_ERR_STALE_HANDLE`, or
   `UGLY_ERR_IN_USE`). The deleting thread may still enter, for finalizers.
+  A thread that looked its handle up just before the deletion, and enters
+  after it, gets `UGLY_ERR_STALE_HANDLE` too, even if a new runtime was
+  made since: the core recycles a runtime's struct instead of freeing it,
+  and each handle records which runtime (which incarnation) it belongs to.
 - Releases to such a runtime are always queued and drained by the next
   entry, from any thread: a release done on the spot could race with a
   deletion on another thread.
@@ -1198,6 +1202,17 @@ All of them are in the headers and covered by the conformance suite.
 - **The mock plugin** (`plugins/mock/`) is a small language written in C,
   with lenient, Perl-like conversions. It implements every rule of
   `ugly_plugin.h` and every conformance fixture.
+- **A call that loses the race with a deletion is a stale handle**
+  (2026-12-10, the review's last open finding): deleting a runtime any
+  thread may enter while another thread had just looked up one of its
+  handles let that thread enter the freed `ugly_rt` (or a runtime made since
+  in its memory, with the old one's value). The core now never frees a
+  runtime's struct but recycles it with a new incarnation, which every
+  handle records and entry checks, before and after counting itself in, so
+  the late call fails with `UGLY_ERR_STALE_HANDLE`. A language's name is
+  kept for the process's life, for the messages a late call may still
+  give. No counter was added to the lookup; calls cost what they did
+  (`tests/bench.c`). Test `rt-race`.
 - **Java packages and .NET namespaces are modules** (2026-12-10): a name
   that isn't a class (a type) but is a package (a namespace) imports as a
   `package` (`namespace`) with MEMBERS only, one value per name, whose

@@ -24,48 +24,74 @@ static const char *kind_name(ugly_kind k){
 /* Frames                                                           */
 /* ---------------------------------------------------------------- */
 
+#define LOAD(field) __atomic_load_n(&(field), __ATOMIC_SEQ_CST)
+#define STORE(field, v) __atomic_store_n(&(field), (v), __ATOMIC_SEQ_CST)
+
 int rt_any_thread(const ugly_rt *rt){
-	return ((rt->lang->plugin->caps & UGLY_CAP_ANY_THREAD) != 0)
-		||__atomic_load_n(&rt->host_serialized, __ATOMIC_SEQ_CST) ;
+	return LOAD(rt->any_thread)||LOAD(rt->host_serialized) ;
 }
 
 
 void ugly_rt_set_host_serialized(ugly_rt *rt){
 	if (rt != NULL){
-		__atomic_store_n(&((ugly_rt *)rt)->host_serialized, 1, __ATOMIC_SEQ_CST) ;
+		STORE(rt->host_serialized, 1) ;
 	}
 }
 
 
 void ugly_rt_drain(ugly_rt *rt){
-	if ((rt != NULL)&&(rt_any_thread(rt)||on_thread(rt->thread))
-		&&(! __atomic_load_n(&rt->dying, __ATOMIC_SEQ_CST))){
+	if ((rt != NULL)&&(rt_any_thread(rt)||on_thread(LOAD(rt->thread)))
+		&&(! LOAD(rt->dying))){
 		h_drain(rt) ;
 	}
 }
 
 
-ugly_status rt_enter(ugly_ctx *ctx, ugly_rt *rt, frame *f){
-	if ((! rt_any_thread(rt))&&(! on_thread(rt->thread))){
+static ugly_status stale(ugly_ctx *ctx){
+	return ctx_fail(ctx, UGLY_ERR_STALE_HANDLE, "core", "", "stale or invalid handle") ;
+}
+
+
+/*
+ * 'incarnation' is the runtime's when the caller's handle was made: the
+ * runtime may have been deleted since, and its struct recycled for another
+ * (internal.h), so nothing here reads more than the atomic fields until
+ * the entry is counted and the runtime known to be that one.
+ */
+ugly_status rt_enter(ugly_ctx *ctx, ugly_rt *rt, uint32_t incarnation, frame *f){
+	if ((! rt_any_thread(rt))&&(! on_thread(LOAD(rt->thread)))){
+		if (LOAD(rt->incarnation) != incarnation){
+			return stale(ctx) ;
+		}
 		return ctx_fail(ctx, UGLY_ERR_WRONG_THREAD, "core", "", "runtime of %s used from another thread",
-			rt->lang->name) ;
+			LOAD(rt->lang_name)) ;
 	}
 	if (ctx->depth >= UGLY_MAX_DEPTH){
 		return ctx_fail(ctx, UGLY_ERR_TOO_DEEP, "core", "RecursionError", "calls nested more than %d deep",
 			UGLY_MAX_DEPTH) ;
 	}
+	if (LOAD(rt->incarnation) != incarnation){
+		return stale(ctx) ;     /* before counting in: a runtime made since in this struct isn't disturbed */
+	}
 	/*
 	 * Count ourselves in, then look for a deletion: rt_destroy marks the
 	 * runtime closing, then looks for entries. One of the two sees the other
 	 * (sequentially consistent), so no thread is inside once it proceeds.
-	 * The deleting thread itself may still enter (finalizers).
+	 * The deleting thread itself may still enter (finalizers). Then the
+	 * incarnation again, after 'closing': a struct recycled since was
+	 * marked closing, then given a new incarnation, then reopened, so a
+	 * thread that sees it open sees the new incarnation too.
 	 */
 	__atomic_add_fetch(&rt->depth, 1, __ATOMIC_SEQ_CST) ;
-	if (__atomic_load_n(&rt->dying, __ATOMIC_SEQ_CST)
-		||(__atomic_load_n(&rt->closing, __ATOMIC_SEQ_CST)&&(! pthread_equal(rt->closer, pthread_self())))){
+	int dying = LOAD(rt->dying) ;
+	int closed = LOAD(rt->closing)&&(! pthread_equal(LOAD(rt->closer), pthread_self())) ;
+	if (dying||closed||(LOAD(rt->incarnation) != incarnation)){
 		__atomic_sub_fetch(&rt->depth, 1, __ATOMIC_SEQ_CST) ;
+		if (LOAD(rt->incarnation) != incarnation){
+			return stale(ctx) ;
+		}
 		return ctx_fail(ctx, UGLY_ERR_STALE_HANDLE, "core", "", "runtime of %s is being deleted",
-			rt->lang->name) ;
+			LOAD(rt->lang_name)) ;
 	}
 	memset(f, 0, sizeof(frame)) ;
 	f->borrows = f->inline_borrows ;
@@ -160,13 +186,55 @@ ugly_status after_call(ugly_ctx *ctx, ugly_rt *rt, ugly_status st, const char *o
 /* Creating and destroying                                          */
 /* ---------------------------------------------------------------- */
 
+/* Runtime structs, recycled and never freed (internal.h). */
+static pthread_mutex_t free_lock = PTHREAD_MUTEX_INITIALIZER ;
+static ugly_rt *free_rts ;
+
+/*
+ * A struct for a new runtime: a recycled one keeps its incarnation and its
+ * depth (late readers' counts, which they take back), the rest is reset.
+ * Opened last, after the fields a late reader looks at are the new ones.
+ */
+static ugly_rt *rt_alloc(ugly_lang *lang){
+	pthread_mutex_lock(&free_lock) ;
+	ugly_rt *rt = free_rts ;
+	if (rt != NULL){
+		free_rts = rt->free_next ;
+	}
+	pthread_mutex_unlock(&free_lock) ;
+	if (rt == NULL){
+		rt = calloc(1, sizeof(ugly_rt)) ;
+		if (rt == NULL){
+			return NULL ;
+		}
+		STORE(rt->closing, 1) ;
+	}
+	rt->lang = lang ;
+	rt->lang_next = NULL ;
+	rt->free_next = NULL ;
+	rt->native = NULL ;
+	rt->shares = 0 ;
+	rt->auto_created = 0 ;
+	rt->destroyed = 0 ;
+	rt->pending = NULL ;
+	rt->pending_cap = 0 ;
+	__atomic_store_n(&rt->npending, 0, __ATOMIC_SEQ_CST) ;
+	STORE(rt->lang_name, lang->name) ;
+	STORE(rt->any_thread, (lang->plugin->caps & UGLY_CAP_ANY_THREAD) != 0) ;
+	STORE(rt->host_serialized, 0) ;
+	STORE(rt->thread, pthread_self()) ;
+	STORE(rt->closer, (pthread_t)0) ;
+	STORE(rt->dying, 0) ;
+	STORE(rt->closing, 0) ;
+	return rt ;
+}
+
+
 ugly_status rt_create(ugly_ctx *ctx, ugly_lang *lang, void *existing, int attach, ugly_rt **out){
-	ugly_rt *rt = calloc(1, sizeof(ugly_rt)) ;
+	ugly_rt *rt = rt_alloc(lang) ;
 	if (rt == NULL){
 		return ctx_fail(ctx, UGLY_ERR_NOMEM, "core", "", "out of memory") ;
 	}
-	rt->lang = lang ;
-	rt->thread = pthread_self() ;
 
 	const ugly_plugin *p = lang->plugin ;
 	ugly_status st = (attach ? p->rt_attach(ctx, rt, existing, &rt->native) : p->rt_new(ctx, rt, &rt->native)) ;
@@ -174,7 +242,7 @@ ugly_status rt_create(ugly_ctx *ctx, ugly_lang *lang, void *existing, int attach
 		if (ctx->error == NULL){
 			ctx_fail(ctx, st, lang->name, "", "can't create a runtime") ;
 		}
-		free(rt) ;
+		rt_free(rt) ;
 		return st ;
 	}
 	__atomic_add_fetch(&lang->runtimes, 1, __ATOMIC_SEQ_CST) ;
@@ -184,9 +252,20 @@ ugly_status rt_create(ugly_ctx *ctx, ugly_lang *lang, void *existing, int attach
 }
 
 
+/*
+ * Recycles a deleted runtime's struct. Closed first, then a new
+ * incarnation: a late reader that still finds it open (rt_alloc opens it
+ * last) finds the new incarnation, and leaves.
+ */
 void rt_free(ugly_rt *rt){
 	free(rt->pending) ;
-	free(rt) ;
+	rt->pending = NULL ;
+	STORE(rt->closing, 1) ;
+	__atomic_add_fetch(&rt->incarnation, 1, __ATOMIC_SEQ_CST) ;
+	pthread_mutex_lock(&free_lock) ;
+	rt->free_next = free_rts ;
+	free_rts = rt ;
+	pthread_mutex_unlock(&free_lock) ;
 }
 
 
@@ -206,7 +285,7 @@ void rt_unshare(ugly_ctx *ctx, ugly_rt *rt){
 
 
 ugly_status rt_destroy(ugly_ctx *ctx, ugly_rt *rt){
-	rt->closer = pthread_self() ;
+	STORE(rt->closer, pthread_self()) ;
 	__atomic_store_n(&rt->closing, 1, __ATOMIC_SEQ_CST) ;
 	if (__atomic_load_n(&rt->depth, __ATOMIC_SEQ_CST) > 0){
 		__atomic_store_n(&rt->closing, 0, __ATOMIC_SEQ_CST) ;
@@ -303,7 +382,7 @@ ugly_status ugly_rt_delete(ugly_ctx *ctx, ugly_rt *rt){
 	if (rt == ctx->host){
 		return ctx_fail(ctx, UGLY_ERR_USAGE, "core", "", "the host runtime is deleted with its ctx") ;
 	}
-	if ((! rt_any_thread(rt))&&(! on_thread(rt->thread))){
+	if ((! rt_any_thread(rt))&&(! on_thread(LOAD(rt->thread)))){
 		return ctx_fail(ctx, UGLY_ERR_WRONG_THREAD, "core", "", "runtime deleted from another thread") ;
 	}
 	return rt_destroy(ctx, rt) ;
@@ -329,7 +408,7 @@ static ugly_status rt_op(ugly_ctx *ctx, ugly_rt *rt, const char *op, const char 
 	*out = ugly_null() ;
 	const ugly_plugin *p = rt->lang->plugin ;
 	frame f ;
-	st = rt_enter(ctx, rt, &f) ;
+	st = rt_enter(ctx, rt, LOAD(rt->incarnation), &f) ;     /* the host's own runtime pointer */
 	if (st != UGLY_OK){
 		return st ;
 	}

@@ -85,15 +85,19 @@ if valgrind.found()
     '--keep-debuginfo=yes',
     '--suppressions=' + (meson.project_source_root() / 'tests' / 'valgrind.supp'),
   ]
+  # Valgrind runs one thread at a time: rt-race's readers spin, so it runs fewer rounds there.
+  valgrind_env = {'UGLY_TEST_RACE_ROUNDS': '200'}
   add_test_setup('valgrind',
     exe_wrapper: memcheck + ['--track-origins=yes'],
     exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy'],
     timeout_multiplier: 10,
+    env: valgrind_env,
   )
   add_test_setup('valgrindghc',
     exe_wrapper: memcheck,
     exclude_suites: ['jvm', 'clr', 'haproxy'],
     timeout_multiplier: 10,
+    env: valgrind_env,
   )
   # Data races, on the threads group: meson test --setup helgrind threads-mock threads-lua ...
   add_test_setup('helgrind',
@@ -101,5 +105,6 @@ if valgrind.found()
       '--suppressions=' + (meson.project_source_root() / 'tests' / 'helgrind.supp')],
     exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy'],
     timeout_multiplier: 10,
+    env: valgrind_env,
   )
 endif
