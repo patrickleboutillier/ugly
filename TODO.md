@@ -147,6 +147,22 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Languages
 
+- [ ] **Haskell's output is lost at exit on a pipe or a file.** GHC's
+  stdout is block-buffered there, the RTS is never shut down, and the
+  plugin doesn't flush (Python's does, `flush_output`):
+  `python3 -c '...say("hi")' | cat` prints nothing. Flush stdout and
+  stderr (`hFlush`, or `GHC.TopHandler.flushStdHandles`) in `rt_delete`
+  and at exit. Found 2026-12-09 checking output order.
+- [ ] **Java: any object with a one-method interface is CALLABLE.**
+  `Bridge.sam` looks for a single abstract method in any interface a class
+  implements, meant for lambdas, but `Closeable`, `Flushable`, `Comparable`
+  and `Iterable` qualify too. So `System.out` (a `PrintStream`, `Closeable`)
+  is callable: Python's `System.out` is an `ugly.Method`, Lua's a function,
+  and calling it would `close()` it. A `File` (`Comparable`) is callable.
+  Proposal: CALLABLE only for an interface marked `@FunctionalInterface`
+  (`Runnable`, `Function`, `Comparator`...), or for a lambda's own class
+  (hidden), whatever its interface. Found 2026-12-09.
+
 - [ ] **Perl's remaining sugar**: `0+`, `<=>` and `cmp` overloads (today
   `fallback => 1` turns `$p + 1` into arithmetic on the foreign value's
   string), and instances blessed into the packages `use Ugly` makes (`ref($obj)` is
@@ -251,18 +267,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Docs
 
-- [ ] **Haskell: a polymorphic export without a signature.** A value is
-  defaulted at the end of its module, after the `uglyModule` splice in that
-  module has run, so `run = \x -> [2 ..]` fails with "no usable
-  instantiation". Give it a signature, or export it from a second module
-  (what ugly-repl does). A paragraph in `doc/languages/haskell.md`.
-- [ ] **Output order between languages.** Each language buffers its own
-  stdout: GHC's is block-buffered on a pipe, Lua's is C stdio, Perl's waits
-  for `$|`, Python's is its own. A program whose languages all print to a
-  pipe gets the lines out of order; ugly-repl flushes C stdio and Haskell's
-  after every line. A pitfall in `doc/plugin-guide.md` first; a `flush`
-  slot in the plugin table only if a host needs it.
-
 - [ ] **Design essay epilogue.** `doc/design-essay.md` ends with "what a v2
   would have to decide first". A short epilogue could say which decisions
   held, and what building it changed (the depth limit, receivers across
@@ -353,6 +357,12 @@ contract and in the pull requests.
   is an `ugly.Method` whose repr names it, not `<built-in method method of
   tuple object>`; a name that isn't a member still is one, as Haskell's
   module functions and the mock's methods are reached only by `invoke`.
+- **Two pitfalls written down** (2026-12-09): a Haskell export without
+  arguments needs a signature or a module of its own (the monomorphism
+  restriction leaves its type open until after `uglyModule` runs;
+  doc/languages/haskell.md), and each language buffers its own output, so
+  a pipe gets lines out of order (README, Tradeoffs; doc/plugin-guide.md,
+  what a plugin flushes).
 - **Globals by name** (2026-12-09): `ugly.globals(lang)` in all seven
   bindings (`ugly_rt_globals`); a global namespace's members are its
   variables, so JS's global object reaches top-level `let` and `const`, and

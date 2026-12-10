@@ -340,6 +340,14 @@ changes with every GHC.
   `-outputdir`, or ghc leaves objects and `*_stub.h` beside the sources.
 - **The binding** needs `-dynamic` (the package is a shared library) and
   `-threaded`; `-rdynamic` to export the program's own modules.
+- **An export without arguments needs a signature**, or a module of its
+  own. The monomorphism restriction leaves its type open until GHC
+  defaults it at the end of the module, after `uglyModule` has looked at
+  it, so `primes = filter isPrime [2 ..]` fails with "no usable
+  instantiation". Give it one (`primes :: [Int]`), or define it in a
+  module that the export module imports, where it's already defaulted
+  (`[Integer]`). ugly-repl does the second. A function (`double x = x * 2`)
+  is generalized, so it's fine without one.
 - **Instances with type variables in their heads** (`Show [a]`) aren't
   expanded: `show` has no `[Char]` instantiation (a string goes to `Text`'s).
 - **Fork**: the RTS's threads don't survive a C `fork()`. Fork before

@@ -152,7 +152,16 @@ lines of C, with no interpreter in the way: read it first.
   its handlers for the host's signals (SIGINT, SIGTERM, SIGPIPE...) go back
   (the .NET plugin restores five after starting the CLR).
 - **stdout belongs to the host.** Send the interpreter's own diagnostics to
-  stderr (the JVM's `vfprintf` hook).
+  stderr (the JVM's `vfprintf` hook). Leave the language's buffering as it
+  is, but flush what it holds when the runtime is deleted and at exit
+  (Python's `flush_output`): an interpreter that is never finalized loses
+  it otherwise, on a pipe or a file. Each language buffers separately, so on
+  a pipe lines from several languages come out of order. Lua's `print`
+  flushes every line and C#'s `Console` writes through, while Python
+  (block-buffered on a pipe), Perl (until `$|`) and Haskell (block-buffered)
+  hold theirs. A host that interleaves them flushes each after each step
+  (ugly-repl). A `flush` slot in the plugin table would do that for every
+  language; it isn't worth adding until a host needs it.
 - **Options** (`ugly_configure`) are read once, in `init` or `rt_new`;
   declare the keys you take in `options`, and read them with `ugly_option`
   ahead of the environment variables that do the same.

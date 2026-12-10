@@ -554,6 +554,11 @@ Sharing one process is the point, and it has a price.
 - **Cycles across runtimes leak.** A Perl object holding a Lua proxy whose
   table holds that Perl object is invisible to both collectors (contract
   §3). A single VM such as GraalVM collects it; UGLY doesn't.
+- **Each language buffers its own output.** On a terminal the lines come
+  in order. On a pipe or a file, Python's, Perl's and Haskell's wait in
+  their buffers, so lines from several languages come out of order: flush
+  where the order matters (`print(..., flush=True)` or `python3 -u`,
+  `$| = 1`, `hFlush stdout`).
 - **Builds are local.** The Python and Perl plugins are tied to the exact
   interpreter they're built against (see [Releases](#releases)).
 
