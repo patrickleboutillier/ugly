@@ -104,7 +104,7 @@ build, or in the [Docker image](#trying-it-the-docker-image):
 
 [examples/repl/](examples/repl/) is a REPL where each line is in the
 language you pick, and the last result is shared by all of them: `_` in
-Python, Lua, JS, Java and C#, `$_` in Perl, `it` in Haskell. It's the same
+Python, Lua, JS and C#, `$_` in Perl, `it` in Java and Haskell. It's the same
 value everywhere, not a copy.
 
 `:pl` switches to Perl, and its prompt is `pl>`. You can also type that
@@ -125,17 +125,21 @@ hs> [n | n <- [2..], all (\d -> n `mod` d /= 0) [2..n-1]]
 [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, …]  ‹haskell [Integer]›
 py> import itertools; list(itertools.islice(_, 10))
 [2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
-java> l = java.util.ArrayList(); l.add("pear"); l.add("apple"); l
+java> var l = new java.util.ArrayList<String>(); l.add("pear"); l.add("apple"); l
 ['pear', 'apple']  ‹java ArrayList›
+java> it.stream().map(String::toUpperCase).toList()
+['PEAR', 'APPLE']  ‹java ListN›
 cs> System.String.Join(" & ", _)
-'pear & apple'
+'PEAR & APPLE'
 ```
 
-Lua, JS and Perl have `eval`, so their lines go through `ugly.eval`.
-Java and C# have no `eval`, but they have reflection, so a line is
-written in Python syntax and its names are classes and packages
-(`java.util.UUID.randomUUID()`, `System.Math.Sqrt(2)`), which the plugins
-import as modules. Haskell has
+Lua, JS, Perl and Java have `eval`, so their lines go through `ugly.eval`.
+Java's is JShell's, in the plugin's JVM: its declarations stay, and `it`
+is declared before each line with the type JShell gave it
+(`ArrayList<String>`), so generic code compiles. C# has no `eval`, but
+it has reflection, so a line is written in Python syntax and its names
+are types and namespaces (`System.Math.Sqrt(2)`), which the plugin
+imports as modules. Haskell has
 neither, so each line is compiled by `ghc` into a module library and
 loaded, which takes about a second. Its `it` gets a Haskell type from the
 value it holds, and `f x = ...`, `let` and `import` are kept for later

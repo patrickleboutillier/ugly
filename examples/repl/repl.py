@@ -8,8 +8,8 @@
 
 Each line runs in the current language (:js switches to JS), or in the one
 it names (js> ..., or :js ...), and its value becomes the last result, which
-every language sees under its own name: _ in Python, Lua, JS, Java and C#,
-$_ in Perl, it in Haskell. It's the same value everywhere, not a copy: a
+every language sees under its own name: _ in Python, Lua, JS and C#,
+$_ in Perl, it in Java and Haskell. It's the same value everywhere, not a copy: a
 Python list stays a Python list, a proxy in each language it visits.
 
 Variables cross by name too: each language's globals (ugly.globals) are
@@ -20,9 +20,11 @@ Python variable. ugly is defined in Lua and JS as well.
 How a line runs depends on what the language can do at run time:
 
   Lua, JS, Perl   ugly.eval, with _ (or $_) set first
+  Java            ugly.eval too (JShell), with it declared first, typed
+                  by its value's class
   Python          the session's __main__ (the REPL is the host)
-  Java, C#        no eval: Python syntax, with names resolved by reflection
-                  (java.util.UUID.randomUUID(), System.Math.Sqrt(2))
+  C#              no eval: Python syntax, with names resolved by reflection
+                  (System.Math.Sqrt(2), IO.Path.Combine("a", "b"))
   Haskell         no eval and no reflection: each line is compiled by ghc
                   into a module library and loaded, as GHCi would if it
                   could; `it` gets a Haskell type from the value it holds
@@ -347,7 +349,7 @@ class Names(dict):
 
 
 class Reflective(Lang):
-    """Java and C#: no eval, so the line is Python, and names are classes."""
+    """C#: no eval, so the line is Python, and names are types."""
     defaults = ()
 
     def __init__(self):
@@ -362,9 +364,64 @@ class Reflective(Lang):
         return run_python(line, self.ns, f"<{self.name}>")
 
 
-class Java(Reflective):
-    name, ugly, aliases = "java", "java", ()
-    defaults = ("java.lang", "java.util")
+class Java(Lang):
+    """Java's eval is JShell's: a line is Java, and its declarations stay.
+    The last result is it (_ is a keyword), declared before each line: as
+    JShell typed it if a Java line gave it (ArrayList<String>, generics and
+    all), else with its value's class if that's public (Long, ugly.Foreign
+    for another language's value), else its public supertype with the most
+    methods (List for List.of's, the interface of a lambda), so it.size()
+    compiles; Object if those declarations fail."""
+    name, ugly, it, aliases = "java", "java", "it", ()
+    SETTER = """(java.util.function.Function<Object, String>) v -> {
+  uglyLast[0] = v;
+  if (v == null) return "Object";
+  Class<?> c = v.getClass();
+  if (! c.isHidden() && c.getName().startsWith("REPL.")) return c.getSimpleName();
+  java.util.function.Predicate<Class<?>> open = k -> java.lang.reflect.Modifier.isPublic(k.getModifiers())
+    && (k.getCanonicalName() != null) && k.getModule().isExported(k.getPackageName());
+  if (open.test(c) && ! c.isHidden()) return c.getCanonicalName();
+  Class<?> best = null;
+  java.util.ArrayDeque<Class<?>> todo = new java.util.ArrayDeque<>(java.util.List.of(c));
+  while (! todo.isEmpty()) {
+    Class<?> k = todo.poll();
+    if ((k != Object.class) && open.test(k) && ! k.isHidden()
+        && ((best == null) || (k.getMethods().length > best.getMethods().length))) best = k;
+    if (k.getSuperclass() != null) todo.add(k.getSuperclass());
+    todo.addAll(java.util.List.of(k.getInterfaces()));
+  }
+  return (best == null ? "Object" : best.getCanonicalName());
+}"""
+
+    PRIMITIVES = {"boolean", "byte", "char", "short", "int", "long", "float", "double"}
+
+    def __init__(self):
+        self.setter = None
+        self.mine = self.typed = None      # Java's last value, and its static type
+
+    def run(self, line, last):
+        if self.setter is None:
+            ugly.eval("java", "Object[] uglyLast = new Object[1];")
+            self.setter = ugly.eval("java", self.SETTER)
+            self.eval_class = ugly.module("java", "ugly.Eval")
+            for name, lang in SHARED.items():
+                try:
+                    ugly.eval("java", f'ugly.Foreign {name} = (ugly.Foreign) ugly.Ugly.globals("{lang}");')
+                except ugly.Error:
+                    pass        # not built
+        kinds = [self.setter(last), "Object"]
+        if (last is self.mine) and self.typed and (self.typed not in self.PRIMITIVES):
+            kinds.insert(0, self.typed)
+        for kind in kinds:
+            try:
+                ugly.eval("java", f"{kind} it = ({kind}) uglyLast[0];")
+                break
+            except ugly.Error:
+                pass
+        self.mine = self.typed = None
+        self.mine = ugly.eval("java", line)
+        self.typed = self.eval_class.lastType()
+        return self.mine
 
 
 class CSharp(Reflective):

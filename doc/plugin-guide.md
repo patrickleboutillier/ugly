@@ -321,6 +321,14 @@ the shape should carry over to the next one:
   program's runtime instead of starting one.
 - **Laziness or other deferred evaluation has to be forced inside the
   entry point's catch**, or an error escapes after it.
+- **Look for the language's own REPL library before leaving out `eval`.**
+  Java's is JShell (`jdk.jshell`), whose execution engine is a provider:
+  the Java plugin gives it one that runs snippets in its own JVM, on the
+  calling thread, and keeps the value and the exception themselves
+  (JShell's engines give strings). The compiler isn't reentrant, so refuse
+  an eval nested in one (`NOT_CAPABLE`), and serialize the rest. C# has
+  Roslyn's scripting API and Haskell the GHC API, both outside what the
+  plugins load today.
 
 ## Performance
 

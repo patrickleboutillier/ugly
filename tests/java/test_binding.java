@@ -13,7 +13,7 @@ import ugly.Ugly;
  * when UGLY tears down at JVM exit.
  */
 public class test_binding {
-	static final int PLAN = 69;
+	static final int PLAN = 73;
 	static int count = 0;
 
 	static void ok(boolean cond, String what){
@@ -191,6 +191,27 @@ public class test_binding {
 			ok(Long.valueOf(42).equals(Ugly.eval("lua", "return 6 * 7")), "Ugly.eval(\"lua\", code)");
 			Foreign add = (Foreign)Ugly.eval("lua", "return function(a, b) return a + b end");
 			ok(Long.valueOf(5).equals(add.call(2, 3)), "a Lua function called from Java");
+		});
+
+		check("java eval", () -> {
+			// The host's own language: JShell, in this JVM, so a snippet sees this class and gives its objects.
+			ok(Long.valueOf(42).equals(Ugly.eval("java", "6L * 7")), "Ugly.eval(\"java\", code), JShell in the host's JVM");
+			Object mine = Ugly.eval("java", "ugly.Ugly.class");
+			ok(mine == Ugly.class, "  ... the same classes, not copies");
+			try {
+				Ugly.eval("java", "Integer.parseInt(\"x\")");
+				ok(false, "  ... a snippet's exception is thrown as itself");
+			}
+			catch (NumberFormatException e){
+				ok(true, "  ... a snippet's exception is thrown as itself");
+			}
+			try {
+				Ugly.eval("java", "int x = ;");
+				ok(false, "  ... and code that doesn't compile is a CompileError");
+			}
+			catch (ugly.Eval.CompileError e){
+				ok(true, "  ... and code that doesn't compile is a CompileError");
+			}
 		});
 
 		check("interfaces", () -> {

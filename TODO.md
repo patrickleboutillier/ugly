@@ -11,7 +11,7 @@ In this order:
 1. **The teardown race**: deleting a shared any-thread runtime while
    another thread is between `h_lookup` and `rt_enter`. Done.
 2. **`eval` for Java through JShell** (under Languages): `UGLY_CAP_EVAL`
-   with no new dependency, and ugly-repl's Java lines become Java.
+   with no new dependency, and ugly-repl's Java lines become Java. Done.
 3. **`meson install`** (Install layout, under Engineering): an install that
    works, and from it a smaller Docker image.
 
@@ -188,12 +188,10 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   SIGCONT, SIGWINCH...) at that point. Test it, and decide whether the
   plugin should do anything (it can't take them back without breaking
   `Process`).
-- [ ] **`eval` for Java through JShell** (`jdk.jshell`, in the JDK): its
-  in-process `LocalExecutionControl` runs snippets in the plugin's JVM,
-  which would give Java `UGLY_CAP_EVAL` with no new dependency. C# would
-  need Roslyn's scripting package (NuGet), and Haskell the GHC API or
-  `hint`: for those, ugly-repl's way (compile a module library per line)
-  works without them.
+- [ ] **`eval` for C# and Haskell**: C# would need Roslyn's scripting
+  package (NuGet), and Haskell the GHC API or `hint`. ugly-repl's ways
+  (Python syntax over reflection for C#, a module library per line for
+  Haskell) work without them. Java's is done, through JShell.
 - [ ] **Java through Panama FFM** for the helper side, once JDK 22+ is the
   baseline. Creating the JVM still needs the JNI invocation API.
 - [ ] **R** (`Rf_initEmbeddedR`): the data-science ecosystem. Everything is a
@@ -341,6 +339,13 @@ contract and in the pull requests.
   GHC's stdout is block-buffered there and the RTS is never stopped. The
   plugin flushes stdout and stderr when a runtime is deleted and at exit
   (`ugly_hs_flush`, `BRIDGE_ABI` 9; test `haskell-flush`).
+- **`eval` for Java, through JShell** (2026-12-10): JShell in the
+  plugin's JVM, with an execution engine that runs snippets on the calling
+  thread and keeps their values and exceptions themselves; declarations
+  stay, compile errors are `CompileError`, a nested eval is refused.
+  `Ugly.eval("java", ...)` works from Java too. ugly-repl's Java lines are
+  Java, with `it` declared as JShell typed it (`Eval.lastType()`). Tests
+  in `java-plugin`, the Java binding test and `lifecycle-java`.
 - **The teardown race** (2026-12-10, the review's last finding): a thread
   that looked a handle up just before its runtime (one any thread may
   enter) was deleted entered the freed `ugly_rt`, or a runtime made since

@@ -78,6 +78,21 @@ static ugly_status late_fn(ugly_ctx *c, void *data, const ugly_val *args, size_t
 	return UGLY_OK ;
 }
 
+/* Called from inside a Java eval: evals Java again, which is refused. */
+static ugly_rt *java_rt ;
+static ugly_status nested_status = UGLY_OK ;
+
+static ugly_status nest_fn(ugly_ctx *c, void *data, const ugly_val *args, size_t nargs, ugly_kind want, ugly_val *out){
+	(void)data ; (void)args ; (void)nargs ; (void)want ;
+	ugly_val v ;
+	nested_status = ugly_rt_eval(c, java_rt, "1", 1, UGLY_ANY, &v) ;
+	if (nested_status == UGLY_OK){
+		ugly_val_release(c, &v) ;
+	}
+	*out = ugly_null() ;
+	return UGLY_OK ;
+}
+
 static void *call_java(void *arg){
 	(void)arg ;
 	ugly_ctx *mine ;
@@ -198,6 +213,55 @@ int main(void){
 	ok(! lists(str, "getName"), "  ... which String doesn't list") ;
 	ugly_release(ctx, sys) ;
 	ugly_release(ctx, str) ;
+
+	/*
+	 * eval, through JShell: the last snippet's value if it's an expression,
+	 * declarations kept from one eval to the next, the compiler's errors as
+	 * a CompileError, and a snippet's exception as itself.
+	 */
+	java_rt = rt ;
+	static const char sq[] = "int sq(int x){ return x * x; } var base = 10;" ;
+	ok((ugly_rt_eval(ctx, rt, sq, strlen(sq), UGLY_ANY, &v) == UGLY_OK)&&(v.kind == UGLY_NULL),
+		"eval: declarations have no value") ;
+	static const char use[] = "sq(base) + 2" ;
+	ok((ugly_rt_eval(ctx, rt, use, strlen(use), UGLY_INT, &v) == UGLY_OK)&&(v.as.i == 102),
+		"  ... and stay for the next eval: sq(base) + 2 is 102") ;
+	static const char broken[] = "int x = ;" ;
+	ugly_status est = ugly_rt_eval(ctx, rt, broken, strlen(broken), UGLY_ANY, &v) ;
+	const ugly_error *ee = ugly_last_error(ctx) ;
+	ok((est == UGLY_ERR_RAISED)&&(ee != NULL)&&(strcmp(ugly_error_type(ee), "CompileError") == 0),
+		"  ... code that doesn't compile raises a CompileError") ;
+	static const char thrower[] = "Integer.parseInt(\"x\")" ;
+	est = ugly_rt_eval(ctx, rt, thrower, strlen(thrower), UGLY_ANY, &v) ;
+	ee = ugly_last_error(ctx) ;
+	ugly_handle payload = UGLY_NO_HANDLE ;
+	ok((est == UGLY_ERR_RAISED)&&(ee != NULL)&&(strcmp(ugly_error_type(ee), "NumberFormatException") == 0)
+		&&(ugly_error_payload(ctx, ee, &payload) == UGLY_OK)&&(payload != UGLY_NO_HANDLE),
+		"  ... and a snippet's exception is itself, with its payload") ;
+	ugly_release(ctx, payload) ;
+	static const char twice[] = "(java.util.function.IntUnaryOperator) n -> n * 2" ;
+	need(ugly_rt_eval(ctx, rt, twice, strlen(twice), UGLY_HANDLE, &v), "a lambda") ;
+	ugly_val n21 = ugly_int(21) ;
+	ugly_val r ;
+	ok((ugly_call(ctx, v.as.h, &n21, 1, UGLY_INT, &r) == UGLY_OK)&&(r.as.i == 42), "  ... a lambda it gives is callable") ;
+	ugly_release(ctx, v.as.h) ;
+	ok(ugly_rt_eval(ctx, rt, "\xff", 1, UGLY_ANY, &v) == UGLY_ERR_TYPE, "  ... code that isn't UTF-8 is TYPE") ;
+	/* A snippet calling C, which evals Java again: refused (JShell is in the middle of its own). */
+	ugly_handle nest, props ;
+	need(ugly_callable_new(ctx, nest_fn, NULL, NULL, &nest), "callable") ;
+	static const char getprops[] = "System.getProperties()" ;
+	need(ugly_rt_eval(ctx, rt, getprops, strlen(getprops), UGLY_HANDLE, &v), "System.getProperties()") ;
+	props = v.as.h ;
+	need(ugly_set_entry(ctx, props, ugly_str("ugly.nest", 9), ugly_hval(nest)), "set the property") ;
+	static const char call_nest[] = "((ugly.Foreign) System.getProperties().get(\"ugly.nest\")).call()" ;
+	ok((ugly_rt_eval(ctx, rt, call_nest, strlen(call_nest), UGLY_ANY, &v) == UGLY_OK)
+		&&(nested_status == UGLY_ERR_NOT_CAPABLE), "  ... and an eval inside an eval is NOT_CAPABLE") ;
+	ugly_val_release(ctx, &v) ;
+	static const char drop[] = "System.getProperties().remove(\"ugly.nest\")" ;
+	need(ugly_rt_eval(ctx, rt, drop, strlen(drop), UGLY_ANY, &v), "remove the property") ;
+	ugly_val_release(ctx, &v) ;
+	ugly_release(ctx, props) ;
+	ugly_release(ctx, nest) ;
 
 	/* A batch whose conversion fails: the values after it, then the iterator's error, are the next batch's. */
 	ugly_handle list, it ;

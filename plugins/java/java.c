@@ -46,7 +46,7 @@ static jrt *the_rt ;             /* one runtime at a time */
 static struct {
 	jclass Bridge, Foreign, ForeignException, NotFound, NotCapable, TypeMismatch, Throwable, Class, Object ;
 	jclass Boolean, Long, Integer, Short, Byte, Double, Float, Character, String, BigInteger, Number, ByteArray ;
-	jmethodID b_importClass, b_traits, b_typeName, b_getMember, b_setMember, b_memberNames, b_length,
+	jmethodID b_importClass, b_eval, b_traits, b_typeName, b_getMember, b_setMember, b_memberNames, b_length,
 		b_getIndex, b_setIndex, b_deleteMember, b_splice, b_hint, b_call, b_invoke, b_newInstance, b_acquireId, b_releaseId, b_foreignOf, b_kind,
 		b_iter, b_next, b_getEntry, b_setEntry, b_deleteEntry, b_entryCount, b_entryKeys, b_fast, b_frame, b_unread ;
 	jmethodID f_of ;
@@ -1392,6 +1392,25 @@ static ugly_status jv_import(ugly_ctx *ctx, ugly_rt *rt, const char *name, ugly_
 }
 
 
+/* Java code, through JShell (Bridge.eval, ugly/Eval.java): the last snippet's value, if it's an expression. */
+static ugly_status jv_eval(ugly_ctx *ctx, ugly_rt *rt, const char *code, size_t len, ugly_kind want, ugly_val *out){
+	JNIEnv *env = ENV(rt) ;
+	FRAME_IN(env) ;
+	jstring c = new_string(env, code, len) ;
+	ugly_status st ;
+	if (c == NULL){
+		drop_exception(env) ;
+		st = fail(ctx, UGLY_ERR_TYPE, "CharacterCodingException", "the code isn't UTF-8") ;
+	}
+	else {
+		jobject r = (*env)->CallStaticObjectMethod(env, J.Bridge, J.b_eval, c) ;
+		st = out_val(env, ctx, r, want, out) ;
+	}
+	FRAME_OUT(env) ;
+	return st ;
+}
+
+
 static ugly_status jv_describe(ugly_ctx *ctx, ugly_rt *rt, void *ref, uint32_t *traits, ugly_val *type_name){
 	JNIEnv *env = ENV(rt) ;
 	FRAME_IN(env) ;
@@ -2143,6 +2162,7 @@ static int lookup(JNIEnv *env){
 	const char *O = "Ljava/lang/Object;" ;
 	char sig[256] ;
 	J.b_importClass = (*env)->GetStaticMethodID(env, J.Bridge, "importClass", "(Ljava/lang/String;)Ljava/lang/Object;") ;
+	J.b_eval = (*env)->GetStaticMethodID(env, J.Bridge, "eval", "(Ljava/lang/String;)Ljava/lang/Object;") ;
 	snprintf(sig, sizeof(sig), "(%s)I", O) ;
 	J.b_traits = (*env)->GetStaticMethodID(env, J.Bridge, "traits", sig) ;
 	J.b_length = (*env)->GetStaticMethodID(env, J.Bridge, "length", sig) ;
@@ -2332,7 +2352,7 @@ static ugly_status jv_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
-	.caps = UGLY_CAP_ATTACH | UGLY_CAP_ANY_THREAD,     /* the JVM is multi-threaded; JNIEnv per thread */
+	.caps = UGLY_CAP_ATTACH | UGLY_CAP_ANY_THREAD | UGLY_CAP_EVAL,     /* the JVM is multi-threaded; JNIEnv per thread */
 	.name = "java",
 	.init = jv_init,
 	.rt_new = jv_rt_new,
@@ -2340,6 +2360,7 @@ static const ugly_plugin plugin = {
 	.rt_attach = jv_rt_attach,
 	.rt_delete = jv_rt_delete,
 	.import = jv_import,
+	.eval = jv_eval,
 	.describe = jv_describe,
 	.get_member = jv_get_member,
 	.set_member = jv_set_member,

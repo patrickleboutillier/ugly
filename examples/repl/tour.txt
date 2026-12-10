@@ -27,9 +27,11 @@ pl> join ",", sort keys %$_
 hs> Map.fromList (zip "abc" [1..])
 py> dict(_.items())
 
-# Java and C#: no eval, so a line is Python, and names are classes.
-java> l = java.util.ArrayList(); l.add("pear"); l.add("apple"); l
-java> java.util.Collections.sort(_); _
+# Java's eval is JShell's: a line is Java, and it is the last result, typed
+# by its class. C# has no eval, so a line is Python, and names are types.
+java> var l = new java.util.ArrayList<String>(); l.add("pear"); l.add("apple"); l
+java> java.util.Collections.sort(it); it
+java> it.stream().map(String::toUpperCase).toList()
 cs> System.String.Join(" & ", _)
 cs> System.Math.Round(Math.PI, 4)
 
