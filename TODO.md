@@ -4,25 +4,23 @@ Open work, roughly in priority order within each section, with the reasons
 behind each item; what's done is listed at the end. The contract,
 [doc/contract.md](doc/contract.md), records every decision taken.
 
-## Next steps (agreed 2026-11-27)
+## Next steps (agreed 2026-12-09)
 
-The goal: people can play with UGLY from several languages. All of it is
-done, and released as 2.8.0 (2026-11-29), with the Docker image published
-as `ghcr.io/patrickleboutillier/ugly`. What's next is the author's pick
-from the sections below.
+In this order:
 
-Done from the same list: the first-hour papercuts (#82), resizing and
-deleting from Python and JS (#83), and the members/entries split (#84 and
-the pull requests after it, done 2026-11-29: every language has `ENTRIES`,
-every binding reads them, and the pairwise suite checks each pair), and the
-Docker image (2026-11-29: `Dockerfile`, `docker/`, built by
-`.github/workflows/docker.yml`; it keeps the build tree and installs
-nothing, so "Install layout" below is still open).
-
-Still open by choice, to decide when they come up: `isa`, `can`, `DOES` and
-`VERSION` on a Perl proxy are Perl's own; `bool()` of an empty foreign
-sequence is false in Python; a member hides an entry of the same name in
-Lua and JS.
+1. **The two bugs under Languages**: Haskell's output lost at exit on a
+   pipe, and Java's one-method interfaces making objects CALLABLE. A pull
+   request each.
+2. **Java packages and .NET namespaces as modules** (under Languages).
+   ugly-repl's own `Package` goes, and a Java `Class` value's instance
+   methods (`getField`, which a class's module view hides) get settled
+   with it.
+3. **Release v2.10**: what's unreleased since v2.9.0 (#117 on), and 1 and 2.
+4. **Interrupting a call, with the blocking model** (under Design
+   questions): Ctrl-C in ugly-repl is the case, and it comes before a Node
+   binding.
+5. **A new language**: Ruby is the cheapest (Python's plugin is the
+   template), Wasm components reach the most.
 
 ## Review findings (2026-11-27)
 
@@ -64,6 +62,11 @@ already written in Python. HAProxy works, in both of its Lua modes
 From a read of the design after the review, for consideration: none is
 decided. Unlike the next section, the first two would change what existing
 plugins do.
+
+Open by choice, to decide when they come up: `isa`, `can`, `DOES` and
+`VERSION` on a Perl proxy are Perl's own; `bool()` of an empty foreign
+sequence is false in Python; a member hides an entry of the same name in
+Lua and JS.
 
 - [x] **`MEMBERS` holds both attributes and entries.** A Python dict's
   members are its keys, a Java `Map`'s come after its fields and bean
@@ -278,6 +281,13 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 Released as 2.2.0 (the first release) through 2.9.0; details in the
 contract and in the pull requests.
 
+- **The 2026-11-27 next steps** (released as 2.8.0, 2026-11-29: people can
+  play with UGLY from several languages): the first-hour papercuts (#82),
+  resizing and deleting from Python and JS (#83), the members/entries split
+  (#84 and after: every language has `ENTRIES`, every binding reads them,
+  and the pairwise suite checks each pair), and the Docker image
+  (`ghcr.io/patrickleboutillier/ugly`; it keeps the build tree and installs
+  nothing, so "Install layout" is still open).
 - **Languages:** QuickJS, Perl 5 (with namespace import and complete ties),
   Java through JNI (with a binding, and any thread), Lua 5.3 beside 5.4,
   C# on the CLR through `hostfxr` (any thread, keyword arguments as named
