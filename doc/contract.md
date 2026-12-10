@@ -1198,6 +1198,13 @@ All of them are in the headers and covered by the conformance suite.
 - **The mock plugin** (`plugins/mock/`) is a small language written in C,
   with lenient, Perl-like conversions. It implements every rule of
   `ugly_plugin.h` and every conformance fixture.
+- **A Java object is CALLABLE when it is a function** (2026-12-09): a
+  lambda (its class is hidden), whatever its interface, or an object whose
+  class implements a `@FunctionalInterface` (`Runnable`, `Function`,
+  `Comparator`); calling it calls that interface's method. Any interface
+  with a single abstract method had counted, so `System.out` (a
+  `PrintStream`, `Closeable`) was a function, and calling it closed it;
+  a `File` (`Comparable`) was one too. (C#'s functions are its delegates.)
 - **Globals by name** (2026-12-09, found using ugly-repl): a global
   namespace's members are its variables (§2), so `ugly.globals(lang)`
   reads another language's variable without code: `pl.clean` in place of

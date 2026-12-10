@@ -893,11 +893,20 @@ public final class Bridge {
 		return found;
 	}
 
-	/** The SAM of a functional interface that c implements (a lambda's class), or null. */
+	/**
+	 * What calling an object of class c calls, if it is a function, or null.
+	 * A function is a lambda (its class is hidden), whatever its interface, or
+	 * an object whose class implements a @FunctionalInterface (Runnable,
+	 * Function, Comparator). Closeable, Comparable and Iterable have a
+	 * single abstract method too, but a PrintStream or a File isn't a
+	 * function: calling one would close or compare it.
+	 */
 	private static Method sam(Class<?> c){
 		for (Class<?> i : c.getInterfaces()){
-			Method m = samOf(i);
-			if (m != null) return m;
+			if (c.isHidden()||i.isAnnotationPresent(FunctionalInterface.class)){
+				Method m = samOf(i);
+				if (m != null) return m;
+			}
 		}
 		return null;
 	}

@@ -8,8 +8,8 @@ behind each item; what's done is listed at the end. The contract,
 
 In this order:
 
-1. **The bug under Languages**: Java's one-method interfaces making
-   objects CALLABLE. (Haskell's output lost at exit on a pipe: done.)
+1. **Two bugs**: Haskell's output lost at exit on a pipe, and Java's
+   one-method interfaces making objects CALLABLE. Done.
 2. **Java packages and .NET namespaces as modules** (under Languages).
    ugly-repl's own `Package` goes, and a Java `Class` value's instance
    methods (`getField`, which a class's module view hides) get settled
@@ -148,16 +148,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 - [ ] **Sandboxing**: out of scope unless a host needs it.
 
 ## Languages
-
-- [ ] **Java: any object with a one-method interface is CALLABLE.**
-  `Bridge.sam` looks for a single abstract method in any interface a class
-  implements, meant for lambdas, but `Closeable`, `Flushable`, `Comparable`
-  and `Iterable` qualify too. So `System.out` (a `PrintStream`, `Closeable`)
-  is callable: Python's `System.out` is an `ugly.Method`, Lua's a function,
-  and calling it would `close()` it. A `File` (`Comparable`) is callable.
-  Proposal: CALLABLE only for an interface marked `@FunctionalInterface`
-  (`Runnable`, `Function`, `Comparator`...), or for a lambda's own class
-  (hidden), whatever its interface. Found 2026-12-09.
 
 - [ ] **Perl's remaining sugar**: `0+`, `<=>` and `cmp` overloads (today
   `fallback => 1` turns `$p + 1` into arithmetic on the foreign value's
@@ -364,6 +354,10 @@ contract and in the pull requests.
   GHC's stdout is block-buffered there and the RTS is never stopped. The
   plugin flushes stdout and stderr when a runtime is deleted and at exit
   (`ugly_hs_flush`, `BRIDGE_ABI` 9; test `haskell-flush`).
+- **Java's functions** (2026-12-09): CALLABLE only for a lambda or a
+  class implementing a `@FunctionalInterface`. Any interface with one
+  abstract method had counted, so `System.out` (`Closeable`) was callable
+  from Python and Lua, and calling it closed the process's stdout.
 - **Two pitfalls written down** (2026-12-09): a Haskell export without
   arguments needs a signature or a module of its own (the monomorphism
   restriction leaves its type open until after `uglyModule` runs;
