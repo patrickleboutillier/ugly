@@ -97,6 +97,10 @@ public final class conformance {
 		t.start();
 	}
 
+	/* For tests/java/plugin.c: a lambda for an interface that isn't a @FunctionalInterface is still a function. */
+	public interface step { long apply(long x); }
+	public static step stepper(){ return x -> x + 1; }
+
 	public static Object make_counter(){ return new counter(); }
 	public static Object apply(Function<Object, Object> f, Object x){ return f.apply(x); }
 	public static Object call_twice(Function<Object, Object> f, Object x){ return f.apply(f.apply(x)); }

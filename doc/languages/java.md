@@ -115,6 +115,12 @@ for (Object x : (Foreign)itertools.invoke("count", 1)){     // an infinite Pytho
   meanwhile.
 - `invoke` calls an instance method on the object, or a static method of a
   class.
+- **A function is CALLABLE**: a lambda, whatever its interface, or an object
+  whose class implements a `@FunctionalInterface` (`Runnable`, `Function`,
+  `Comparator`), and calling it calls that interface's method. An object
+  whose only one-method interface is something else (`Closeable`,
+  `Comparable`, `Iterable`) isn't a function: `System.out` is a
+  `PrintStream` with members, and calling it is refused (`NOT_CAPABLE`).
 - A class with a public constructor is a `class` (INSTANTIABLE); one without
   is a `module` of its static members. Public nested classes are members.
 - Iterable is what for-each takes (`Iterable`, arrays), and what Java

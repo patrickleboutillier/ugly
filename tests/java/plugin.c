@@ -94,6 +94,37 @@ int main(void){
 	need(ugly_call(ctx, member(mod, "make_counter"), NULL, 0, UGLY_HANDLE, &c), "make_counter") ;
 	ok(ugly_get_member(ctx, c.as.h, "", UGLY_ANY, &v) == UGLY_ERR_NOT_FOUND, "an empty member name is NOT_FOUND") ;
 
+	/*
+	 * CALLABLE is a function: a lambda (whatever its interface), or a class
+	 * implementing a @FunctionalInterface. Not any one-method interface:
+	 * System.out is Closeable, a File Comparable.
+	 */
+	uint32_t traits ;
+	ugly_val tn ;
+	ugly_handle sys, sysout, file, fn ;
+	need(ugly_rt_import(ctx, rt, "java.lang.System", &sys), "System") ;
+	sysout = member(sys, "out") ;
+	need(ugly_describe(ctx, sysout, &traits, &tn), "describe System.out") ;
+	ugly_val_release(ctx, &tn) ;
+	ok((traits & UGLY_TRAIT_MEMBERS)&&(! (traits & UGLY_TRAIT_CALLABLE)), "System.out (Closeable) isn't callable") ;
+	ok(ugly_call(ctx, sysout, NULL, 0, UGLY_ANY, &v) == UGLY_ERR_NOT_CAPABLE, "  ... and calling it is refused, not close()") ;
+	need(ugly_rt_import(ctx, rt, "java.io.File", &v.as.h), "File") ;
+	ugly_val name = ugly_str("x", 1) ;
+	need(ugly_new(ctx, v.as.h, &name, 1, &file), "new File") ;
+	ugly_release(ctx, v.as.h) ;
+	need(ugly_describe(ctx, file, &traits, &tn), "describe a File") ;
+	ugly_val_release(ctx, &tn) ;
+	ok(! (traits & UGLY_TRAIT_CALLABLE), "a File (Comparable) isn't callable") ;
+	need(ugly_call(ctx, member(mod, "stepper"), NULL, 0, UGLY_HANDLE, &v), "stepper") ;
+	fn = v.as.h ;
+	ugly_val n41 = ugly_int(41) ;
+	ok((ugly_call(ctx, fn, &n41, 1, UGLY_INT, &v) == UGLY_OK)&&(v.as.i == 42),
+		"a lambda for an interface without @FunctionalInterface is callable") ;
+	ugly_release(ctx, fn) ;
+	ugly_release(ctx, file) ;
+	ugly_release(ctx, sysout) ;
+	ugly_release(ctx, sys) ;
+
 	/* A batch whose conversion fails: the values after it, then the iterator's error, are the next batch's. */
 	ugly_handle list, it ;
 	ugly_val l ;
