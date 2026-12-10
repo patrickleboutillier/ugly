@@ -36,6 +36,32 @@ static ugly_handle member(ugly_handle h, const char *name){
 	return v.as.h ;
 }
 
+/* Whether h's member_names lists name. */
+static int lists(ugly_handle h, const char *name){
+	ugly_handle names ;
+	int64_t n = 0 ;
+	int found = 0 ;
+	need(ugly_member_names(ctx, h, &names), "member_names") ;
+	need(ugly_length(ctx, names, &n), "length") ;
+	for (int64_t i = 0 ; (i < n)&&! found ; i++){
+		ugly_val v ;
+		need(ugly_get_index(ctx, names, i, UGLY_STRING, &v), "a name") ;
+		found = (v.as.str.len == strlen(name))&&(memcmp(v.as.str.ptr, name, v.as.str.len) == 0) ;
+		ugly_val_release(ctx, &v) ;
+	}
+	ugly_release(ctx, names) ;
+	return found ;
+}
+
+static int is_type(ugly_handle h, uint32_t want, const char *type_name){
+	uint32_t traits ;
+	ugly_val tn ;
+	need(ugly_describe(ctx, h, &traits, &tn), "describe") ;
+	int r = (traits == want)&&(tn.as.str.len == strlen(type_name))&&(memcmp(tn.as.str.ptr, type_name, tn.as.str.len) == 0) ;
+	ugly_val_release(ctx, &tn) ;
+	return r ;
+}
+
 static int64_t java_threads(ugly_handle mx){
 	ugly_val v ;
 	need(ugly_invoke(ctx, mx, "getThreadCount", NULL, 0, UGLY_INT, &v), "getThreadCount") ;
@@ -124,6 +150,54 @@ int main(void){
 	ugly_release(ctx, file) ;
 	ugly_release(ctx, sysout) ;
 	ugly_release(ctx, sys) ;
+
+	/*
+	 * A package is a module: its members are its classes and the packages
+	 * below it, one value per package; it lists its public classes.
+	 */
+	ugly_handle java, util, conc, uuid ;
+	bool same ;
+	need(ugly_rt_import(ctx, rt, "java", &java), "import java") ;
+	ok(is_type(java, UGLY_TRAIT_MEMBERS, "package"), "java is a package, with MEMBERS only") ;
+	util = member(java, "util") ;
+	need(ugly_rt_import(ctx, rt, "java.util.concurrent", &conc), "import java.util.concurrent") ;
+	v.as.h = member(util, "concurrent") ;
+	ok((ugly_same(ctx, v.as.h, conc, &same) == UGLY_OK)&&same, "java.util's concurrent is java.util.concurrent") ;
+	ugly_release(ctx, v.as.h) ;
+	uuid = member(util, "UUID") ;
+	ok(is_type(uuid, UGLY_TRAIT_MEMBERS | UGLY_TRAIT_INSTANTIABLE, "class"), "java.util's UUID is the class") ;
+	ok(lists(util, "HashMap")&&lists(util, "concurrent")&&! lists(util, "ArraysParallelSortHelpers"),
+		"java.util lists its public classes and the packages below it") ;
+	ok(lists(java, "lang")&&! lists(java, "String"), "java lists lang") ;
+	need(ugly_rt_import(ctx, rt, "ugly", &v.as.h), "import ugly") ;
+	ok(lists(v.as.h, "Foreign")&&! lists(v.as.h, "Packages"), "a package on the class path lists its public classes (ugly.jar's)") ;
+	ugly_release(ctx, v.as.h) ;
+	ok(ugly_get_member(ctx, util, "Nope", UGLY_ANY, &v) == UGLY_ERR_NOT_FOUND, "a name that's neither is NOT_FOUND") ;
+	ok(ugly_set_member(ctx, util, "x", ugly_int(1)) == UGLY_ERR_NOT_CAPABLE, "a package's members can't be set") ;
+	ok(ugly_rt_import(ctx, rt, "java.utl", &v.as.h) == UGLY_ERR_RAISED, "importing a package the JVM doesn't know raises") ;
+	ugly_release(ctx, uuid) ;
+	ugly_release(ctx, conc) ;
+	ugly_release(ctx, util) ;
+	ugly_release(ctx, java) ;
+
+	/* A class's static members come first, then the Class object's own methods. */
+	ugly_handle str ;
+	need(ugly_rt_import(ctx, rt, "java.lang.String", &str), "String") ;
+	ok((ugly_invoke(ctx, str, "getName", NULL, 0, UGLY_STRING, &v) == UGLY_OK)&&(strcmp(v.as.str.ptr, "java.lang.String") == 0),
+		"String.getName() is the Class's") ;
+	ugly_val_release(ctx, &v) ;
+	need(ugly_rt_import(ctx, rt, "java.lang.System", &sys), "System") ;
+	ugly_val field = ugly_str("out", 3) ;
+	need(ugly_invoke(ctx, sys, "getField", &field, 1, UGLY_HANDLE, &v), "System.getField(\"out\")") ;
+	ok(v.kind == UGLY_HANDLE, "  ... and System.getField(\"out\") reaches the field") ;
+	ugly_release(ctx, v.as.h) ;
+	ugly_val three = ugly_int(3) ;
+	ok((ugly_invoke(ctx, str, "valueOf", &three, 1, UGLY_STRING, &v) == UGLY_OK)&&(strcmp(v.as.str.ptr, "3") == 0),
+		"  ... and a static method still comes first") ;
+	ugly_val_release(ctx, &v) ;
+	ok(! lists(str, "getName"), "  ... which String doesn't list") ;
+	ugly_release(ctx, sys) ;
+	ugly_release(ctx, str) ;
 
 	/* A batch whose conversion fails: the values after it, then the iterator's error, are the next batch's. */
 	ugly_handle list, it ;

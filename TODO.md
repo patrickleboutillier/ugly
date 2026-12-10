@@ -10,10 +10,7 @@ In this order:
 
 1. **Two bugs**: Haskell's output lost at exit on a pipe, and Java's
    one-method interfaces making objects CALLABLE. Done.
-2. **Java packages and .NET namespaces as modules** (under Languages).
-   ugly-repl's own `Package` goes, and a Java `Class` value's instance
-   methods (`getField`, which a class's module view hides) get settled
-   with it.
+2. **Java packages and .NET namespaces as modules**. Done.
 3. **Release v2.10**: what's unreleased since v2.9.0 (#117 on), and 1 and 2.
 4. **Interrupting a call, with the blocking model** (under Design
    questions): Ctrl-C in ugly-repl is the case, and it comes before a Node
@@ -196,14 +193,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   SIGCONT, SIGWINCH...) at that point. Test it, and decide whether the
   plugin should do anything (it can't take them back without breaking
   `Process`).
-- [ ] **Java packages and .NET namespaces as modules.**
-  `ugly.module("java", "java.util")` fails (`ClassNotFoundException`), as
-  `System.IO` does in C#: only a class or a type imports. A package would be
-  a `module` whose members are looked up by loading `<package>.<name>`
-  (a class, or a package below it), without listing them, which the JVM
-  can't do anyway. Every binding would then reach
-  `ugly.module("java", "java").util.UUID`, as Perl packages and Python
-  packages are reached already. ugly-repl does this in Python (`Package`).
 - [ ] **`eval` for Java through JShell** (`jdk.jshell`, in the JDK): its
   in-process `LocalExecutionControl` runs snippets in the plugin's JVM,
   which would give Java `UGLY_CAP_EVAL` with no new dependency. C# would
@@ -354,6 +343,15 @@ contract and in the pull requests.
   GHC's stdout is block-buffered there and the RTS is never stopped. The
   plugin flushes stdout and stderr when a runtime is deleted and at exit
   (`ugly_hs_flush`, `BRIDGE_ABI` 9; test `haskell-flush`).
+- **Java packages and .NET namespaces as modules** (2026-12-10):
+  `ugly.module("java", "java.util")` and `("dotnet", "System.IO")` give a
+  `package` (`namespace`) whose members are its classes (types) and the
+  packages below it, found by loading `<package>.<name>`; it lists what an
+  index has (the JDK's exported packages and the class path for Java, the
+  loaded assemblies for .NET, which loads the ones a name could be in).
+  A class's (type's) members are its static ones, then its `Class`
+  (`Type`) object's, unlisted (`String.getName()`, `Math.FullName`).
+  ugly-repl's own `Package` went. Tests in `java-plugin`, `dotnet-plugin`.
 - **Java's functions** (2026-12-09): CALLABLE only for a lambda or a
   class implementing a `@FunctionalInterface`. Any interface with one
   abstract method had counted, so `System.out` (`Closeable`) was callable

@@ -101,9 +101,27 @@ sb.ToString()                                       # 'a1'
 Modules are types, imported by full name: from an assembly already loaded,
 then from `<longest prefix of the name>.dll` on the module path or among
 the framework's assemblies, then from any assembly on the module path.
+A namespace is a module too, whose members are its types and the
+namespaces below it:
+
+```python
+System = ugly.module("dotnet", "System")           # <ugly.Proxy namespace>
+System.IO.Path.Combine("a", "b")                    # 'a/b'
+System.Math.FullName                                # 'System.Math': the Type object's own property
+```
 
 - A static class is a `module`; a type with a public constructor is a
-  `class` (INSTANTIABLE). Public nested types are members.
+  `class` (INSTANTIABLE). Public nested types are members. A type's members
+  are its static ones, then its `Type` object's (`FullName`,
+  `GetMethods()`), which only the static ones hide; only the static ones
+  are listed.
+- **A namespace is the namespace of some loaded assembly's public types.**
+  A name none of them has first loads the assemblies it could be in, from
+  the framework or the module path: named after it, below it, or above it
+  (`System.Text.Json.dll` for `System.Text.Json.Serialization`). A member
+  is a type by full name, else a namespace below. What a namespace lists is
+  what the loaded assemblies have; generic types keep their arity
+  (``List`1``). A namespace is read-only, and one value per name.
 - Members are public fields, properties and methods.
 - **A dictionary is a keyed collection** (`ENTRIES`: any `IDictionary`, so
   `Dictionary<K, V>` and `Hashtable`): its keys are its entries, and its
@@ -272,9 +290,8 @@ Key: `path` (directories of assemblies), ahead of `UGLY_DOTNET_PATH`.
   so Python's `get` or Java's `size` are fine.
 - **One CLR per process, for good.** The CLR can't be unloaded or started
   again, so configure first.
-- **Type names, not namespaces.** `ugly.module("dotnet", "System.IO")` fails:
-  import a type, `System.IO.File`. Generic type definitions aren't
-  importable yet.
+- **Generic type definitions aren't usable yet**: ``List`1`` is reached,
+  but can't be constructed or given type arguments.
 - **Numbers arrive as `long` and `double`.** Parameters narrow (`int`,
   `short`...) when the value fits; `object` parameters get the `long`.
   `decimal` stays a handle: no silent loss of precision.

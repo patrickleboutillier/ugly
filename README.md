@@ -133,8 +133,9 @@ cs> System.String.Join(" & ", _)
 
 Lua, JS and Perl have `eval`, so their lines go through `ugly.eval`.
 Java and C# have no `eval`, but they have reflection, so a line is
-written in Python syntax and its names are resolved as classes
-(`java.util.UUID.randomUUID()`, `System.Math.Sqrt(2)`). Haskell has
+written in Python syntax and its names are classes and packages
+(`java.util.UUID.randomUUID()`, `System.Math.Sqrt(2)`), which the plugins
+import as modules. Haskell has
 neither, so each line is compiled by `ghc` into a module library and
 loaded, which takes about a second. Its `it` gets a Haskell type from the
 value it holds, and `f x = ...`, `let` and `import` are kept for later

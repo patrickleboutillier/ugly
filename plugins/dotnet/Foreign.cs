@@ -1,6 +1,8 @@
 // Values from other languages, as C# sees them, and the errors they raise.
+using System.Collections.Concurrent;
 using System.Dynamic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
@@ -608,12 +610,23 @@ static unsafe class Loader {
         return null;
     }
 
+    /* A type by full name, else a namespace (below). */
+    public static object Import(string name) {
+        try {
+            return Type(name);
+        }
+        catch (Failure f) when (f.Status == Status.NotFound) {
+            if (Namespace(name) is NamespaceRef ns) return ns;
+            throw;
+        }
+    }
+
     /*
      * A type by full name ("System.Math", "conformance"): from an assembly
      * already loaded, else from the assembly named by the longest prefix
      * of the name, found on the module path or among the framework's.
      */
-    public static Type Import(string name) {
+    static Type Type(string name) {
         if (Find(name) is Type t) return t;
         for (string prefix = name; prefix.Length > 0; prefix = prefix.Contains('.') ? prefix[..prefix.LastIndexOf('.')] : "") {
             foreach (string dir in paths) {
@@ -641,4 +654,96 @@ static unsafe class Loader {
         }
         throw new Failure(Status.NotFound, "TypeLoadException", $"no type {name}");
     }
+
+    /*
+     * Namespaces as modules. A namespace is only a prefix of its types'
+     * names, so the namespaces are those of the loaded assemblies' public
+     * types. A name none of them has first loads the assemblies it could
+     * be in, from the framework or the module path: named after it, below
+     * it, or above it (System.Text.Json for System.Text.Json.Serialization).
+     * A namespace's member is a type by full name, else a namespace below
+     * it; what it lists is what the loaded assemblies have.
+     */
+    static readonly ConcurrentDictionary<string, NamespaceRef> namespaces = new();
+    static readonly ConditionalWeakTable<Assembly, Type[]> exported = new();
+
+    static Type[] Exported(Assembly a) => exported.GetValue(a, k => {
+        try { return k.GetExportedTypes(); }
+        catch (Exception) { return []; }     // a dynamic assembly, or one whose types don't all load
+    });
+
+    static bool Within(string ns, string name) =>
+        (ns == name) || ns.StartsWith(name + ".", StringComparison.Ordinal);
+
+    static bool Loaded(string name) {
+        foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies()) {
+            foreach (Type t in Exported(a)) {
+                if ((t.Namespace is string ns) && Within(ns, name)) return true;
+            }
+        }
+        return false;
+    }
+
+    static void LoadFor(string name) {
+        static bool Related(string asm, string name) => Within(asm, name) || Within(name, asm);
+        string tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "";
+        foreach (string file in tpa.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)) {
+            string asm = Path.GetFileNameWithoutExtension(file);
+            if (!Related(asm, name)) continue;
+            try { Assembly.Load(new AssemblyName(asm)); }
+            catch (Exception e) when ((e is FileNotFoundException) || (e is FileLoadException) || (e is BadImageFormatException)) { }
+        }
+        foreach (string dir in paths) {
+            if (!Directory.Exists(dir)) continue;
+            foreach (string file in Directory.EnumerateFiles(dir, "*.dll")) {
+                if (!Related(Path.GetFileNameWithoutExtension(file), name)) continue;
+                try { AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(file)); }
+                catch (Exception e) when ((e is FileLoadException) || (e is BadImageFormatException)) { }
+            }
+        }
+    }
+
+    // The namespace, one value per name, or null if no assembly has it.
+    public static NamespaceRef? Namespace(string name) {
+        if (namespaces.TryGetValue(name, out NamespaceRef? known)) return known;
+        if (name.Length == 0) return null;
+        if (!Loaded(name)) {
+            LoadFor(name);
+            if (!Loaded(name)) return null;
+        }
+        return namespaces.GetOrAdd(name, n => new NamespaceRef(n));
+    }
+
+    public static object Member(NamespaceRef ns, string name) {
+        if ((name.Length == 0) || name.Contains('.')) throw Fail.NotFound(name);
+        string full = $"{ns.Name}.{name}";
+        try {
+            return Type(full);
+        }
+        catch (Failure f) when (f.Status == Status.NotFound) {
+            return Namespace(full) ?? throw Fail.NotFound(name);
+        }
+    }
+
+    // Its public types (not nested), then the namespaces below it.
+    public static List<string> Names(NamespaceRef ns) {
+        var types = new SortedSet<string>(StringComparer.Ordinal);
+        var below = new SortedSet<string>(StringComparer.Ordinal);
+        string prefix = ns.Name + ".";
+        foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies()) {
+            foreach (Type t in Exported(a)) {
+                if (t.IsNested || (t.Namespace is not string n)) continue;
+                if (n == ns.Name) types.Add(t.Name);
+                else if (n.StartsWith(prefix, StringComparison.Ordinal)) below.Add(n[prefix.Length..].Split('.')[0]);
+            }
+        }
+        below.ExceptWith(types);
+        return [.. types, .. below];
+    }
+}
+
+// A namespace, as a module: its members are its types and the namespaces below it.
+sealed class NamespaceRef(string name) {
+    public string Name { get; } = name;
+    public override string ToString() => $"namespace {Name}";
 }

@@ -34,6 +34,32 @@ static ugly_handle member(ugly_handle h, const char *name){
 	return v.as.h ;
 }
 
+/* Whether h's member_names lists name. */
+static int lists(ugly_handle h, const char *name){
+	ugly_handle names ;
+	int64_t n = 0 ;
+	int found = 0 ;
+	need(ugly_member_names(ctx, h, &names), "member_names") ;
+	need(ugly_length(ctx, names, &n), "length") ;
+	for (int64_t i = 0 ; (i < n)&&! found ; i++){
+		ugly_val v ;
+		need(ugly_get_index(ctx, names, i, UGLY_STRING, &v), "a name") ;
+		found = (v.as.str.len == strlen(name))&&(memcmp(v.as.str.ptr, name, v.as.str.len) == 0) ;
+		ugly_val_release(ctx, &v) ;
+	}
+	ugly_release(ctx, names) ;
+	return found ;
+}
+
+static int is_type(ugly_handle h, uint32_t want, const char *type_name){
+	uint32_t traits ;
+	ugly_val tn ;
+	need(ugly_describe(ctx, h, &traits, &tn), "describe") ;
+	int r = (traits == want)&&(tn.as.str.len == strlen(type_name))&&(memcmp(tn.as.str.ptr, type_name, tn.as.str.len) == 0) ;
+	ugly_val_release(ctx, &tn) ;
+	return r ;
+}
+
 static int built(const char *lang){
 	const char *l = getenv("UGLY_TEST_LANGS") ;
 	return (l != NULL)&&(strstr(l, lang) != NULL) ;
@@ -68,6 +94,50 @@ int main(void){
 	ok(! (traits & UGLY_TRAIT_ELEMENTS), "a 2-D array doesn't report ELEMENTS") ;
 	ok(ugly_length(ctx, v.as.h, &n) == UGLY_ERR_NOT_CAPABLE, "  ... and its length is NOT_CAPABLE") ;
 	ugly_release(ctx, v.as.h) ;
+
+	/*
+	 * A namespace is a module: its members are its types and the namespaces
+	 * below it, one value per namespace; it lists its public types.
+	 */
+	ugly_handle sys, io, path, json ;
+	bool same ;
+	need(ugly_rt_import(ctx, rt, "System", &sys), "import System") ;
+	ok(is_type(sys, UGLY_TRAIT_MEMBERS, "namespace"), "System is a namespace, with MEMBERS only") ;
+	need(ugly_rt_import(ctx, rt, "System.IO", &io), "import System.IO") ;
+	v.as.h = member(sys, "IO") ;
+	ok((ugly_same(ctx, v.as.h, io, &same) == UGLY_OK)&&same, "System's IO is System.IO") ;
+	ugly_release(ctx, v.as.h) ;
+	path = member(io, "Path") ;
+	ok(is_type(path, UGLY_TRAIT_MEMBERS, "module"), "System.IO's Path is the static class") ;
+	ok(lists(io, "File")&&lists(io, "Enumeration")&&lists(sys, "IO")&&! lists(sys, "Path"),
+		"a namespace lists its public types and the namespaces below it") ;
+	ok(ugly_get_member(ctx, io, "Nope", UGLY_ANY, &v) == UGLY_ERR_NOT_FOUND, "a name that's neither is NOT_FOUND") ;
+	ok(ugly_set_member(ctx, io, "x", ugly_int(1)) == UGLY_ERR_NOT_CAPABLE, "a namespace's members can't be set") ;
+	ok(ugly_rt_import(ctx, rt, "System.Nope", &v.as.h) == UGLY_ERR_NOT_FOUND, "a namespace no assembly has is NOT_FOUND") ;
+	need(ugly_rt_import(ctx, rt, "System.Text.Json.Serialization", &json), "import System.Text.Json.Serialization") ;
+	ok(lists(json, "JsonIgnoreAttribute"), "a namespace of an assembly not yet loaded (System.Text.Json's)") ;
+	need(ugly_rt_import(ctx, rt, "Ugly", &v.as.h), "import Ugly") ;
+	ok(lists(v.as.h, "Interop")&&! lists(v.as.h, "Protocol"), "Ugly lists its public types") ;
+	ugly_release(ctx, v.as.h) ;
+
+	/* A type's static members come first, then the Type object's own. */
+	ugly_handle math ;
+	need(ugly_rt_import(ctx, rt, "System.Math", &math), "System.Math") ;
+	ok((ugly_get_member(ctx, math, "FullName", UGLY_STRING, &v) == UGLY_OK)&&(strcmp(v.as.str.ptr, "System.Math") == 0),
+		"Math.FullName is the Type's") ;
+	ugly_val_release(ctx, &v) ;
+	ugly_val name = ugly_str("Max", 3) ;
+	ok((ugly_invoke(ctx, math, "GetMethods", NULL, 0, UGLY_HANDLE, &v) == UGLY_OK), "  ... and Math.GetMethods() too") ;
+	ugly_release(ctx, v.as.h) ;
+	ok((ugly_invoke(ctx, math, "GetMethod", &name, 1, UGLY_HANDLE, &v) == UGLY_ERR_RAISED), "  ... GetMethod(\"Max\") is ambiguous, as in C#") ;
+	ugly_val ab[] = { ugly_int(1), ugly_int(2) } ;
+	ok((ugly_invoke(ctx, math, "Max", ab, 2, UGLY_INT, &v) == UGLY_OK)&&(v.as.i == 2), "  ... and a static method still comes first") ;
+	ok(! lists(math, "FullName"), "  ... which Math doesn't list") ;
+	ugly_release(ctx, math) ;
+	ugly_release(ctx, json) ;
+	ugly_release(ctx, path) ;
+	ugly_release(ctx, io) ;
+	ugly_release(ctx, sys) ;
 
 	/* An exception whose payload's home runtime was deleted: raised without it, not thrown out of C#. */
 	if (built("lua")){
