@@ -13,7 +13,8 @@ In this order:
 2. **`eval` for Java through JShell** (under Languages): `UGLY_CAP_EVAL`
    with no new dependency, and ugly-repl's Java lines become Java. Done.
 3. **`meson install`** (Install layout, under Engineering): an install that
-   works, and from it a smaller Docker image.
+   works, and from it a smaller Docker image. Done; the image isn't much
+   smaller (the build tree is 52 MB of 2.9 GB), but it tests the install.
 
 Interrupting a call stays under Design questions, with the blocking model:
 nothing asks for it but ugly-repl's Ctrl-C.
@@ -218,14 +219,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 - [ ] **Packages**: the Docker image stands in for them. A `.deb` per
   Ubuntu LTS (binaries are valid per distro release), a LuaRocks rock or a
   Python wheel per binding, if anyone wants them.
-- [ ] **Install layout.** `meson install` warns that the Python extension's
-  destination may not be on `sys.path` under `/usr/local` (set
-  `python.platlibdir`, or document `-Dpython.install_env`). The Lua
-  bindings go to Lua's own C-module directory from pkg-config
-  (`/usr/lib/<triplet>/lua/<version>`), outside `--prefix`. The JS binding
-  and `qjs` aren't installed at all. The Docker image sidesteps all of it
-  with environment variables over the build tree; an install that worked
-  would make it smaller (a build stage, then a runtime stage).
 - [ ] **Attach tests in C.** Attach mode is tested through the binding
   scripts only; a C test that creates a Lua state and attaches to it would
   bring it into the conformance suite.
@@ -339,6 +332,16 @@ contract and in the pull requests.
   GHC's stdout is block-buffered there and the RTS is never stopped. The
   plugin flushes stdout and stderr when a runtime is deleted and at exit
   (`ugly_hs_flush`, `BRIDGE_ABI` 9; test `haskell-flush`).
+- **Install layout** (2026-12-10): `meson install` puts every part under
+  the prefix, where its language looks by default under `/usr/local`:
+  Lua's binding in `<prefix>/lib/lua/<v>` (pkg-config's `INSTALL_CMOD` was
+  the system's, outside the prefix), Python's in the site directory inside
+  the prefix (Meson's default wasn't on `sys.path`), Perl's and JS's (not
+  installed before) in perl's site arch directory and `<libdir>/ugly/js`,
+  `qjs` and `ugly-repl` in `bin`, and Java's `libugly_jni.so` beside
+  `ugly.jar`, which now loads it from there. The bindings have an rpath to
+  `<libdir>`. The Docker image installs and runs its checks against the
+  install, on every change CI runs on. `doc/install.md`.
 - **`eval` for Java, through JShell** (2026-12-10): JShell in the
   plugin's JVM, with an execution engine that runs snippets on the calling
   thread and keeps their values and exceptions themselves; declarations

@@ -7,8 +7,11 @@ lua_binding = shared_module('ugly',
   c_args: '-DUGLY_BINDING',
   dependencies: [ugly_dep, binding_lua_dep.partial_dependency(compile_args: true, includes: true)],
   install: true,
-  install_dir: binding_lua_dep.get_variable(pkgconfig: 'INSTALL_CMOD',
-    default_value: get_option('prefix') / get_option('libdir') / 'lua' / binding_lua_version),
+  # <prefix>/lib/lua/<version>: on Lua's default cpath when the prefix is
+  # /usr/local or /usr. (pkg-config's INSTALL_CMOD is the system's, outside
+  # the prefix.)
+  install_dir: get_option('prefix') / 'lib' / 'lua' / binding_lua_version,
+  install_rpath: ugly_install_rpath,
 )
 binding_dirs += { 'lua' + binding_lua_version: meson.current_build_dir() }
 bindings += lua_binding

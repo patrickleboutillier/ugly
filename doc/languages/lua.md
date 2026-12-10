@@ -8,8 +8,9 @@ the practical side.
 ## From Lua: the binding
 
 The binding is the C module `ugly`, built for every Lua found
-(`plugins/lua/binding/<version>/ugly.so`, installed into Lua's own C-module
-directory). Put its directory on `LUA_CPATH` if it isn't installed:
+(`plugins/lua/binding/<version>/ugly.so`, installed into
+`<prefix>/lib/lua/<version>`, on Lua's default `package.cpath` under
+`/usr/local`). Put its directory on `LUA_CPATH` if it isn't installed there:
 
 ```sh
 LUA_CPATH='build/plugins/lua/binding/5.4/?.so;;' lua5.4 script.lua

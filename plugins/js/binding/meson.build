@@ -9,7 +9,9 @@ js_binding = shared_module('ugly',
   name_prefix: '',
   c_args: '-DUGLY_BINDING',
   dependencies: [ugly_dep, qjs_dep.partial_dependency(compile_args: true, includes: true)],
-  install: false,
+  install: true,
+  install_dir: get_option('prefix') / get_option('libdir') / 'ugly' / 'js',
+  install_rpath: ugly_install_rpath,
 )
 binding_dirs += { 'js': meson.current_build_dir() }
 bindings += js_binding

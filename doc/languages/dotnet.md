@@ -8,8 +8,9 @@ practical side.
 
 ## From C#: the binding
 
-A .NET program references `Ugly.dll` (from the plugin directory, or
-`build/plugins/dotnet/`) like any assembly; that's the whole binding. It
+A .NET program references `Ugly.dll` (from the plugin directory,
+`<libdir>/ugly/plugins`, or `build/plugins/dotnet/`) like any assembly;
+that's the whole binding. It
 finds libugly by itself: `UGLY_LIBRARY` (a path), else `libugly.so.2`
 through the system's search (`LD_LIBRARY_PATH`, the installed libdir), else
 beside `Ugly.dll`. The other languages' plugins come from `UGLY_PLUGIN_PATH`

@@ -1,8 +1,9 @@
 # The Docker image: UGLY with every language, built and tested (Dockerfile).
-# Building it is the test: the build runs the test suite, then the hello
-# programs in the image's own environment (docker/check.sh).
+# Building it is the test: the build runs the test suite, installs UGLY,
+# then runs the hello programs against the install (docker/check.sh). It's
+# the test of meson install, so it runs on what CI runs on.
 #
-# A pull request or a push that touches the image's own files builds it.
+# A pull request or a push to master that isn't only documentation builds it.
 # Pushing a tag vX.Y.Z builds it from that tag and publishes it as
 # ghcr.io/<owner>/ugly:X.Y.Z and :latest. Run by hand (workflow_dispatch),
 # it's a dry run: built, not published.
@@ -13,9 +14,9 @@ on:
   push:
     branches: [master]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
-    paths: ['Dockerfile', '.dockerignore', 'docker/**', '.github/workflows/docker.yml']
+    paths-ignore: ['**.md', 'doc/**', 'LICENSE', '.gitignore']
   pull_request:
-    paths: ['Dockerfile', '.dockerignore', 'docker/**', '.github/workflows/docker.yml']
+    paths-ignore: ['**.md', 'doc/**', 'LICENSE', '.gitignore']
   workflow_dispatch:
 
 permissions:

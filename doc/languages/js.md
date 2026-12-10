@@ -10,8 +10,11 @@ QuickJS is a small, complete ES2023 engine, not Node.js: there's no npm,
 
 ## From JS: the binding
 
-The binding is the native module `plugins/js/binding/ugly.so`, which the
-`qjs` built beside it imports (`qjs` loads native modules by path):
+The binding is the native module `plugins/js/binding/ugly.so` (installed
+as `<libdir>/ugly/js/ugly.so`), which the `qjs` built beside it imports
+(`qjs` loads native modules by path). QuickJS's C API changes between
+releases, so it must be that `qjs`, which `meson install` installs too
+([doc/install.md](../install.md)):
 
 ```js
 const ugly = await import("/path/to/ugly.so");

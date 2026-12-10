@@ -7,10 +7,11 @@
 # doc/docker.md is the guide to it.
 #
 # The packages are the ones CI installs (.github/workflows/ci.yml), with the
-# JDK and the .NET SDK from Ubuntu instead of the runners' own. The image
-# keeps the build tree, in /opt/ugly/build, and points each language at it:
-# nothing is installed (TODO.md, "Install layout"). Building it downloads
-# QuickJS and music-diatonic, checksummed (subprojects/*.wrap).
+# JDK and the .NET SDK from Ubuntu instead of the runners' own. UGLY is
+# installed in /usr/local (meson install, with libdir lib), where each
+# language finds it, and the build tree stays in /opt/ugly/build, to work
+# on UGLY itself. Building it downloads QuickJS and music-diatonic,
+# checksummed (subprojects/*.wrap).
 
 FROM ubuntu:24.04
 
@@ -31,36 +32,32 @@ WORKDIR /opt/ugly
 COPY . .
 
 # Every language is required: a missing one fails the build, as do the tests.
-RUN meson setup build \
+RUN meson setup build --libdir=lib \
       -Dlua=enabled -Dpython=enabled -Djs=enabled -Dperl5=enabled -Djava=enabled \
       -Ddotnet=enabled -Dhaskell=enabled \
  && meson compile -C build \
  && meson test -C build --print-errorlogs \
- && ln -s /opt/ugly/build/subprojects/quickjs-*/qjs /usr/local/bin/qjs
+ && meson install -C build \
+ && ldconfig
 
-# What each language needs to find UGLY in the build tree:
-#   the plugins                      UGLY_PLUGIN_PATH
-#   Python's ugly, Lua's, Perl's     PYTHONPATH, LUA_CPATH, PERL5LIB
-#   Java's ugly.jar, libugly_jni.so  CLASSPATH, LD_LIBRARY_PATH (the JVM's java.library.path)
-#   .NET's libugly.so.2              LD_LIBRARY_PATH (Ugly.dll is a project's reference)
-#   Haskell's package                GHC_PACKAGE_PATH (the trailing colon keeps GHC's own)
-# qjs imports its binding by path: /opt/ugly/build/plugins/js/binding/ugly.so.
+# Installed in /usr/local, Python's ugly, Lua's, Perl's and the plugins are
+# where their languages look (doc/install.md). What else a language needs:
+#   Java's ugly.jar (libugly_jni.so is beside it)   CLASSPATH
+#   Haskell's package    GHC_PACKAGE_PATH (the trailing colon keeps GHC's own)
+# qjs imports its binding by path, /usr/local/lib/ugly/js/ugly.so, and a C#
+# project references /usr/local/lib/ugly/plugins/Ugly.dll.
 # Each module path ends with the current directory ("."), so that a module
 # beside your program is found when another language imports it: an
 # embedded Python or Perl doesn't look there (Lua's default path, and the
 # class path, do).
-ENV B=/opt/ugly/build/plugins
-ENV UGLY_PLUGIN_PATH=$B/lua:$B/python:$B/js:$B/perl5:$B/java:$B/dotnet:$B/haskell \
-    PYTHONPATH=$B/python/binding:. \
+ENV PYTHONPATH=. \
     PYTHONDONTWRITEBYTECODE=1 \
-    LUA_CPATH="$B/lua/binding/5.4/?.so;;" \
-    PERL5LIB=/opt/ugly/plugins/perl5/binding/lib:$B/perl5/binding:. \
-    CLASSPATH=$B/java/ugly.jar:. \
+    PERL5LIB=. \
+    CLASSPATH=/usr/local/lib/ugly/plugins/ugly.jar:. \
     UGLY_JS_PATH=. \
     UGLY_DOTNET_PATH=. \
     UGLY_HASKELL_PATH=. \
-    LD_LIBRARY_PATH=/opt/ugly/build/src:$B/java/binding \
-    GHC_PACKAGE_PATH=$B/haskell/package.db:
+    GHC_PACKAGE_PATH=/usr/local/lib/ugly/haskell/package.db:
 
 # The hello programs run in that environment, and print what they say they do.
 RUN docker/check.sh
