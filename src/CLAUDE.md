@@ -2,7 +2,7 @@
 
 Notes for Claude Code, loaded when working in this directory. The project's rules are in the root `CLAUDE.md`.
 
-**`src/`** is the core (`libugly` 2.9.0, plugin ABI 6; 2.9 added `ugly_handle_rt` and `ugly_trait_name`, which run no plugin code):
+**`src/`** is the core (`libugly` 2.9.1, plugin ABI 6; 2.9 added `ugly_handle_rt` and `ugly_trait_name`, which run no plugin code; 2.9.1 changed no API):
 
 - `handles.c`: the handle table. A handle is a slot index plus a generation. It also holds borrow slots, the (home, identity) index and the per-runtime queues of deferred releases, all under one lock. Plugin code never runs under that lock. Two hot paths skip it (they made every call serialize, tests/bench.c): `h_lookup` reads slots as a seqlock (slots in chunks that never move; `kind`, `gen`, `target`, `home` and `ref` are written with `PUT` inside `write_begin`/`write_end`, which bump the slot's `seq`; it falls back to the lock after 64 tries), and `h_drain` checks `npending` atomically first. Any new write to those fields must go through `PUT` inside a write section. Checked with ThreadSanitizer (`-Db_sanitize=thread`, run under `setarch x86_64 -R` on this kernel).
 - `ctx.c`: one ctx per thread (`_Thread_local current`) and errors. `error_new` makes an error's text valid UTF-8 (`text_dup`: a character cut by the end is dropped, another bad byte is U+FFFD), since plugins cut messages in fixed buffers and some languages' strings are bytes.
