@@ -4,19 +4,21 @@ Open work, roughly in priority order within each section, with the reasons
 behind each item; what's done is listed at the end. The contract,
 [doc/contract.md](doc/contract.md), records every decision taken.
 
-## Next steps (agreed 2026-12-09)
+## Next steps (agreed 2026-12-10)
 
 In this order:
 
-1. **Two bugs**: Haskell's output lost at exit on a pipe, and Java's
-   one-method interfaces making objects CALLABLE. Done.
-2. **Java packages and .NET namespaces as modules**. Done.
-3. **Release v2.10**: what's unreleased since v2.9.0 (#117 on), and 1 and 2. Done (2026-12-10).
-4. **Interrupting a call, with the blocking model** (under Design
-   questions): Ctrl-C in ugly-repl is the case, and it comes before a Node
-   binding.
-5. **A new language**: Ruby is the cheapest (Python's plugin is the
-   template), Wasm components reach the most.
+1. **The teardown race** (under Review findings): deleting a shared
+   any-thread runtime while another thread is between `h_lookup` and
+   `rt_enter`. The last open finding, and "no fourth thread mode" waits
+   on it.
+2. **`eval` for Java through JShell** (under Languages): `UGLY_CAP_EVAL`
+   with no new dependency, and ugly-repl's Java lines become Java.
+3. **`meson install`** (Install layout, under Engineering): an install that
+   works, and from it a smaller Docker image.
+
+Interrupting a call stays under Design questions, with the blocking model:
+nothing asks for it but ugly-repl's Ctrl-C.
 
 ## Review findings (2026-11-27)
 
@@ -253,6 +255,9 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 Released as 2.2.0 (the first release) through 2.10.0; details in the
 contract and in the pull requests.
 
+- **The 2026-12-09 next steps** (released as 2.10.0, 2026-12-10): the two
+  bugs (Haskell's output on a pipe #125, Java's CALLABLE #126), and Java
+  packages and .NET namespaces as modules (#127).
 - **The 2026-11-27 next steps** (released as 2.8.0, 2026-11-29: people can
   play with UGLY from several languages): the first-hour papercuts (#82),
   resizing and deleting from Python and JS (#83), the members/entries split
