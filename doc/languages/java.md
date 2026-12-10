@@ -31,7 +31,7 @@ functools.invoke("reduce", times, List.of(1L, 2L, 3L));   // 6: Python calls a J
 | `ugly.Ugly` | What it does |
 |---|---|
 | `module(lang, name)` | imports a module of `lang` in this thread's runtime of it |
-| `eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`) |
+| `eval(lang, code)` | evaluates code in a language that can (`UGLY_CAP_EVAL`), Java itself included ([eval](#eval-through-jshell)) |
 | `globals(lang)` | a language's global namespace, its variables as members: `((Foreign)Ugly.globals("lua")).get("x")` is Lua's `x` |
 | `configure(lang, key, values...)` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `kw("name", value, ...)`, `kw(map)` | keyword arguments, passed last |
@@ -137,7 +137,8 @@ The plugin creates the JVM when it loads, with `-Xrs`, its class path being
 `ugly.jar`, then the `classpath` option, `UGLY_JAVA_CLASSPATH` and
 `CLASSPATH`. `ugly_rt_import` loads a class by its full name
 (`java.util.ArrayList`), or gives a package (`java.util`) as a module whose
-members are its classes and the packages below it. There's no `eval` and no
+members are its classes and the packages below it. `ugly_rt_eval` runs
+Java code through JShell ([below](#eval-through-jshell)). There are no
 globals.
 
 ```python
@@ -177,6 +178,41 @@ String.valueOf(65, ugly.opts(hint="double"))      # '65.0': valueOf(double)
 ```
 
 Keyword arguments and call contexts are refused.
+
+
+## eval through JShell
+
+`ugly_rt_eval` is JShell's (`jdk.jshell`, in the JDK), in the plugin's own
+JVM: snippets compile against the class path and run on the calling
+thread, with the classes everything else uses, not copies.
+
+```python
+ugly.eval("java", "6 * 7")                                   # 42
+ugly.eval("java", "int sq(int x) { return x * x; }")         # None: a declaration
+ugly.eval("java", "sq(12)")                                  # 144: declarations stay
+ugly.eval("java", "import java.util.stream.*; IntStream.rangeClosed(1, 5).sum()")   # 15
+twice = ugly.eval("java", "(java.util.function.IntUnaryOperator) n -> n * 2")
+twice(21)                                                    # 42: a lambda is callable
+```
+
+- **The last snippet's value, if it's an expression.** Code is split into
+  snippets as JShell's own prompt splits it, and run in order; a
+  declaration, a statement or an import gives null. Declarations stay for
+  the next eval, from any thread: there's one JShell per JVM, made on the
+  first eval (about half a second), and it outlives a deleted runtime, as
+  static fields do.
+- **Errors.** Code that doesn't compile raises `ugly.Eval.CompileError`,
+  with the compiler's errors as its message; a snippet's exception is
+  raised as itself (`NumberFormatException`, with the object as payload).
+- **Not nested.** A snippet that calls another language, which evals Java
+  again, gets `NOT_CAPABLE`: JShell is in the middle of its own eval.
+  Evals from different threads wait for each other.
+- From Java, `Ugly.eval("java", code)` is the same, without crossing the
+  core: it throws what the snippet threw. `ugly.Eval.lastType()` is the
+  static type JShell gave this thread's last value (`TreeSet<String>`), or
+  null, which ugly-repl uses to declare `it`.
+- A JDK without `jdk.jshell` (a `jlink` image that left it out) refuses
+  eval with `NOT_CAPABLE`.
 
 ## Errors
 

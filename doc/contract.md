@@ -181,7 +181,8 @@ spells them alike. Neither runs plugin code.
 `ugly_rt_eval(rt, "6 * 7")` is 42 in every language that evals. Code that
 is statements gives what its language makes of it: Python runs them and
 gives `None`, JS gives the completion value, Perl the last statement's,
-and Lua what the chunk returns. Lua compiles `return <code>` first, as its
+Java (JShell) the last snippet's if it is an expression, else null, and
+Lua what the chunk returns. Lua compiles `return <code>` first, as its
 own REPL does, so an expression needs no `return`; if that doesn't
 compile, the code runs as a chunk, and a syntax error is the chunk's.
 
@@ -1202,6 +1203,17 @@ All of them are in the headers and covered by the conformance suite.
 - **The mock plugin** (`plugins/mock/`) is a small language written in C,
   with lenient, Perl-like conversions. It implements every rule of
   `ugly_plugin.h` and every conformance fixture.
+- **Java evals, through JShell** (2026-12-10): JShell's execution engine
+  is replaceable, so the plugin gives it one that runs each snippet in
+  the plugin's JVM, on the calling thread, and keeps the value and the
+  exception themselves, where JShell's own engines give strings. Java
+  gained `UGLY_CAP_EVAL` with no new dependency (`jdk.jshell` is in the
+  JDK). The code is split into snippets as JShell's prompt splits it, and
+  the last one's value is the result if it is an expression, else null.
+  JShell holds one compilation at a time, so an eval inside a Java eval
+  (through another language) is refused, `NOT_CAPABLE`. ugly-repl's Java
+  lines became Java. C# would need Roslyn's scripting package and Haskell
+  the GHC API, so they still don't eval.
 - **A call that loses the race with a deletion is a stale handle**
   (2026-12-10, the review's last open finding): deleting a runtime any
   thread may enter while another thread had just looked up one of its

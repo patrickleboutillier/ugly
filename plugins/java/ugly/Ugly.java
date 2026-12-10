@@ -29,8 +29,13 @@ public final class Ugly {
 		return Foreign.globals(lang);
 	}
 
-	/** The value of code in another language. */
+	/**
+	 * The value of code in another language, or in Java itself through
+	 * JShell: Ugly.eval("java", "6 * 7"). A Java snippet's exception is
+	 * thrown as itself, and its compile errors as Eval.CompileError.
+	 */
 	public static Object eval(String lang, String code){
+		if ("java".equals(lang)) return Bridge.evalHere(code);
 		return Foreign.eval(lang, code);
 	}
 

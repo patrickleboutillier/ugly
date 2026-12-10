@@ -118,6 +118,32 @@ public final class Bridge {
 	/* Describe                                                         */
 	/* ---------------------------------------------------------------- */
 
+	/** Java code, through JShell (Eval): a JDK without jdk.jshell can't. */
+	public static Object eval(String code) throws Throwable {
+		try {
+			return Eval.eval(code);
+		}
+		catch (NoClassDefFoundError e){
+			if ((e.getMessage() != null)&&e.getMessage().startsWith("jdk/jshell/")) throw new NotCapable("eval needs the jdk.jshell module");
+			throw e;
+		}
+	}
+
+	/** Bridge.eval for Java's own callers (Ugly.eval("java", ...)): what a snippet throws, unwrapped. */
+	static Object evalHere(String code){
+		try {
+			return eval(code);
+		}
+		catch (Throwable t){
+			throw Bridge.<RuntimeException>rethrow(t);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T extends Throwable> RuntimeException rethrow(Throwable t) throws T {
+		throw (T)t;
+	}
+
 	/** A class by its full name, else a package the JVM knows (Packages). */
 	public static Object importClass(String name) throws ClassNotFoundException {
 		try {
