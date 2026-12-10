@@ -1,4 +1,4 @@
-{-# LANGUAGE ForeignFunctionInterface #-}
+{-# LANGUAGE ForeignFunctionInterface, ScopedTypeVariables #-}
 
 -- | The plugin's Haskell side: the entry points haskell.c puts in the
 -- vtable, as @foreign export@s with the vtable's C signatures.
@@ -19,7 +19,7 @@
 module Ugly.Plugin () where
 
 import Control.DeepSeq (force)
-import Control.Exception (evaluate)
+import Control.Exception (SomeException, catch, evaluate)
 import qualified Data.ByteString.Unsafe as BU
 import Data.Int
 import Data.IORef
@@ -33,6 +33,7 @@ import Foreign.Marshal.Array
 import Foreign.Ptr
 import Foreign.StablePtr
 import Foreign.Storable
+import System.IO (hFlush, stderr, stdout)
 
 import Ugly.Marshal
 import Ugly.Native
@@ -40,7 +41,7 @@ import Ugly.Value
 
 -- | haskell.c's BRIDGE_ABI: the two sides must come from the same build.
 bridgeAbi :: CInt
-bridgeAbi = 8
+bridgeAbi = 9
 
 -- | A runtime. Modules are libraries, loaded once per process (haskell.c),
 -- so a runtime has no state yet.
@@ -56,6 +57,14 @@ rtNew = newIORef () >>= newStablePtr . Runtime
 
 rtDelete :: StablePtr Runtime -> IO ()
 rtDelete = freeStablePtr
+
+-- | What Haskell code printed and the handles still hold: stdout is
+-- block-buffered on a pipe or a file, and the RTS that would flush it at
+-- its exit is never stopped. haskell.c calls this when a runtime is
+-- deleted and at exit. It can't throw (a foreign export that throws ends
+-- the process): a flush that fails (a closed pipe) is dropped.
+hsFlush :: IO ()
+hsFlush = mapM_ (\h -> hFlush h `catch` \(_ :: SomeException) -> return ()) [stdout, stderr]
 
 -- | A module, from the stable pointer its library's foreign export gave
 -- (haskell.c found it: Ugly.Export.uglyModuleFrom). Taken: freed here.
@@ -334,6 +343,7 @@ hsLiveForeign = fromIntegral <$> readIORef liveForeign
 foreign export ccall "ugly_hs_abi" hsAbi :: IO CInt
 foreign export ccall "ugly_hs_rt_new" rtNew :: IO (StablePtr Runtime)
 foreign export ccall "ugly_hs_rt_delete" rtDelete :: StablePtr Runtime -> IO ()
+foreign export ccall "ugly_hs_flush" hsFlush :: IO ()
 foreign export ccall "ugly_hs_import" hsImport :: Ptr Ctx -> Ptr Rt -> StablePtr Box -> Ptr Val -> IO Status
 foreign export ccall "ugly_hs_describe" hsDescribe :: Ptr Ctx -> Ptr Rt -> Ptr () -> Ptr Word32 -> Ptr Val -> IO Status
 foreign export ccall "ugly_hs_get_member" hsGetMember :: Ptr Ctx -> Ptr Rt -> Ptr () -> CString -> Kind -> Ptr Val -> IO Status

@@ -324,6 +324,12 @@ changes with every GHC.
   part of it instead: `itertools.islice(xs, 10)`, a `for` loop that stops,
   `xs[1000]`. GHC's `-M` doesn't help: an embedded RTS can't deliver heap
   overflow to a main thread it doesn't have.
+- **Output**: stdout is block-buffered on a pipe or a file, as in any
+  Haskell program, and the plugin never stops the RTS, so it flushes stdout
+  and stderr itself when a runtime is deleted and at exit (before 2.10,
+  what Haskell printed to a pipe was lost). Between those, Haskell's lines
+  wait in its buffer behind other languages': `hFlush stdout` where the
+  order matters.
 - **`str()` of a Haskell value is its `show`**, or the proxy's `repr()` for
   a type without `Show`.
 - **A Haskell list passed to Python is a proxy**, not a Python list:

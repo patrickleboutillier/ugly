@@ -8,9 +8,8 @@ behind each item; what's done is listed at the end. The contract,
 
 In this order:
 
-1. **The two bugs under Languages**: Haskell's output lost at exit on a
-   pipe, and Java's one-method interfaces making objects CALLABLE. A pull
-   request each.
+1. **The bug under Languages**: Java's one-method interfaces making
+   objects CALLABLE. (Haskell's output lost at exit on a pipe: done.)
 2. **Java packages and .NET namespaces as modules** (under Languages).
    ugly-repl's own `Package` goes, and a Java `Class` value's instance
    methods (`getField`, which a class's module view hides) get settled
@@ -150,12 +149,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Languages
 
-- [ ] **Haskell's output is lost at exit on a pipe or a file.** GHC's
-  stdout is block-buffered there, the RTS is never shut down, and the
-  plugin doesn't flush (Python's does, `flush_output`):
-  `python3 -c '...say("hi")' | cat` prints nothing. Flush stdout and
-  stderr (`hFlush`, or `GHC.TopHandler.flushStdHandles`) in `rt_delete`
-  and at exit. Found 2026-12-09 checking output order.
 - [ ] **Java: any object with a one-method interface is CALLABLE.**
   `Bridge.sam` looks for a single abstract method in any interface a class
   implements, meant for lambdas, but `Closeable`, `Flushable`, `Comparable`
@@ -367,6 +360,10 @@ contract and in the pull requests.
   is an `ugly.Method` whose repr names it, not `<built-in method method of
   tuple object>`; a name that isn't a member still is one, as Haskell's
   module functions and the mock's methods are reached only by `invoke`.
+- **Haskell's output on a pipe** (2026-12-09): it was lost at exit, as
+  GHC's stdout is block-buffered there and the RTS is never stopped. The
+  plugin flushes stdout and stderr when a runtime is deleted and at exit
+  (`ugly_hs_flush`, `BRIDGE_ABI` 9; test `haskell-flush`).
 - **Two pitfalls written down** (2026-12-09): a Haskell export without
   arguments needs a signature or a module of its own (the monomorphism
   restriction leaves its type open until after `uglyModule` runs;

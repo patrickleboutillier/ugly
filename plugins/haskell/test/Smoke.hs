@@ -98,6 +98,7 @@ entries =
     -- errors that are hard to report: a message UTF-8 can't encode, an exception that is itself an error
   , ("unsayable", toUgly ((\_ -> error "bad file name: \xDC80") :: Int -> Int))
   , ("unthrowable", toUgly ((\_ -> throwIO (SomeException notAnException)) :: Int -> IO Int))
+  , ("say", toUgly (putStrLn :: String -> IO ()))     -- block-buffered on a pipe (flush.c)
   , ("tick", toUgly (atomicModifyIORef' counter (\n -> (n + 1, n + 1))))
   , ("tickBy", toUgly (\k -> atomicModifyIORef' counter (\n -> (n + k, n + k)) :: IO Int))
   , ("next", toUgly next)
