@@ -154,7 +154,7 @@ lines of C, with no interpreter in the way: read it first.
 - **stdout belongs to the host.** Send the interpreter's own diagnostics to
   stderr (the JVM's `vfprintf` hook). Leave the language's buffering as it
   is, but flush what it holds when the runtime is deleted and at exit
-  (Python's `flush_output`): an interpreter that is never finalized loses
+  (Python's `flush_output`, Haskell's `ugly_hs_flush`): an interpreter that is never finalized loses
   it otherwise, on a pipe or a file. Each language buffers separately, so on
   a pipe lines from several languages come out of order. Lua's `print`
   flushes every line and C#'s `Console` writes through, while Python

@@ -100,10 +100,11 @@ if haskell_ok
   # Not in the conformance suite yet: the RTS and runtimes, and module
   # libraries found on the path (smoke), values and boxes (values) and calls
   # (calls), from the test module Smoke, uglyModule's export tables
-  # (exports), from Example, and foreign values in Haskell (foreign). Suite
+  # (exports), from Example, foreign values in Haskell (foreign), and what
+  # Haskell prints reaching a pipe (flush). Suite
   # 'ghc' is anything that starts the RTS (see the valgrind setups).
   subdir('test')
-  foreach t : ['smoke', 'values', 'calls', 'exports', 'foreign']
+  foreach t : ['smoke', 'values', 'calls', 'exports', 'foreign', 'flush']
     test('haskell-' + t,
       executable('haskell_' + t, t + '.c', dependencies: [ugly_dep, dependency('threads'), cc.find_library('dl')]),
       env: {'UGLY_PLUGIN_PATH': meson.current_build_dir(), 'UGLY_HASKELL_PATH': haskell_test_modules},

@@ -24,7 +24,7 @@
 
 #include "ugly_plugin.h"
 
-#define BRIDGE_ABI 8     /* Ugly.Plugin.bridgeAbi */
+#define BRIDGE_ABI 9     /* Ugly.Plugin.bridgeAbi */
 
 #ifndef UGLY_BINDING
 /* libugly_rts.so */
@@ -37,6 +37,7 @@ extern void setKeepCAFs(void) ;
 extern int ugly_hs_abi(void) ;
 extern void *ugly_hs_rt_new(void) ;              /* StablePtr Runtime */
 extern void ugly_hs_rt_delete(void *rt) ;
+extern void ugly_hs_flush(void) ;                  /* stdout and stderr */
 /* Ugly.Plugin's entry points, with the vtable's signatures. */
 extern ugly_status ugly_hs_import(ugly_ctx *ctx, ugly_rt *rt, void *root, ugly_val *out) ;
 extern ugly_status ugly_hs_describe(ugly_ctx *ctx, ugly_rt *rt, void *ref, uint32_t *traits, ugly_val *type_name) ;
@@ -110,6 +111,12 @@ static ugly_status hs_init(ugly_ctx *ctx, const char *dir){
 		fprintf(stderr, "ugly haskell: libugly_hs.so doesn't match this plugin (%d)\n", BRIDGE_ABI) ;
 		return UGLY_ERR_INTERNAL ;
 	}
+	/*
+	 * The RTS is never stopped, so nothing else flushes what Haskell code
+	 * printed: block-buffered on a pipe or a file, it would be lost.
+	 * (The binding's RTS is the program's, which flushes at its exit.)
+	 */
+	atexit(ugly_hs_flush) ;
 	return UGLY_OK ;
 }
 #else
@@ -148,6 +155,7 @@ static ugly_status hs_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 	(void)ctx ;
 	(void)rt ;
 	ugly_hs_rt_delete(native) ;
+	ugly_hs_flush() ;
 	return UGLY_OK ;
 }
 
