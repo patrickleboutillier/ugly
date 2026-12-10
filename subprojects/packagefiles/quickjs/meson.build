@@ -24,9 +24,10 @@ quickjs_dep = declare_dependency(
   dependencies: quickjs_deps,
 )
 
-# The qjs interpreter, for the JS binding's tests (a plain qjs program using
-# other languages through ugly.so). Linked with export_dynamic, as upstream
-# does (-rdynamic): native modules it loads use its engine's symbols.
+# The qjs interpreter, for the JS binding (a plain qjs program using other
+# languages through ugly.so), which needs this very release. Linked with
+# export_dynamic, as upstream does (-rdynamic): native modules it loads use
+# its engine's symbols. Installed (bin/qjs).
 quickjs_defines = ['-D_GNU_SOURCE', '-DCONFIG_VERSION="' + meson.project_version() + '"', '-w']
 libdl = cc.find_library('dl', required: false)
 
@@ -56,4 +57,5 @@ qjs = executable('qjs',
   link_with: [quickjs_lib, quickjs_libc],
   dependencies: [quickjs_deps, libdl],
   export_dynamic: true,
+  install: true,
 )

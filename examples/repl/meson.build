@@ -11,6 +11,18 @@ repl_conf = configuration_data({
 })
 ugly_repl = configure_file(input: 'repl.py', output: 'ugly-repl', configuration: repl_conf)
 
+# Installed (bin/ugly-repl) with the installed paths: the plugins from
+# libugly's own directory, the Python binding from its site directory.
+if test_plugins.contains('python')
+  installed_repl = configure_file(input: 'repl.py', output: 'ugly-repl.installed', configuration: {
+      'PLUGIN_PATH': '',
+      'PYTHON_BINDING': python_site_dir,
+      'GHC': test_plugins.contains('haskell') ? ghc.full_path() : 'ghc',
+      'HS_PACKAGE_DB': test_plugins.contains('haskell') ? get_option('prefix') / get_option('libdir') / 'ugly' / 'haskell' / 'package.db' : '',
+    })
+  install_data(installed_repl, rename: 'ugly-repl', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+endif
+
 if relay_ok
   test('repl', pyinst, args: [ugly_repl, '--strict', files('tour.txt')], env: test_env_base,
     suite: ['examples', 'jvm', 'clr', 'ghc'],

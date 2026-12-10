@@ -347,7 +347,7 @@ delete $d->{k} ;  exists $d->{k} ;                # false
 ```
 
 A plain `java` program uses `ugly.Ugly`, with `ugly.jar` on the class path
-and `libugly_jni.so` on `java.library.path`
+(its native library, `libugly_jni.so`, is beside it)
 ([tests/java/test_binding.java](tests/java/test_binding.java)):
 
 ```java
@@ -371,7 +371,7 @@ string.invoke("format", "%d items at %.2f", 3, 9.5);   // "3 items at 9.50"
 ```
 
 ```sh
-java -cp ugly.jar:. -Djava.library.path=<libdir> Main
+java -cp <libdir>/ugly/plugins/ugly.jar:. Main
 ```
 
 A .NET program references `Ugly.dll`, and `dynamic` makes foreign values
@@ -662,14 +662,14 @@ meson compile -C build
 meson test -C build        # the conformance suite, pairwise tests and examples
 ```
 
-The tests need no install step. `meson install -C build` installs the
-library, the two headers, a pkg-config file, the plugins and the bindings
-(the Lua module where each Lua version looks for C modules, the Python
-extension in site-packages, the Java one in libdir), and the Haskell
-package to build module libraries against (`ghc -package-db
-<libdir>/ugly/haskell/package.db -package ugly`). Plugins are looked up in `<libdir>/ugly/plugins/`, and
-`UGLY_PLUGIN_PATH` (a colon-separated list of directories) overrides that at
-runtime.
+The tests need no install step. `sudo meson install -C build` (then
+`sudo ldconfig`) installs the library, the two headers, a pkg-config file,
+the plugins, each language's binding where that language looks by default
+under `/usr/local`, `qjs`, `ugly-repl`, and the Haskell package to build
+module libraries against: [doc/install.md](doc/install.md) has where
+everything goes, and what another prefix needs. Plugins are looked up in
+`<libdir>/ugly/plugins/`, and `UGLY_PLUGIN_PATH` (a colon-separated list of
+directories) overrides that at runtime.
 
 ### Tests
 

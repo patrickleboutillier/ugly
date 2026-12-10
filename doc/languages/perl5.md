@@ -8,8 +8,10 @@ practical side.
 ## From Perl: the binding
 
 The binding is the module `Ugly` (`plugins/perl5/binding/`: `lib/Ugly.pm`
-and `auto/Ugly/Ugly.so`). Put both directories on `PERL5LIB` if it isn't
-installed.
+and `auto/Ugly/Ugly.so`), installed into perl's site arch directory inside
+the prefix, in `@INC` under `/usr/local`. Put both build directories on
+`PERL5LIB` if it isn't installed (`build/plugins/perl5/binding` holds
+`auto/`).
 
 `use Ugly LANG => MODULES` binds modules of other languages to Perl
 packages: their functions become subs, their classes nested packages with

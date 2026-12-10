@@ -12,9 +12,9 @@ docker run --rm -it ghcr.io/patrickleboutillier/ugly    # a shell in /opt/ugly
 
 ## What's in it
 
-Ubuntu 24.04, with UGLY built from source and its test suite run while the
+Ubuntu 24.04, with UGLY built from source, its test suite run while the
 image was built (all but the two tests that need Lua 5.3, which isn't
-there).
+there), and installed in `/usr/local`.
 
 | Language | Version | Run with |
 |---|---|---|
@@ -62,7 +62,7 @@ All seven languages in one call: Python to Lua to JS to Perl to Java to C#
 to Haskell and back to Python, each leg calling the next itself
 ([examples/relay/](../examples/relay/), shown in the
 [README](../README.md#all-seven-at-once-the-relay)). The build tree has it
-with its legs compiled:
+with its legs compiled (it uses the installed UGLY):
 
 ```sh
 docker run --rm ghcr.io/patrickleboutillier/ugly python3 build/examples/relay/relay.py
@@ -76,11 +76,12 @@ of them ([examples/repl/](../examples/repl/), shown in the
 terminal:
 
 ```sh
-docker run --rm -it ghcr.io/patrickleboutillier/ugly build/examples/repl/ugly-repl
+docker run --rm -it ghcr.io/patrickleboutillier/ugly ugly-repl
 ```
 
 Or run the tour, a session through all seven:
-`build/examples/repl/ugly-repl examples/repl/tour.txt`.
+`ugly-repl examples/repl/tour.txt`. (Before 2.11 it was
+`build/examples/repl/ugly-repl`.)
 
 ## Your own programs
 
@@ -99,8 +100,8 @@ is found the same way. The image puts `.` on each language's path, so this
 is the directory you run in (`-w`).
 
 The 2.8.0 image predates that: a Python or Perl module beside your program
-isn't found when another language imports it. Give it the paths the later
-images have:
+isn't found when another language imports it. Give it the paths the
+2.8.1 to 2.10 images have:
 
 ```sh
 docker run --rm -it -v "$PWD":/work -w /work \
@@ -115,7 +116,8 @@ What each language needs beyond that:
 - **Python, Lua, Perl**: nothing. `import ugly`, `require "ugly"`, `use
   Ugly`.
 - **JavaScript**: `qjs` imports its binding by file name:
-  `import * as ugly from "/opt/ugly/build/plugins/js/binding/ugly.so"`.
+  `import * as ugly from "/usr/local/lib/ugly/js/ugly.so"` (before 2.11,
+  `/opt/ugly/build/plugins/js/binding/ugly.so`).
 - **Java**: `ugly.jar` and `.` are the class path, so `java Main.java` or
   `javac Main.java && java Main` both work.
 - **C#**: a project references `Ugly.dll` by its path, as
@@ -124,7 +126,7 @@ What each language needs beyond that:
 
   ```xml
   <Reference Include="Ugly">
-    <HintPath>/opt/ugly/build/plugins/dotnet/Ugly.dll</HintPath>
+    <HintPath>/usr/local/lib/ugly/plugins/Ugly.dll</HintPath>
   </Reference>
   ```
 
@@ -134,7 +136,7 @@ What each language needs beyond that:
   ([Using a NuGet package](languages/dotnet.md#using-a-nuget-package)).
 - **Haskell**: `ghc -dynamic -threaded -package ugly Main.hs`; the package
   is found through `GHC_PACKAGE_PATH`.
-- **C**: `cc main.c -I/opt/ugly/include -L/opt/ugly/build/src -lugly`.
+- **C**: `cc main.c $(pkg-config --cflags --libs ugly)`.
 
 The container runs as root, so what it writes in your directory (`bin/`,
 `obj/`, a compiled program) belongs to root. To keep it yours, run as
@@ -157,29 +159,28 @@ CMD ["python3", "app.py"]
 
 ## How it finds UGLY
 
-Nothing is installed. The image keeps the build tree, in `/opt/ugly/build`
-(the source is `/opt/ugly`), and its environment points each language at
-it:
+UGLY is installed in `/usr/local` (`meson install`, with `--libdir=lib`,
+[install.md](install.md)), so Python's `ugly`, Lua's, Perl's, the plugins,
+libugly, `qjs` and `ugly-repl` are where their languages and the shell
+look. The environment adds what isn't found by default, and the current
+directory:
 
 | Variable | Points | At |
 |---|---|---|
-| `UGLY_PLUGIN_PATH` | the core | each plugin's build directory |
-| `PYTHONPATH` | Python | its binding, then `.` |
-| `LUA_CPATH` | Lua | its binding (Lua's own path already has `./?.lua`) |
-| `PERL5LIB` | Perl | its binding (`Ugly.pm` and `Ugly.so`), then `.` |
-| `CLASSPATH` | Java | `ugly.jar`, then `.` |
-| `LD_LIBRARY_PATH` | Java, .NET, C | `libugly_jni.so` (the JVM's `java.library.path`) and `libugly.so.2` |
+| `CLASSPATH` | Java | `/usr/local/lib/ugly/plugins/ugly.jar` (its native library is beside it), then `.` |
 | `GHC_PACKAGE_PATH` | GHC | the `ugly` package, then GHC's own |
+| `PYTHONPATH`, `PERL5LIB` | Python, Perl | `.` |
 | `UGLY_JS_PATH`, `UGLY_DOTNET_PATH`, `UGLY_HASKELL_PATH` | the JS, .NET and Haskell plugins | `.` |
 
 The [Dockerfile](../Dockerfile) sets them. Each language's guide in
 [languages/](languages/) says what the same thing takes outside the image.
-Why nothing is installed: `meson install` doesn't install the JS binding
-or `qjs`, and puts Python's and Lua's modules where they may not be found
-("Install layout" in [TODO.md](../TODO.md)).
+Images before 2.11 installed nothing, and pointed each language at the
+build tree instead.
 
-It's a whole development tree as well: `meson compile -C build` and `meson
-test -C build` work in `/opt/ugly`.
+The source is in `/opt/ugly` and the build tree in `/opt/ugly/build`, so
+it's a whole development tree as well: `meson compile -C build` and `meson
+test -C build` work in `/opt/ugly` (`meson install -C build` puts the
+result in `/usr/local`).
 
 ## Building it
 
@@ -193,15 +194,15 @@ docker run --rm -it ugly
 It takes about two minutes once the packages are downloaded. The build
 downloads QuickJS and music-diatonic (Hackage), each checked against the
 checksum in `subprojects/*.wrap`. It fails if any language doesn't build,
-if a test fails, or if a hello program prints something other than what
-[docker/check.sh](../docker/check.sh) expects, so an image that builds is
-one where all of this works.
+if a test fails, or if a hello program, run against the install, prints
+something other than what [docker/check.sh](../docker/check.sh) expects,
+so an image that builds is one where all of this works.
 
 ## How it's built and published
 
 [.github/workflows/docker.yml](../.github/workflows/docker.yml) builds the
-image for every pull request and push that changes its files (`Dockerfile`,
-`.dockerignore`, `docker/`, the workflow). Pushing a release tag `vX.Y.Z`
+image for every pull request and push to master that CI runs on (all but
+documentation): the image is the test of `meson install`. Pushing a release tag `vX.Y.Z`
 builds it from that tag and pushes it as `X.Y.Z` and `latest`;
 `gh workflow run docker.yml` is a dry run, built and not pushed. The
 release steps are in [history.md](history.md).

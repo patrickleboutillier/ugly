@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Ugly">
-      <HintPath>/opt/ugly/build/plugins/dotnet/Ugly.dll</HintPath>
+      <HintPath>/usr/local/lib/ugly/plugins/Ugly.dll</HintPath>
     </Reference>
   </ItemGroup>
 </Project>

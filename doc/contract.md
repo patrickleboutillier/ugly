@@ -685,8 +685,8 @@ essay's "2N" becomes about N plus N thin API wrappers.
   `boot_Ugly` registers the plugin and attaches to the running interpreter.
   Teardown runs from `Ugly.pm`'s `END` block, before global destruction.
 - **Java** (`java`, 2026-11-25): `ugly.Foreign`'s static initializer loads
-  `libugly_jni.so` (`System.loadLibrary("ugly_jni")`, or the path in
-  `-Dugly.library`). That file is `java.c` again, linked without libjvm.
+  `libugly_jni.so` (the path in `-Dugly.library`, else the file beside
+  `ugly.jar`, else `System.loadLibrary("ugly_jni")`). That file is `java.c` again, linked without libjvm.
   Its `JNI_OnLoad` registers the plugin and attaches on the loading thread,
   with that thread's `JNIEnv` as the existing interpreter. When UGLY created
   the JVM, it registered the natives itself and sets `-Dugly.embedded=true`,

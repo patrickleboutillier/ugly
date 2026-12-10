@@ -7,9 +7,10 @@ this page is the practical side.
 ## From Python: the binding
 
 The binding is the extension module `ugly`, built against the Python Meson
-found (`plugins/python/binding/`, installed into site-packages). Put its
-directory on `PYTHONPATH` if it isn't installed, and run it with that same
-Python:
+found (`plugins/python/binding/`, installed into that Python's site
+directory inside the prefix, [doc/install.md](../install.md)). Put its
+directory on `PYTHONPATH` if it isn't installed there, and run it with that
+same Python:
 
 ```sh
 PYTHONPATH=build/plugins/python/binding python3 script.py

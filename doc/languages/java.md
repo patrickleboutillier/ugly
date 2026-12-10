@@ -8,10 +8,12 @@ this page is the practical side.
 
 A plain `java` program uses the classes in `ugly.jar`, and `ugly.Foreign`
 loads the binding's native library, `libugly_jni.so` (no `libjvm`: the JVM
-is yours), from `java.library.path`, or from `-Dugly.library=<path>`:
+is yours), from `-Dugly.library=<path>`, else from beside `ugly.jar` (where
+it's installed, in `<libdir>/ugly/plugins`), else from `java.library.path`:
 
 ```sh
-java -cp ugly.jar:. -Djava.library.path=<libdir> Main
+java -cp <libdir>/ugly/plugins/ugly.jar:. Main
+java -cp build/plugins/java/ugly.jar:. -Djava.library.path=build/plugins/java/binding Main   # a build tree
 ```
 
 ```java

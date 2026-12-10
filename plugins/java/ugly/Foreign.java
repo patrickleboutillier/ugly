@@ -21,15 +21,30 @@ public final class Foreign implements Iterable<Object> {
 
 	/*
 	 * Under a plain java program (the binding), our natives come from the
-	 * library libugly_jni.so (-Dugly.library=<path> names it explicitly),
-	 * whose JNI_OnLoad attaches UGLY to this JVM, on this thread. When UGLY
-	 * started the JVM (the plugin), it registered them already and said so.
+	 * library libugly_jni.so, whose JNI_OnLoad attaches UGLY to this JVM, on
+	 * this thread: -Dugly.library=<path>, else the one beside ugly.jar (where
+	 * it's installed), else java.library.path. When UGLY started the JVM
+	 * (the plugin), it registered them already and said so.
 	 */
 	static {
 		if (! Boolean.getBoolean("ugly.embedded")){
 			String lib = System.getProperty("ugly.library");
+			if (lib == null) lib = besideJar();
 			if (lib != null) System.load(lib);
 			else System.loadLibrary("ugly_jni");
+		}
+	}
+
+	private static String besideJar(){
+		try {
+			java.security.CodeSource src = Foreign.class.getProtectionDomain().getCodeSource();
+			if (src == null) return null;
+			java.nio.file.Path jar = java.nio.file.Path.of(src.getLocation().toURI());
+			java.nio.file.Path lib = jar.resolveSibling("libugly_jni.so");
+			return (java.nio.file.Files.isRegularFile(jar) && java.nio.file.Files.exists(lib)) ? lib.toString() : null;
+		}
+		catch (Exception e){
+			return null;
 		}
 	}
 

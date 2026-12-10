@@ -30,6 +30,10 @@ cc = meson.get_compiler('c')
 # plugin with a binding (plugins/<lang>/binding/) adds it to 'bindings' and
 # 'binding_dirs'.
 ugly_plugin_dir = get_option('prefix') / get_option('libdir') / 'ugly' / 'plugins'
+# Installed, a binding is loaded by its language's interpreter, which hasn't
+# loaded libugly: the rpath finds it under any prefix (the bindings' own
+# directories are in doc/install.md).
+ugly_install_rpath = get_option('prefix') / get_option('libdir')
 plugins = []
 plugin_dirs = []
 test_plugins = ['mock']

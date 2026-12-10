@@ -6,6 +6,8 @@ perl_binding = shared_module('Ugly',
   name_prefix: '',
   c_args: perl_ccopts + ['-DUGLY_BINDING'],
   dependencies: ugly_dep,
-  install: false,
+  install: true,
+  install_dir: perl_site_dir / 'auto' / 'Ugly',
+  install_rpath: ugly_install_rpath,
 )
 bindings += perl_binding
