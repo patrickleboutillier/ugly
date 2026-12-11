@@ -6,6 +6,7 @@ Notes for Claude Code, loaded when working in this directory. The project's rule
 
 - Meson registers each program once per plugin in `test_plugins` (suites `conformance` and `conformance-<plugin>`, env `UGLY_TEST_PLUGIN`), and `pairwise.c` once per ordered pair of different plugins (suite `pairwise`, env `UGLY_TEST_PEER`).
 - Fixtures are each plugin's `conformance` module, in `tests/lua/` and `tests/python/` (the mock's are built in). The spec is in contract §9.
+- Attach mode: the same 11 programs built with `-DUGLY_TEST_ATTACH="lua/attach.h"` and linked with Lua (`<group>-attach-lua`, suite `attach`): `fx_rt_new` makes a state and attaches to it, `fx_rt_delete` detaches and closes it. A test deletes a fixture's runtime with `fx_rt_delete`, never `ugly_rt_delete` (except to see it refused). Another language joins with its own `tests/<lang>/attach.h` (`attach_new`, `attach_free`). `tests/lua/attach.c` (`attach-lua`) has what only a host sees: its state before the attach, after the detach, and attached twice.
 - Expectations that depend on the language are "exact or refused". Tests that need a capability a plugin lacks report a SKIP; they never drop checks silently.
 
 - **Benchmarks** (`tests/bench.c`, a Meson `benchmark()`: `meson test -C build --benchmark --verbose`): every language in one process; C → L, L natively (`bench_self`), the A → B matrix (`bench(f, n)` fixtures), and thread scaling. It runs without `-Xcheck:jni` (`UGLY_JAVA_CHECK` empty). Results and what they found are in `doc/benchmarks.md`; update it when performance changes.

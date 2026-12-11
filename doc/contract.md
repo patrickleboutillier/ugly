@@ -726,6 +726,23 @@ essay's "2N" becomes about N plus N thin API wrappers.
     returns or `Environment.Exit` is called (checked), and that thread owns
     no ctx: the VMDeath trick that works for the JVM has no equivalent.
     Without `Shutdown`, UGLY is left as a process exit leaves it.
+- **A C host attaches a state of its own** (Lua, 2026-12-11): with Lua
+  built in and no binding, `ugly_rt_attach(lang, L)` on a `lua_State` the
+  host made, as HAProxy or Neovim would. The conformance groups run this
+  way too (`tests/lua/attach.h`), and `tests/lua/attach.c` has the rules
+  for the host's state:
+  - The runtime is the state's main thread, whichever coroutine was given,
+    and a state has one runtime: attaching to an attached state is
+    `UGLY_ERR_IN_USE`.
+  - The runtime's globals are the host's, and the host's own code may use
+    `ugly` and the foreign values it was given.
+  - `ugly_rt_delete` detaches and leaves the state to the host, which goes
+    on running it. Handles to its values are stale. What the host's code
+    kept of UGLY (a proxy, the `ugly` module) raises a Lua error when
+    used, until the state is attached again; Lua's own modules and
+    globals (`ugly.module("lua", ...)`) need no runtime.
+  - Closing the state after the detach releases the foreign values it
+    still held.
 - **Lua attaches on first use** (2026-11-25, found by the HAProxy proof of
   concept). HAProxy loads every Lua state on its main thread and then runs
   each one on a worker thread, so attaching at `require "ugly"` gave the
@@ -1287,8 +1304,9 @@ All of them are in the headers and covered by the conformance suite.
    2026-11-24. A plain `python3` program uses Lua modules, and a plain
    `lua5.4` program uses Python modules, with no C host
    (`tests/python/test_binding.py`, `tests/lua/test_binding.lua`, suite
-   `bindings`). Attach mode is tested there, since a C test can't host an
-   interpreter it doesn't link.
+   `bindings`). Attach mode was tested only there until 2026-12-11, when
+   the conformance groups gained a build that links Lua and attaches to a
+   state of its own (§8).
 6. ~~QuickJS~~ (`plugins/js/`, fixtures in `tests/js/`). Done 2026-11-24.
    It passes all 8 groups, and all 12 ordered pairs of mock, Lua, Python and
    JS pass, clean under valgrind and helgrind.

@@ -221,9 +221,11 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 - [ ] **Packages**: the Docker image stands in for them. A `.deb` per
   Ubuntu LTS (binaries are valid per distro release), a LuaRocks rock or a
   Python wheel per binding, if anyone wants them.
-- [ ] **Attach tests in C.** Attach mode is tested through the binding
-  scripts only; a C test that creates a Lua state and attaches to it would
-  bring it into the conformance suite.
+- [ ] **Attach tests in C for the other languages.** Lua's are done
+  (below). Perl, JS, Python and Java attach too, and each could join with
+  a `tests/<lang>/attach.h` (the test links the interpreter and makes its
+  own), and its own rules for a second attach and for what the host kept
+  after a detach: Lua's weren't right before it was tested.
 - [ ] **Plugin helper directory.** `init(ctx, dir)` passes the plugin's
   directory, and no plugin uses it. Use it for language-side helper files,
   or drop it.
@@ -241,6 +243,12 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 Released as 2.2.0 (the first release) through 2.11.0; details in the
 contract and in the pull requests.
 
+- **Attach tests in C, for Lua** (2026-12-11): the 11 conformance groups
+  against a state the test makes and attaches to (`tests/lua/attach.h`,
+  suite `attach`), and `tests/lua/attach.c` for the host's side. Found and
+  fixed: a second attach to an attached state was accepted (now
+  `UGLY_ERR_IN_USE`), and after a detach the host's code could still call
+  through `ugly` with no runtime (now a Lua error).
 - **The 2026-12-10 next steps** (released as 2.11.0, 2026-12-11): the
   teardown race (#130), Java's `eval` through JShell (#131), and
   `meson install` (#132).

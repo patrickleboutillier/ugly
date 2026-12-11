@@ -251,6 +251,12 @@ lines of C, with no interpreter in the way: read it first.
 - **Register, then attach**: `ugly_lang_register` with the plugin compiled
   in, then `ugly_rt_attach`, so code elsewhere asking for your language
   reaches the host's interpreter instead of starting another.
+- **One runtime per interpreter, and a detach that leaves it usable.**
+  Refuse a second attach (`UGLY_ERR_IN_USE`). After `rt_delete` on an
+  attached runtime the interpreter is still the host's and still holds
+  your proxies and your module: their entry points must raise the
+  language's error there, not reach for a runtime that's gone (Lua's
+  `need_ctx`), and their finalizers must still release.
 - **Attach on first use, on that thread**, not at import: HAProxy loads Lua
   states on its main thread and runs them on workers.
 - **A finalizer mustn't release on the spot** if the engine can't run its

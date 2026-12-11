@@ -71,7 +71,7 @@ int main(void){
 		ugly_val_release(ctx, &out) ;
 		ugly_val_release(ctx, &echo2) ;
 		ugly_release(ctx, mod2) ;
-		ugly_rt_delete(ctx, rt2) ;
+		fx_rt_delete(&f, rt2) ;
 	}
 	ugly_release(ctx, l) ;
 
