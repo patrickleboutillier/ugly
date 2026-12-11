@@ -88,7 +88,7 @@ jobs:
       # GHC's RTS is left out too: helgrind doesn't model its scheduler's synchronization.
       - name: Helgrind (threads group, but the JVM, the CLR and GHC's RTS)
         run: |
-          tests=$(meson test -C build --list 2>/dev/null | grep -o 'threads-[a-z0-9_]*' | grep -v -E '^threads-(java|dotnet|haskell)$' | sort -u)
+          tests=$(meson test -C build --list 2>/dev/null | grep -o 'threads-[a-z0-9_-]*' | grep -v -E '^threads-(java|dotnet|haskell)$' | sort -u)
           meson test -C build --setup helgrind --print-errorlogs $tests
 
       - name: Keep the test logs
