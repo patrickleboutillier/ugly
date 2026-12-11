@@ -156,5 +156,6 @@ int main(void){
 	st = ugly_lang_unload(ctx, lang) ;
 	is_status(ctx, st, UGLY_OK, "unload") ;
 	ugly_ctx_delete(ctx) ;
+	attach_stop() ;
 	return done_testing() ;
 }
