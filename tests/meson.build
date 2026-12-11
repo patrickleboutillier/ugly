@@ -71,6 +71,22 @@ foreach plugin : test_plugins
   endforeach
 endforeach
 
+# Attach mode: the same groups against a Lua state the test makes itself and
+# attaches the plugin to, as a host with Lua built in would (lua/attach.h).
+if test_plugins.contains('lua')
+  env = environment(test_env_vars)
+  env.set('UGLY_TEST_PLUGIN', 'lua')
+  foreach t : groups
+    exe = executable('attach_lua_' + t, t + '.c', dependencies: [ugly_dep, libm, lua_dep],
+      c_args: ['-DUGLY_TEST_ATTACH="lua/attach.h"'])
+    test(t + '-attach-lua', exe, protocol: 'tap', env: env,
+      suite: ['conformance', 'conformance-lua', 'attach'], depends: plugins)
+  endforeach
+  # Attach mode's own rules: the host's state before the attach and after the detach.
+  test('attach-lua', executable('attach_lua', 'lua' / 'attach.c', dependencies: [ugly_dep, libm, lua_dep]),
+    protocol: 'tap', env: env, suite: ['conformance', 'conformance-lua', 'attach'], depends: plugins)
+endif
+
 # Pairwise: every ordered pair of different plugins in one process (A calls B
 # and back).
 pairwise = executable('pairwise', 'pairwise.c', dependencies: [ugly_dep, libm])

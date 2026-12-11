@@ -80,7 +80,7 @@ int main(void){
 			ugly_handle held ;
 			ugly_val one = ugly_hval(c2) ;
 			ugly_list_new(ctx, &one, 1, &held) ;           /* another runtime keeps a reference */
-			st = ugly_rt_delete(ctx, rt2) ;
+			st = fx_rt_delete(&f, rt2) ;
 			is_status(ctx, st, UGLY_OK, "deleting a runtime whose values are still referenced succeeds") ;
 			st = ugly_invoke(ctx, c2, "inc", NULL, 0, UGLY_ANY, &v) ;
 			is_status(ctx, st, UGLY_ERR_STALE_HANDLE, "  ... and its handles are stale") ;
@@ -106,7 +106,7 @@ int main(void){
 		ugly_val n1 = ugly_int(-1) ;
 		int counted = (fcall(&f, f.mod, "inits", NULL, 0, UGLY_INT, &n1) == UGLY_OK) ;
 		ugly_release(ctx, f.mod) ;
-		ugly_rt_delete(ctx, f.rt) ;
+		fx_rt_delete(&f, f.rt) ;
 		st = ugly_lang_unload(ctx, f.lang) ;
 		is_status(ctx, st, UGLY_OK, "unload once the last runtime is gone") ;
 		/* Options again: only if the plugin was torn down (a plugin without 'term' stays initialized). */

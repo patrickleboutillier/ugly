@@ -130,9 +130,68 @@ T_FN const char *plugin_name(void){
 }
 
 
+/*
+ * Attach mode: built with UGLY_TEST_ATTACH (a header with attach_new and
+ * attach_free, such as "lua/attach.h"), every runtime of the fixture is an
+ * interpreter the test made itself and attached the plugin to, and that
+ * it frees itself once the runtime is deleted (detached). The same checks
+ * then run against attach mode.
+ */
+#ifdef UGLY_TEST_ATTACH
+#include UGLY_TEST_ATTACH
+
+#define FX_HOSTS 8
+static struct { ugly_rt *rt ; void *native ; } fx_hosts[FX_HOSTS] ;
+#endif
+
+
+/* A runtime of the fixture's language: created, or in attach mode attached to an interpreter made here. */
+T_FN ugly_status fx_rt_new(fixture *f, ugly_rt **rt){
+#ifdef UGLY_TEST_ATTACH
+	int i ;
+	for (i = 0 ; (i < FX_HOSTS)&&(fx_hosts[i].native != NULL) ; i++){
+	}
+	void *native = (i < FX_HOSTS ? attach_new() : NULL) ;
+	if (native == NULL){
+		*rt = NULL ;
+		return UGLY_ERR_NOMEM ;
+	}
+	ugly_status st = ugly_rt_attach(f->ctx, f->lang, native, rt) ;
+	if (st != UGLY_OK){
+		attach_free(native) ;
+		return st ;
+	}
+	fx_hosts[i].rt = *rt ;
+	fx_hosts[i].native = native ;
+	return UGLY_OK ;
+#else
+	return ugly_rt_new(f->ctx, f->lang, rt) ;
+#endif
+}
+
+
+/* Deletes a runtime fx_rt_new made; in attach mode the host then frees its interpreter. */
+T_FN ugly_status fx_rt_delete(fixture *f, ugly_rt *rt){
+#ifdef UGLY_TEST_ATTACH
+	int i ;
+	for (i = 0 ; (i < FX_HOSTS)&&((fx_hosts[i].native == NULL)||(fx_hosts[i].rt != rt)) ; i++){
+	}
+#endif
+	ugly_status st = ugly_rt_delete(f->ctx, rt) ;
+#ifdef UGLY_TEST_ATTACH
+	if ((st == UGLY_OK)&&(rt != NULL)&&(i < FX_HOSTS)){
+		attach_free(fx_hosts[i].native) ;
+		fx_hosts[i].rt = NULL ;
+		fx_hosts[i].native = NULL ;
+	}
+#endif
+	return st ;
+}
+
+
 /* A second runtime of the same language, with its own module. */
 T_FN int fx_runtime(fixture *f, ugly_rt **rt, ugly_handle *mod){
-	ugly_status st = ugly_rt_new(f->ctx, f->lang, rt) ;
+	ugly_status st = fx_rt_new(f, rt) ;
 	if (st == UGLY_OK){
 		st = ugly_rt_import(f->ctx, *rt, "conformance", mod) ;
 	}
@@ -178,7 +237,7 @@ T_FN void fx_setup(fixture *f){
 
 T_FN void fx_teardown(fixture *f){
 	ugly_release(f->ctx, f->mod) ;
-	ugly_status st = ugly_rt_delete(f->ctx, f->rt) ;
+	ugly_status st = fx_rt_delete(f, f->rt) ;
 	if (st == UGLY_OK){
 		st = ugly_lang_unload(f->ctx, f->lang) ;
 	}

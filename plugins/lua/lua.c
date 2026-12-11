@@ -987,6 +987,10 @@ static ugly_ctx *need_ctx(lua_State *L){
 	if ((ctx == NULL)&&(r != NULL)&&r->shared){
 		ugly_ctx_thread(&ctx) ;     /* another of the threads that take turns in this state */
 	}
+	if (r == NULL){
+		/* A state the host attached and detached: what it kept of ugly raises, until it's attached again. */
+		luaL_error(L, "ugly: this Lua state isn't attached: its runtime was deleted") ;
+	}
 	if (ctx == NULL){
 		/* Attached already, by another thread: one Lua state run by several threads. */
 		luaL_error(L, "ugly: this Lua state belongs to another thread. If the host runs it on several "
@@ -2025,13 +2029,22 @@ static ugly_status lua_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
 
 /* An existing state: the host's own, when Lua is the host (the binding). */
 static ugly_status lua_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void **native){
-	(void)ctx ;
-	lrt *r = calloc(1, sizeof(lrt)) ;
-	if ((r == NULL)||(existing == NULL)){
-		free(r) ;
-		return (existing == NULL ? UGLY_ERR_USAGE : UGLY_ERR_NOMEM) ;
+	lua_State *L = existing ;
+	if (L == NULL){
+		return ugly_fail(ctx, rt, UGLY_ERR_USAGE, "Error", "attach needs a lua_State") ;
 	}
-	r->L = existing ;
+	/* The state's main thread, whichever of its coroutines was given; one runtime per state. */
+	lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD) ;
+	lua_State *main = lua_tothread(L, -1) ;
+	lua_pop(L, 1) ;
+	if (R(L) != NULL){
+		return ugly_fail(ctx, rt, UGLY_ERR_IN_USE, "Error", "this Lua state is attached already") ;
+	}
+	lrt *r = calloc(1, sizeof(lrt)) ;
+	if (r == NULL){
+		return UGLY_ERR_NOMEM ;
+	}
+	r->L = main ;
 	r->urt = rt ;
 	r->owns = 0 ;
 	setup_state(r->L, r) ;

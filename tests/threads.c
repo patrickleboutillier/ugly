@@ -225,7 +225,7 @@ int main(void){
 		sem_wait(&h.ready) ;
 		ugly_release(ctx, f.mod) ;
 		f.mod = UGLY_NO_HANDLE ;
-		is_status(ctx, ugly_rt_delete(ctx, f.rt), UGLY_OK, "deleting a runtime another thread holds a share of") ;
+		is_status(ctx, fx_rt_delete(&f, f.rt), UGLY_OK, "deleting a runtime another thread holds a share of") ;
 		f.rt = NULL ;
 		sem_post(&h.go) ;
 		pthread_join(t2, NULL) ;

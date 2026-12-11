@@ -131,7 +131,7 @@ int main(void){
 		ugly_release(ctx, g.apply2) ;
 		ugly_release(ctx, g.echo1) ;
 		ugly_release(ctx, mod2) ;
-		st = ugly_rt_delete(ctx, rt2) ;
+		st = fx_rt_delete(&f, rt2) ;
 		is_status(ctx, st, UGLY_OK, "second runtime deleted") ;
 	}
 
