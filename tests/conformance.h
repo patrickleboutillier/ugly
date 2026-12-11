@@ -131,8 +131,9 @@ T_FN const char *plugin_name(void){
 
 
 /*
- * Attach mode: built with UGLY_TEST_ATTACH (a header with attach_new and
- * attach_free, such as "lua/attach.h"), every runtime of the fixture is an
+ * Attach mode: built with UGLY_TEST_ATTACH (a header with the host's side,
+ * such as "lua/attach.h": attach_start, attach_new, attach_free, attach_stop,
+ * and what tests/attach.c uses), every runtime of the fixture is an
  * interpreter the test made itself and attached the plugin to, and that
  * it frees itself once the runtime is deleted (detached). The same checks
  * then run against attach mode.
@@ -220,6 +221,9 @@ T_FN int fx_second(fixture *f, ugly_rt **rt, ugly_handle *mod, const char *what)
 /* Sets up ctx, language, runtime and module; bails out of the test (with a plan) if that fails. */
 T_FN void fx_setup(fixture *f){
 	memset(f, 0, sizeof(*f)) ;
+#ifdef UGLY_TEST_ATTACH
+	attach_start() ;
+#endif
 	ugly_status st = ugly_ctx_new(&f->ctx) ;
 	if (st == UGLY_OK){
 		st = ugly_lang_load(f->ctx, plugin_name(), &f->lang) ;
@@ -246,6 +250,9 @@ T_FN void fx_teardown(fixture *f){
 		t_failed++ ;
 	}
 	ugly_ctx_delete(f->ctx) ;
+#ifdef UGLY_TEST_ATTACH
+	attach_stop() ;
+#endif
 }
 
 

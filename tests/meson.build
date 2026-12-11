@@ -71,21 +71,44 @@ foreach plugin : test_plugins
   endforeach
 endforeach
 
-# Attach mode: the same groups against a Lua state the test makes itself and
-# attaches the plugin to, as a host with Lua built in would (lua/attach.h).
+# Attach mode: the same groups against an interpreter the test makes itself
+# and attaches the plugin to, as a host with the language built in would
+# (<lang>/attach.h), then that language's own rules for the host's side
+# (<lang>/attach.c): its interpreter before the attach and after the detach.
+attach_deps = {}
 if test_plugins.contains('lua')
-  env = environment(test_env_vars)
-  env.set('UGLY_TEST_PLUGIN', 'lua')
-  foreach t : groups
-    exe = executable('attach_lua_' + t, t + '.c', dependencies: [ugly_dep, libm, lua_dep],
-      c_args: ['-DUGLY_TEST_ATTACH="lua/attach.h"'])
-    test(t + '-attach-lua', exe, protocol: 'tap', env: env,
-      suite: ['conformance', 'conformance-lua', 'attach'], depends: plugins)
-  endforeach
-  # Attach mode's own rules: the host's state before the attach and after the detach.
-  test('attach-lua', executable('attach_lua', 'lua' / 'attach.c', dependencies: [ugly_dep, libm, lua_dep]),
-    protocol: 'tap', env: env, suite: ['conformance', 'conformance-lua', 'attach'], depends: plugins)
+  attach_deps += { 'lua': lua_dep }
 endif
+if test_plugins.contains('perl5')
+  attach_deps += { 'perl5': perl_dep }
+endif
+if test_plugins.contains('js')
+  attach_deps += { 'js': qjs_dep }
+endif
+if test_plugins.contains('python')
+  attach_deps += { 'python': python_dep }
+endif
+if test_plugins.contains('java')
+  attach_deps += { 'java': jni_dep }
+endif
+foreach lang, dep : attach_deps
+  env = environment(test_env_vars)
+  env.set('UGLY_TEST_PLUGIN', lang)
+  attach_suites = ['conformance', 'conformance-' + lang, 'attach'] + (lang == 'java' ? ['jvm'] : [])
+  foreach t : groups
+    exe = executable('attach_' + lang + '_' + t, t + '.c', dependencies: [ugly_dep, libm, dep],
+      c_args: ['-DUGLY_TEST_ATTACH="@0@/attach.h"'.format(lang)], export_dynamic: lang == 'js')
+    test(t + '-attach-' + lang, exe, protocol: 'tap', env: env, suite: attach_suites, depends: plugins)
+  endforeach
+  # Java's host code is JNI calls, not a string to run: its rules have their own program.
+  if lang == 'java'
+    exe = executable('attach_java', 'java' / 'attach.c', dependencies: [ugly_dep, libm, dep])
+  else
+    exe = executable('attach_' + lang, 'attach.c', dependencies: [ugly_dep, libm, dep],
+      c_args: ['-DUGLY_TEST_ATTACH="@0@/attach.h"'.format(lang)], export_dynamic: lang == 'js')
+  endif
+  test('attach-' + lang, exe, protocol: 'tap', env: env, suite: attach_suites, depends: plugins)
+endforeach
 
 # Pairwise: every ordered pair of different plugins in one process (A calls B
 # and back).

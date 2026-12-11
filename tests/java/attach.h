@@ -1,0 +1,76 @@
+/*
+ * The host's side of attach mode for Java (conformance.h, UGLY_TEST_ATTACH):
+ * the test creates the JVM itself before the language loads, as a program
+ * with a JVM embedded would, with ugly.jar and the fixtures on its class
+ * path; the plugin finds that JVM and attaches to it. One JVM per process,
+ * never destroyed: every "interpreter" here is that one, as its JNIEnv on
+ * this thread.
+ */
+#include <jni.h>
+
+static JavaVM *attach_jvm ;
+static JNIEnv *attach_env ;
+
+
+/* ugly.jar is beside the plugin: in the first directory of UGLY_PLUGIN_PATH that has it. */
+static void attach_ugly_jar(char *out, size_t size){
+	const char *path = getenv("UGLY_PLUGIN_PATH") ;
+	char *search = strdup(path != NULL ? path : "") ;
+	char *save = NULL, *dir ;
+	out[0] = '\0' ;
+	for (dir = strtok_r(search, ":", &save) ; (dir != NULL)&&(out[0] == '\0') ; dir = strtok_r(NULL, ":", &save)){
+		snprintf(out, size, "%s/ugly.jar", dir) ;
+		FILE *f = fopen(out, "rb") ;
+		if (f == NULL){
+			out[0] = '\0' ;
+		}
+		else {
+			fclose(f) ;
+		}
+	}
+	free(search) ;
+}
+
+
+/* Before the language loads: the host's JVM. ugly.embedded: the natives are the plugin's, not the binding's. */
+T_FN void attach_start(void){
+	if (attach_jvm != NULL){
+		return ;
+	}
+	char jar[4096], cp[8192] ;
+	attach_ugly_jar(jar, sizeof(jar)) ;
+	const char *extra = getenv("UGLY_JAVA_CLASSPATH") ;
+	snprintf(cp, sizeof(cp), "-Djava.class.path=%s%s%s", jar, extra ? ":" : "", extra ? extra : "") ;
+	JavaVMOption options[4] ;
+	int n = 0 ;
+	options[n++].optionString = cp ;
+	options[n++].optionString = "-Xrs" ;
+	options[n++].optionString = "-Dugly.embedded=true" ;
+	const char *check = getenv("UGLY_JAVA_CHECK") ;
+	if ((check != NULL)&&(*check != '\0')){
+		options[n++].optionString = "-Xcheck:jni" ;
+	}
+	JavaVMInitArgs args ;
+	args.version = JNI_VERSION_10 ;
+	args.nOptions = n ;
+	args.options = options ;
+	args.ignoreUnrecognized = JNI_FALSE ;
+	if (JNI_CreateJavaVM(&attach_jvm, (void **)&attach_env, &args) != JNI_OK){
+		printf("Bail out! the host can't create its JVM\n") ;
+		exit(1) ;
+	}
+}
+
+
+T_FN void attach_stop(void){
+}
+
+
+T_FN void *attach_new(void){
+	return attach_env ;
+}
+
+
+T_FN void attach_free(void *native){
+	(void)native ;
+}
