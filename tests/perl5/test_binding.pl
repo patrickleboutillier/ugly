@@ -116,6 +116,46 @@ ok(scalar(@{ json::loads('[1, 2, 3]') }) == 3, "json::loads returns a Python lis
 ok(LuaString::upper("abc") eq "ABC", "use Ugly lua => { string => 'LuaString' }: LuaString::upper") ;
 ok(conformance::Point->new(3, 4)->norm2 == 25, "a class becomes a package with new(): conformance::Point->new(3, 4)") ;
 
+# An instance is blessed into its class's package, which is an Ugly::Proxy.
+{
+	my $p = conformance::Point->new(3, 4) ;
+	ok(ref($p) eq 'conformance::Point' && $p->isa('conformance::Point') && $p->isa('Ugly::Proxy') && Ugly::is_proxy($p),
+		"ref(\$obj) is the package of its class, and it is still a proxy") ;
+	ok($p->norm2 == 25 && $p->{x} == 3 && "$p" =~ /Point/ && $p == $p && Ugly::language($p) eq 'python',
+		"  ... with its methods, members, overloads and Ugly:: functions") ;
+	ok($p->norm2 == 25 && ! defined(&conformance::Point::norm2), "  ... an instance's method isn't defined as a sub of the class") ;
+	ok(ref($p->can('norm2')) eq 'CODE' && $p->can('norm2')->($p) == 25 && ! defined($p->can('no_such_thing')), "  ... can() asks the instance") ;
+	my $same = Ugly::module("python", "conformance")->echo($p) ;
+	ok(ref($same) eq 'conformance::Point' && $same == $p, "  ... and it has the class wherever it comes back from") ;
+	ok(ref(Ugly::eval("python", "__import__('conformance').Point(1, 2)")) eq 'Ugly::Proxy', "an instance Perl didn't make with new() is an Ugly::Proxy") ;
+
+	# A class's own members against its instances' methods: the instance wins.
+	Ugly::eval("python", <<'PY') ;
+exec("""
+import sys, types
+m = types.ModuleType('ugly_bless')
+class K:
+    def __init__(self, n): self.n = n
+    def get(self): return self.n
+    @staticmethod
+    def describe(x): return 'static ' + type(x).__name__
+    @classmethod
+    def make(cls, n): return cls(n + 1)
+m.K = K
+sys.modules['ugly_bless'] = m
+""")
+PY
+	Ugly::bind_module('python', 'ugly_bless') ;
+	my $k = ugly_bless::K->new(7) ;
+	ok(ref($k) eq 'ugly_bless::K' && $k->get == 7, "a class bound at run time: its instance's method") ;
+	ok(ugly_bless::K->describe($k) eq 'static K', "a static of the class, called on the class: K->describe(\$k)") ;
+	ok(ugly_bless::K::describe(5) eq 'static int', "  ... or as a function, with something else first") ;
+	ok(! eval { ugly_bless::K::describe($k) ; 1 }, "  ... as a function with an instance first, it is that instance's method (here, an error)") ;
+	ok($k->get == 7 && ugly_bless::K::get($k) == 7, "the instance wins: K::get(\$k) is \$k->get") ;
+	my $made = ugly_bless::K->make(1) ;
+	ok(ref($made) eq 'Ugly::Proxy' && $made->get == 2, "an instance from a class method isn't blessed: only new()'s are") ;
+}
+
 # Ties: arrays resize through ugly_splice, hashes delete through ugly_delete_member.
 my $l = Ugly::eval("python", "[1, 2, 3]") ;
 push @$l, 4, 5 ;

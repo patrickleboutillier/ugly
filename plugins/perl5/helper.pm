@@ -300,11 +300,25 @@ sub bind_package {
 	my ($pkg, $target) = @_ ;
 	no strict 'refs' ;
 	my $instantiable = Ugly::Core::_traits($target) & INSTANTIABLE ;
-	*{"${pkg}::new"} = sub { shift ; Ugly::Core::_new($target, @_) } if $instantiable ;
+	if ($instantiable){
+		# A class: its instances are blessed into its package, which is an
+		# Ugly::Proxy (overloads, DESTROY), so ref($obj) and isa say the class.
+		# The value's one cached proxy is what is blessed: it has the class
+		# wherever it turns up again.
+		push @{"${pkg}::ISA"}, 'Ugly::Proxy' unless $pkg->isa('Ugly::Proxy') ;
+		*{"${pkg}::new"} = sub {
+			shift ;
+			my $o = Ugly::Core::_new($target, @_) ;
+			bless $o, $pkg if ref($o) eq 'Ugly::Proxy' ;
+			$o
+		} ;
+	}
 	*{"${pkg}::AUTOLOAD"} = sub {
 		# Perl sets $AUTOLOAD in the package this closure was compiled in: ours.
 		(my $name = $Ugly::AUTOLOAD) =~ s/.*:// ;
 		return if $name eq 'DESTROY' ;
+		# $obj->method(...): the instance's own method, never the class's member of that name.
+		return Ugly::Core::_invoke(shift, $name, @_) if instance_of($pkg, $_[0]) ;
 		my $sub = member_sub($pkg, $target, $name)
 			or Carp::croak("Undefined subroutine &${pkg}::$name called (no member '$name')") ;
 		*{"${pkg}::$name"} = $sub unless $reserved{$name} ;
@@ -312,25 +326,36 @@ sub bind_package {
 	} ;
 	*{"${pkg}::can"} = sub {
 		my ($self, $name) = @_ ;
+		return Ugly::Proxy::can($self, $name) if instance_of($pkg, $self) ;
 		UNIVERSAL::can($self, $name) || member_sub($pkg, $target, $name)
 	} ;
 	$pkg
 }
 
+# Whether $x is an instance blessed into the class package $pkg (or one derived from it).
+sub instance_of { my ($pkg, $x) = @_ ; ref($x) && is_proxy($x) && ref($x) ne 'Ugly::Proxy' && UNIVERSAL::isa($x, $pkg) }
+
 # A sub for member 'name': a call (invoke) if the member is callable, else a
 # read of its current value. Called as pkg::f(...) or pkg->f(...), so a
-# leading class name is dropped.
+# leading class name is dropped. Called with an instance of the package
+# first, it is that instance's method: Perl can't tell $obj->f(...) from
+# pkg::f($obj, ...), and the instance wins (the author's choice, 2026-12-11);
+# a class's own member is then pkg->f($obj, ...).
 sub member_sub {
 	my ($pkg, $target, $name) = @_ ;
 	return undef unless Ugly::Core::_has($target, $name) ;
 	my $v = Ugly::Core::_get($target, $name, 0) ;
 	if (is_proxy($v) && (Ugly::Core::_traits($v) & CALLABLE)){
 		return sub {
+			return Ugly::Core::_invoke(shift, $name, @_) if instance_of($pkg, $_[0]) ;
 			shift if @_ && defined($_[0]) && ! ref($_[0]) && $_[0] eq $pkg ;
 			Ugly::Core::_invoke($target, $name, @_)
 		} ;
 	}
-	sub { Ugly::Core::_get($target, $name, 0) }
+	sub {
+		return Ugly::Core::_get(shift, $name, 0) if instance_of($pkg, $_[0]) ;
+		Ugly::Core::_get($target, $name, 0)
+	}
 }
 
 $INC{'Ugly.pm'} ||= __FILE__ ;
