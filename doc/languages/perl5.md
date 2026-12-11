@@ -27,6 +27,18 @@ my $al = java::util::ArrayList->new ;             # classes are packages with ne
 use Ugly java => { 'java.util.HashMap' => 'HashMap' } ;   # or name the package yourself
 ```
 
+An object made with a class package's `new` is blessed into that package,
+which is an `Ugly::Proxy`: `ref($al)` is `java::util::ArrayList`, and
+`$al->isa('java::util::ArrayList')` and `Ugly::is_proxy($al)` are both
+true. The value keeps its class wherever it comes back from; an instance
+Perl got some other way (a function's result, a class method's) is a plain
+`Ugly::Proxy`.
+
+Perl can't tell `$obj->f(...)` from `Class::f($obj, ...)`, so in a class
+package a sub called with one of its instances first is that instance's
+method. A class's own member (a static) taking an instance is called on
+the class: `Class->f($obj, ...)`.
+
 | Function | What it does |
 |---|---|
 | `Ugly::module($lang, $name)` | a module of `$lang`, as a proxy (no package) |
@@ -239,8 +251,7 @@ Python. An attached perl is the host's: neither applies.
   one`). `==` stays identity, and `cmp` compares the texts.
 - **An iterator's `next` must return the empty list at the end**, not
   `undef` (a value): `return ;`, not `return undef`. And `can` must find
-  `next` without `AUTOLOAD`. `ref($obj)` is `Ugly::Proxy`, even for an instance of a
-  package `use Ugly` made (TODO).
+  `next` without `AUTOLOAD`.
 - **`AUTOLOAD`.** `use Ugly` defines subs on first use through `AUTOLOAD`;
   a closure that `AUTOLOAD` compiles sees `$Ugly::AUTOLOAD`, not the
   target package's.

@@ -215,7 +215,16 @@ static int is_a(pTHX_ SV *sv, const char *cls){
 	return (name != NULL)&&(strcmp(name, cls) == 0) ;
 }
 
-#define IS_PROXY(sv) is_a(aTHX_ (sv), "Ugly::Proxy")
+/* A proxy: an Ugly::Proxy, or an instance blessed into a class package "use Ugly" made (its @ISA has Ugly::Proxy). */
+static int is_proxy(pTHX_ SV *sv){
+	if ((! SvROK(sv))||(! SvOBJECT(SvRV(sv)))){
+		return 0 ;
+	}
+	const char *name = HvNAME(SvSTASH(SvRV(sv))) ;
+	return (name != NULL)&&((strcmp(name, "Ugly::Proxy") == 0)||sv_derived_from(sv, "Ugly::Proxy")) ;
+}
+
+#define IS_PROXY(sv) is_proxy(aTHX_ (sv))
 #define IS_PACKAGE(sv) is_a(aTHX_ (sv), "Ugly::Package")
 #define IS_ERROR(sv) is_a(aTHX_ (sv), "Ugly::Error")
 #define PROXY_HANDLE(sv) ((ugly_handle)SvUV(SvRV(sv)))

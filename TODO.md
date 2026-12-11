@@ -144,11 +144,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Languages
 
-- [ ] **Perl instances blessed into the packages `use Ugly` makes**
-  (`ref($obj)` is `Ugly::Proxy`). The package holds the class's own
-  members as subs, so `Point::distance($p1, $p2)` (a static, called as a
-  function) and `$p1->distance($p2)` (a method, once `$p1` is blessed
-  into `Point`) would be the same Perl call: decide which wins first.
 - [ ] **Perl booleans** use a heuristic before perl 5.36 (no `SvIsBOOL`).
   Revisit when 5.36+ is the norm.
 - [ ] **Ruby (CRuby)**: closest in shape to Python (`ruby_init` once per
@@ -235,6 +230,10 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 Released as 2.2.0 (the first release) through 2.11.1; details in the
 contract and in the pull requests.
 
+- **Perl instances are blessed into their class's package** (2026-12-11):
+  `ref($obj)` is `java::util::ArrayList` for what its `new` made, and the
+  package is an `Ugly::Proxy`. `Class::f($obj)` and `$obj->f` being one
+  Perl call, the instance wins; a static is `Class->f($obj)`.
 - **Perl's numbers and `modules`** (2026-12-11): a proxy used as a number
   is the number its text spells, or dies (`0+`; `<=>` and arithmetic
   follow, `cmp` is the texts'); `ugly_configure("perl5", "modules", ...)`

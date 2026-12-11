@@ -770,7 +770,12 @@ essay's "2N" becomes about N plus N thin API wrappers.
     and `json->dumps(...)` both work;
   - its other members read as subs (`math::pi()`);
   - its classes become nested packages with `new`
-    (`conformance::Point->new(3, 4)`, `java::util::ArrayList->new`);
+    (`conformance::Point->new(3, 4)`, `java::util::ArrayList->new`), and
+    what `new` makes is blessed into the package, which is an
+    `Ugly::Proxy` (2026-12-11): `ref($obj)` is the class. Called with one
+    of its instances first, a sub of a class package is that instance's
+    method (`Class::f($obj)` is `$obj->f`: Perl can't tell them apart, and
+    the instance wins); a static is `Class->f($obj)`;
   - `use Ugly lua => { string => 'LuaString' }` names the package.
 
   The Perl side is `plugins/perl5/helper.pm`, embedded in the plugin at
