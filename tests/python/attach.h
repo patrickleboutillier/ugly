@@ -19,9 +19,15 @@ T_FN void attach_start(void){
 }
 
 
-/* After the language is unloaded: the host finalizes its Python, which frees what it still held of UGLY. */
+/*
+ * After the language is unloaded: the host finalizes its Python, which frees
+ * what it still held of UGLY. Not under valgrind (UGLY_TEST_KEEP_PYTHON, from
+ * the setups): CPython 3.12's Py_FinalizeEx leaves blocks of its own
+ * unreachable, where a Python that was never finalized leaves them reachable.
+ */
 T_FN void attach_stop(void){
-	if (attach_main != NULL){
+	const char *keep = getenv("UGLY_TEST_KEEP_PYTHON") ;
+	if ((attach_main != NULL)&&((keep == NULL)||(*keep == '\0'))){
 		PyEval_RestoreThread(attach_main) ;
 		attach_main = NULL ;
 		if (Py_FinalizeEx() != 0){
