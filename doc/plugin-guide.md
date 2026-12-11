@@ -252,11 +252,20 @@ lines of C, with no interpreter in the way: read it first.
   in, then `ugly_rt_attach`, so code elsewhere asking for your language
   reaches the host's interpreter instead of starting another.
 - **One runtime per interpreter, and a detach that leaves it usable.**
-  Refuse a second attach (`UGLY_ERR_IN_USE`). After `rt_delete` on an
-  attached runtime the interpreter is still the host's and still holds
-  your proxies and your module: their entry points must raise the
-  language's error there, not reach for a runtime that's gone (Lua's
-  `need_ctx`), and their finalizers must still release.
+  Refuse a second attach to the same interpreter (`UGLY_ERR_IN_USE`; the
+  core refuses it for a language without `MULTI_RUNTIME`). After
+  `rt_delete` on an attached runtime the interpreter is still the host's
+  and still holds your proxies and your module: their entry points must
+  raise the language's error there, not reach for a runtime that's gone
+  (one check where they take the ctx: `need_ctx`, `xs_ctx`), and their
+  finalizers must still release.
+- **`rt_attach` sets up all that `rt_new` does**, not what your binding's
+  entry point happened to do before calling it: a C host with your
+  language built in attaches with no binding (Perl's helper packages were
+  defined by `boot_Ugly` only). Where the host owns how modules are found,
+  define yours in its interpreter (JS). Test it from C: a
+  `tests/<lang>/attach.h` puts your plugin through the conformance groups
+  attached to an interpreter the test made.
 - **Attach on first use, on that thread**, not at import: HAProxy loads Lua
   states on its main thread and runs them on workers.
 - **A finalizer mustn't release on the spot** if the engine can't run its

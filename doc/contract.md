@@ -726,23 +726,32 @@ essay's "2N" becomes about N plus N thin API wrappers.
     returns or `Environment.Exit` is called (checked), and that thread owns
     no ctx: the VMDeath trick that works for the JVM has no equivalent.
     Without `Shutdown`, UGLY is left as a process exit leaves it.
-- **A C host attaches a state of its own** (Lua, 2026-12-11): with Lua
-  built in and no binding, `ugly_rt_attach(lang, L)` on a `lua_State` the
-  host made, as HAProxy or Neovim would. The conformance groups run this
-  way too (`tests/lua/attach.h`), and `tests/lua/attach.c` has the rules
-  for the host's state:
-  - The runtime is the state's main thread, whichever coroutine was given,
-    and a state has one runtime: attaching to an attached state is
-    `UGLY_ERR_IN_USE`.
+- **A C host attaches an interpreter of its own** (2026-12-11): with the
+  language built in and no binding, `ugly_rt_attach(lang, native)` on an
+  interpreter the host made, as HAProxy or Neovim would with Lua. `native`
+  is a `lua_State*`, a `PerlInterpreter*`, a QuickJS `JSContext*` or a
+  `JNIEnv*`; Python has one interpreter, so it's ignored. The conformance
+  groups run this way too, for Lua, Perl, JS, Python and Java
+  (`tests/<lang>/attach.h` is each host), and `tests/attach.c` (Java:
+  `tests/java/attach.c`) has the rules for the host's interpreter:
+  - An interpreter has one runtime: attaching to one that's attached is
+    `UGLY_ERR_IN_USE` (Lua, through any of the state's coroutines: the
+    runtime is its main thread; Perl; JS). For a language with one runtime
+    per process (Python, Java) the core refuses any second runtime, created
+    or attached: `UGLY_ERR_NOT_SUPPORTED`.
+  - The attach brings everything the plugin needs: Perl's `Ugly::`
+    packages, and JS's `ugly` module, defined in the context so an `import`
+    finds it whatever the host's module loader is. The host's loader, its
+    job loop (JS) and its interpreter's lifetime stay the host's.
   - The runtime's globals are the host's, and the host's own code may use
     `ugly` and the foreign values it was given.
-  - `ugly_rt_delete` detaches and leaves the state to the host, which goes
-    on running it. Handles to its values are stale. What the host's code
-    kept of UGLY (a proxy, the `ugly` module) raises a Lua error when
-    used, until the state is attached again; Lua's own modules and
-    globals (`ugly.module("lua", ...)`) need no runtime.
-  - Closing the state after the detach releases the foreign values it
-    still held.
+  - `ugly_rt_delete` detaches and leaves the interpreter to the host, which
+    goes on running it. Handles to its values are stale. What the host's
+    code kept of UGLY (a proxy, the `ugly` module) raises the language's
+    error when used, until the interpreter is attached again; then it
+    works again.
+  - Freeing the interpreter after the detach releases the foreign values
+    it still held.
 - **Lua attaches on first use** (2026-11-25, found by the HAProxy proof of
   concept). HAProxy loads every Lua state on its main thread and then runs
   each one on a worker thread, so attaching at `require "ugly"` gave the
@@ -1305,8 +1314,8 @@ All of them are in the headers and covered by the conformance suite.
    `lua5.4` program uses Python modules, with no C host
    (`tests/python/test_binding.py`, `tests/lua/test_binding.lua`, suite
    `bindings`). Attach mode was tested only there until 2026-12-11, when
-   the conformance groups gained a build that links Lua and attaches to a
-   state of its own (§8).
+   the conformance groups gained builds that link Lua, Perl, QuickJS,
+   Python and the JVM, and attach to an interpreter of their own (§8).
 6. ~~QuickJS~~ (`plugins/js/`, fixtures in `tests/js/`). Done 2026-11-24.
    It passes all 8 groups, and all 12 ordered pairs of mock, Lua, Python and
    JS pass, clean under valgrind and helgrind.

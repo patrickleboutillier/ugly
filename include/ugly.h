@@ -212,9 +212,11 @@ ugly_status ugly_rt_new(ugly_ctx *ctx, ugly_lang *lang, ugly_rt **out) ;
  * can be exported as handles. This is how a language binding works: a binding
  * is that language's plugin in attach mode. 'native' is plugin-specific
  * (a PerlInterpreter*, a lua_State*, ...). Requires UGLY_CAP_ATTACH.
- * ugly_rt_delete detaches: the interpreter stays the host's. For Lua, a
- * state has one runtime (UGLY_ERR_IN_USE for a second attach), and may be
- * attached again after a detach.
+ * (Python ignores it; Java takes a JNIEnv*, JS a JSContext*.)
+ * ugly_rt_delete detaches: the interpreter stays the host's, and may be
+ * attached again. An interpreter has one runtime: UGLY_ERR_IN_USE for a
+ * second attach, UGLY_ERR_NOT_SUPPORTED where the language has one runtime
+ * per process and it exists.
  */
 ugly_status ugly_rt_attach(ugly_ctx *ctx, ugly_lang *lang, void *native, ugly_rt **out) ;
 

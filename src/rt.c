@@ -367,6 +367,10 @@ ugly_status ugly_rt_attach(ugly_ctx *ctx, ugly_lang *lang, void *native, ugly_rt
 		return ctx_fail(ctx, UGLY_ERR_NOT_SUPPORTED, lang->name, "", "%s can't attach to an existing interpreter",
 			lang->name) ;
 	}
+	if ((! (lang->plugin->caps & UGLY_CAP_MULTI_RUNTIME))&&(lang->runtimes > 0)){
+		return ctx_fail(ctx, UGLY_ERR_NOT_SUPPORTED, lang->name, "", "%s supports one runtime per process",
+			lang->name) ;
+	}
 	return rt_create(ctx, lang, native, 1, out) ;
 }
 

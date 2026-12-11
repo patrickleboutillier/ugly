@@ -730,6 +730,11 @@ static ugly_status js_failure(ugly_ctx *ctx, jsrt *r){
 /* ---------------------------------------------------------------- */
 
 static ugly_ctx *need_ctx(JSContext *c){
+	if (R(c) == NULL){
+		/* A context the host attached and detached: what it kept of ugly throws, until it's attached again. */
+		JS_ThrowInternalError(c, "ugly: this JS context isn't attached: its runtime was deleted") ;
+		return NULL ;
+	}
 	ugly_ctx *ctx = ugly_current_ctx() ;
 	if (ctx == NULL){
 		JS_ThrowInternalError(c, "ugly: no ctx on this thread") ;
@@ -3046,9 +3051,11 @@ static ugly_status js_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
  * binding. Its module loader, event loop and runtime opaque stay the host's.
  */
 static ugly_status js_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void **native){
-	(void)ctx ;
 	if (existing == NULL){
-		return UGLY_ERR_USAGE ;
+		return ugly_fail(ctx, rt, UGLY_ERR_USAGE, "Error", "attach needs a JSContext") ;
+	}
+	if (R(existing) != NULL){
+		return ugly_fail(ctx, rt, UGLY_ERR_IN_USE, "Error", "this JS context is attached already") ;
 	}
 	jsrt *r = calloc(1, sizeof(jsrt)) ;
 	if (r == NULL){
@@ -3058,6 +3065,24 @@ static ugly_status js_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void
 	r->owns = 0 ;
 	r->c = existing ;
 	r->rt = JS_GetRuntime(r->c) ;
+#ifndef UGLY_BINDING
+	/*
+	 * The host's loader doesn't know "ugly" (the binding is that module
+	 * itself): define it in the context, where an import finds it before
+	 * asking the loader. Once per context, which a global remembers.
+	 */
+	JSValue global = JS_GetGlobalObject(r->c) ;
+	JSValue had = JS_GetPropertyStr(r->c, global, "__ugly_module") ;
+	if (JS_IsUndefined(had)){
+		JSModuleDef *m = JS_NewCModule(r->c, "ugly", api_init) ;
+		if (m != NULL){
+			JS_AddModuleExportList(r->c, m, api, sizeof(api) / sizeof(api[0])) ;
+			JS_DefinePropertyValueStr(r->c, global, "__ugly_module", JS_TRUE, 0) ;
+		}
+	}
+	JS_FreeValue(r->c, had) ;
+	JS_FreeValue(r->c, global) ;
+#endif
 	setup(r) ;
 	*native = r ;
 	return UGLY_OK ;

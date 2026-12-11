@@ -729,6 +729,10 @@ static ugly_status call_perl(pTHX_ ugly_ctx *ctx, plrt *r, SV *fn, const char *m
 /* ---------------------------------------------------------------- */
 
 static ugly_ctx *xs_ctx(pTHX){
+	if (R(my_perl) == NULL){
+		/* A perl the host attached and detached: what it kept of Ugly dies, until it's attached again. */
+		croak("ugly: this perl isn't attached: its runtime was deleted") ;
+	}
 	ugly_ctx *ctx = ugly_current_ctx() ;
 	if (ctx == NULL){
 		croak("ugly: no ctx on this thread") ;
@@ -2564,9 +2568,11 @@ static ugly_status pl_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
 
 /* The host's interpreter, when perl is the host (the binding). */
 static ugly_status pl_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void **native){
-	(void)ctx ;
 	if (existing == NULL){
-		return UGLY_ERR_USAGE ;
+		return ugly_fail(ctx, rt, UGLY_ERR_USAGE, "Error", "attach needs a PerlInterpreter") ;
+	}
+	if (R(existing) != NULL){
+		return ugly_fail(ctx, rt, UGLY_ERR_IN_USE, "Error", "this perl is attached already") ;
 	}
 	plrt *r = calloc(1, sizeof(plrt)) ;
 	if (r == NULL){
@@ -2575,6 +2581,24 @@ static ugly_status pl_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void
 	r->urt = rt ;
 	r->owns = 0 ;
 	r->perl = existing ;
+	/* Our XS functions and helper packages, unless this interpreter has them (attached before). */
+	ENTER_PERL(r) ;
+	int failed = 0 ;
+	if (get_cv("Ugly::_guard", 0) == NULL){
+		register_xs(aTHX) ;
+		failed = (load_helper(aTHX) != 0) ;
+	}
+	ugly_status st = UGLY_OK ;
+	if (failed){
+		char msg[512] ;
+		snprintf(msg, sizeof(msg), "can't define the helper packages: %s", SvPV_nolen(ERRSV)) ;
+		st = ugly_fail(ctx, rt, UGLY_ERR_INTERNAL, "Error", msg) ;
+	}
+	LEAVE_PERL() ;
+	if (st != UGLY_OK){
+		free(r) ;
+		return st ;
+	}
 	add_runtime(r) ;
 	*native = r ;
 	return UGLY_OK ;
@@ -2960,11 +2984,7 @@ XS_EXTERNAL(boot_Ugly){
 	dXSARGS ;
 	(void)items ;
 	if (b_rt == NULL){
-		register_xs(aTHX) ;
 		newXS("Ugly::_teardown", xs_teardown, __FILE__) ;
-		if (load_helper(aTHX) != 0){
-			croak("ugly: can't define the helper packages: %s", SvPV_nolen(ERRSV)) ;
-		}
 		b_ctx = ugly_current_ctx() ;
 		if (b_ctx == NULL){
 			if (ugly_ctx_new(&b_ctx) != UGLY_OK){

@@ -99,6 +99,11 @@ public final class conformance {
 
 	/* For tests/java/plugin.c: a lambda for an interface that isn't a @FunctionalInterface is still a function. */
 	public interface step { long apply(long x); }
+	// For tests/java/attach.c: what a host's own Java keeps of UGLY, and uses with no call from UGLY.
+	private static Function<Object, Object> kept;
+	public static void keep(Function<Object, Object> f){ kept = f; }
+	public static Object use_kept(Object x){ return kept.apply(x); }
+
 	public static step stepper(){ return x -> x + 1; }
 
 	public static Object make_counter(){ return new counter(); }

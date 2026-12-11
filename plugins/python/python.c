@@ -444,6 +444,11 @@ static PyObject *args_tuple(ugly_ctx *ctx, const ugly_val *args, size_t n){
 static _Thread_local int ctx_ours ;
 
 static ugly_ctx *need_ctx(void){
+	if (current_rt == NULL){
+		/* A Python the host attached and detached: what it kept of ugly raises, until it's attached again. */
+		PyErr_SetString(PyExc_RuntimeError, "ugly: this Python isn't attached: its runtime was deleted") ;
+		return NULL ;
+	}
 	ugly_ctx *ctx = ugly_current_ctx() ;
 	if (ctx == NULL){
 		if (ugly_ctx_thread(&ctx) != UGLY_OK){
