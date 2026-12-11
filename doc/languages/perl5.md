@@ -207,9 +207,13 @@ with the thread that got them.
 
 ## Configuring
 
-Key: `path` (`@INC`), ahead of `PERL5LIB`:
-`Ugly::configure(perl5 => { path => './lib' })` from another Perl, or
-`ugly.configure("perl5", path=["./lib"])` from Python.
+Keys: `path` (`@INC`), ahead of `PERL5LIB`, and `modules`, required when
+a Perl runtime starts (as `-M` does, without the import), in the order
+given; a module that fails to load stops the runtime, with its error:
+`Ugly::configure(perl5 => { path => './lib', modules => ['My::Setup'] })`
+from another Perl, or
+`ugly.configure("perl5", path=["./lib"], modules=["My::Setup"])` from
+Python. An attached perl is the host's: neither applies.
 
 ## Pitfalls
 
@@ -228,8 +232,11 @@ Key: `path` (`@INC`), ahead of `PERL5LIB`:
 - **Booleans before 5.36** are recognised by `PL_sv_yes`/`PL_sv_no`'s
   signature, a heuristic; 5.36 and later have `SvIsBOOL`.
 - **Proxies stringify as their language does.** `"$p"` asks the foreign
-  language (`Ugly::Proxy(…)` if it can't), and `$p + 1` does arithmetic
-  on that string, not on the foreign value. Fetch the value first.
+  language (`Ugly::Proxy(…)` if it can't). As a number (`$p + 1`,
+  `$p <=> $q`, `sprintf '%d'`), a proxy is the number that text spells: a
+  Python `Decimal` or a Java `BigInteger` works, with Perl's precision.
+  Any other value dies (`a foreign value that is not a number used as
+  one`). `==` stays identity, and `cmp` compares the texts.
 - **An iterator's `next` must return the empty list at the end**, not
   `undef` (a value): `return ;`, not `return undef`. And `can` must find
   `next` without `AUTOLOAD`. `ref($obj)` is `Ugly::Proxy`, even for an instance of a

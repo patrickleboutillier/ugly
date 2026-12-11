@@ -89,6 +89,19 @@ ok(Ugly::eval("python", "__import__('ugly').eval('perl5', '\$main::shared')") ==
 	ok(Ugly::invoke($o, '__repr__') =~ /^<O object/, "  ... or any other name: __repr__") ;
 }
 
+# A proxy as a number: the number its language prints it as, an error otherwise (not its text's 0).
+{
+	my $d = Ugly::eval("python", "__import__('decimal').Decimal('3.5')") ;
+	ok($d + 1 == 4.5 && 2 * $d == 7 && sprintf('%d', $d) eq '3', "a Python Decimal in arithmetic is its number") ;
+	my $e = Ugly::eval("python", "__import__('decimal').Decimal('10')") ;
+	ok(($d <=> $e) == -1 && join(' ', map { "$_" } sort { $a <=> $b } $e, $d) eq '3.5 10', "  ... and <=> compares two as numbers") ;
+	ok(($d cmp $e) == 1, "  ... cmp as strings") ;
+	my $o = Ugly::eval("python", "object()") ;
+	ok(! eval { my $x = $o + 1 ; 1 } && $@ =~ /not a number used as one: <object object/, "a Python object in arithmetic dies: it isn't a number") ;
+	ok(! eval { my $x = $pylist <=> $d ; 1 } && $@ =~ /not a number/, "  ... as does <=> on a list") ;
+	ok($d == $d && $d != $e && !($d == 3.5), "  ... and == is still identity") ;
+}
+
 # Namespace import: modules of other languages as Perl packages.
 use Ugly python => [ 'math', 'json', 'conformance' ], lua => { string => 'LuaString' } ;
 ok(math::sqrt(16) == 4, "use Ugly python => 'math': math::sqrt(16)") ;
