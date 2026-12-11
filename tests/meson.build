@@ -133,6 +133,12 @@ if test_plugins.contains('java')
     protocol: 'tap', env: test_env_base, suite: ['jvm'], depends: plugins)
 endif
 
+# Perl's "modules" option, with a module that isn't there.
+if test_plugins.contains('perl5')
+  test('perl5-modules', executable('perl5_modules', 'perl5' / 'modules.c', dependencies: [ugly_dep, libm]),
+    protocol: 'tap', env: test_env_base, suite: ['conformance', 'conformance-perl5'], depends: plugins)
+endif
+
 # The C# plugin's own rules, from C.
 if test_plugins.contains('dotnet')
   test('dotnet-plugin', executable('dotnet_plugin', 'dotnet' / 'plugin.c', dependencies: [ugly_dep]),

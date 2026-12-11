@@ -600,7 +600,7 @@ beforehand:
 | Lua | `path`, `cpath` (`package.path`, `package.cpath`) | `LUA_PATH`, `LUA_CPATH` |
 | Python | `path` (`sys.path`) | `PYTHONPATH` |
 | JS | `path` (module directories) | `UGLY_JS_PATH` |
-| Perl | `path` (`@INC`) | `PERL5LIB` |
+| Perl | `path` (`@INC`); `modules` (required when a runtime starts, as `-M` without the import; one that fails stops the runtime: `UGLY_ERR_NOT_FOUND`) | `PERL5LIB` |
 | Java | `classpath`, `options` (JVM options: `-Xmx512m`, `-Dk=v`...) | `UGLY_JAVA_CLASSPATH`, `CLASSPATH` |
 | C# | `path` (directories of assemblies) | `UGLY_DOTNET_PATH` |
 

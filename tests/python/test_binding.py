@@ -32,7 +32,7 @@ ok(hasattr(ugly, "module") and hasattr(ugly, "eval"), "import ugly in a plain py
 configured = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "configured")
 ugly.configure("lua", path=os.path.join(configured, "?.lua"), cpath=["/configured/?.so"])
 ugly.configure("js", path=[configured])
-ugly.configure("perl5", path=configured)
+ugly.configure("perl5", path=configured, modules=["ugly_configured"])
 
 lua = ugly.module("lua", "conformance")
 ok(isinstance(lua, ugly.Proxy), "ugly.module('lua', ...) gives a Lua module, as a proxy")
@@ -587,8 +587,11 @@ if "js" in built:
 else:
     skip("configure('js', path=...)", "js")
 if "perl5" in built:
+    ok(ugly.eval("perl5", "exists $INC{'ugly_configured.pm'} && ugly_configured::where()") == "configured",
+       "configure('perl5', modules=...): the module is loaded when Perl starts")
     ok(ugly.module("perl5", "ugly_configured").where() == "configured", "configure('perl5', path=...): Perl finds the module")
 else:
+    skip("configure('perl5', modules=...)", "perl5")
     skip("configure('perl5', path=...)", "perl5")
 try:
     ugly.configure("lua", path="/too/late/?.lua")

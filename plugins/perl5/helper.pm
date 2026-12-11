@@ -23,6 +23,14 @@ use overload
 	'ne' => sub { ! Ugly::Core::_same($_[0], $_[1]) },
 	'bool' => sub { 1 },
 	'""' => sub { my $s = Ugly::Core::_str($_[0]) ; defined($s) ? $s : 'Ugly::Proxy(' . ${$_[0]} . ')' },
+	# As a number ($p + 1, $p <=> $q, sprintf '%d'): the number its language
+	# prints it as (a Python Decimal or Fraction, a Java BigInteger), and an
+	# error for any other value, not the 0 its text would silently make.
+	'0+' => sub {
+		my $s = Ugly::Core::_str($_[0]) ;
+		return $s + 0 if defined($s) && $s =~ /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*\z/ ;
+		Carp::croak('Ugly: a foreign value that is not a number used as one' . (defined($s) ? ": $s" : ''))
+	},
 	fallback => 1 ;
 
 # Every other method is the foreign value's (AUTOLOAD), so this package has as
@@ -221,6 +229,9 @@ sub iter {
 
 # The plugin's ugly_to_string, under its eval.
 sub _str { "$_[0]" }
+
+# ugly_configure("perl5", "modules", NAME): required when a runtime starts.
+sub _require { my ($m) = @_ ; (my $f = "$m.pm") =~ s{::}{/}g ; require $f ; 1 }
 
 sub is_error { ref($_[0]) && UNIVERSAL::isa($_[0], 'Ugly::Error') }
 sub is_proxy { ref($_[0]) && UNIVERSAL::isa($_[0], 'Ugly::Proxy') }

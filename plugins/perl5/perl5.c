@@ -2557,8 +2557,36 @@ static ugly_status pl_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
 			av_unshift(inc, 1) ;
 			av_store(inc, 0, newSVpv(ugly_option("perl5", "path", n), 0)) ;
 		}
-		add_runtime(r) ;
-		*native = r ;
+		/* ugly_configure("perl5", "modules", name): required now, in the order given (perl's -M, without the import). */
+		const char *module ;
+		for (n = 0 ; (st == UGLY_OK)&&((module = ugly_option("perl5", "modules", n)) != NULL) ; n++){
+			dSP ;
+			ENTER ;
+			SAVETMPS ;
+			PUSHMARK(SP) ;
+			XPUSHs(sv_2mortal(newSVpv(module, 0))) ;
+			PUTBACK ;
+			int count = call_pv("Ugly::_require", G_SCALAR | G_EVAL) ;
+			SPAGAIN ;
+			SP -= count ;
+			PUTBACK ;
+			if (DIED){
+				char msg[1024] ;
+				snprintf(msg, sizeof(msg), "can't load module %s: %s", module, SvPV_nolen(ERRSV)) ;
+				st = ugly_fail(ctx, rt, UGLY_ERR_NOT_FOUND, "Error", msg) ;
+			}
+			FREETMPS ;
+			LEAVE ;
+		}
+		if (st == UGLY_OK){
+			add_runtime(r) ;
+			*native = r ;
+		}
+		else {
+			perl_destruct(my_perl) ;
+			perl_free(my_perl) ;
+			free(r) ;
+		}
 	}
 	keep_sigfpe(&fpe, 1) ;
 	PERL_SET_CONTEXT(saved_perl_) ;
@@ -2908,7 +2936,7 @@ static const ugly_plugin plugin = {
 	.name = "perl5",
 	.init = pl_init,
 	.rt_new = pl_rt_new,
-	.options = (const char *const []){ "path", NULL },
+	.options = (const char *const []){ "path", "modules", NULL },
 	.rt_attach = pl_rt_attach,
 	.rt_delete = pl_rt_delete,
 	.import = g_import,
