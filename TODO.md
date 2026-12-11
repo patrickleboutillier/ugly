@@ -232,7 +232,7 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Done
 
-Released as 2.2.0 (the first release) through 2.11.0; details in the
+Released as 2.2.0 (the first release) through 2.11.1; details in the
 contract and in the pull requests.
 
 - **Plugin helper directory** (2026-12-11): kept. `init(ctx, dir)` is how
@@ -240,7 +240,7 @@ contract and in the pull requests.
   both beside the plugin; the item predated them. The other plugins have
   no helper files (Perl's `helper.pm` is compiled in, so the binding has
   it too).
-- **Attach tests in C** (2026-12-11), for Lua, Perl, JS, Python and Java
+- **Attach tests in C** (2026-12-11, released as 2.11.1), for Lua, Perl, JS, Python and Java
   (Haskell and .NET attach only as bindings): the 11 conformance groups
   against an interpreter the test makes and attaches to
   (`tests/<lang>/attach.h`, suite `attach`), and `tests/attach.c` for the

@@ -34,7 +34,7 @@ GHC.
 ## Tags
 
 `ghcr.io/patrickleboutillier/ugly` is published with each release, tagged
-with its version (`2.11.0`) and `latest`. 2.8.0 was the first. Master isn't
+with its version (`2.11.1`) and `latest`. 2.8.0 was the first. Master isn't
 published: to try it, [build the image](#building-it) from a clone.
 
 ## The hello programs
@@ -151,7 +151,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/work -w /
 The image is a base like any other:
 
 ```dockerfile
-FROM ghcr.io/patrickleboutillier/ugly:2.11.0
+FROM ghcr.io/patrickleboutillier/ugly:2.11.1
 WORKDIR /app
 COPY . .
 CMD ["python3", "app.py"]
