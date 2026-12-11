@@ -90,7 +90,8 @@ if valgrind.found()
     '--suppressions=' + (meson.project_source_root() / 'tests' / 'valgrind.supp'),
   ]
   # Valgrind runs one thread at a time: rt-race's readers spin, so it runs fewer rounds there.
-  valgrind_env = {'UGLY_TEST_RACE_ROUNDS': '200'}
+  # And the attach tests' host doesn't finalize its Python: CPython 3.12's Py_FinalizeEx leaks blocks of its own.
+  valgrind_env = {'UGLY_TEST_RACE_ROUNDS': '200', 'UGLY_TEST_KEEP_PYTHON': '1'}
   add_test_setup('valgrind',
     exe_wrapper: memcheck + ['--track-origins=yes'],
     exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy'],
