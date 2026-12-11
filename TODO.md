@@ -227,10 +227,11 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Done
 
-Released as 2.2.0 (the first release) through 2.11.1; details in the
+Released as 2.2.0 (the first release) through 2.12.0; details in the
 contract and in the pull requests.
 
-- **Perl instances are blessed into their class's package** (2026-12-11):
+- **Perl instances are blessed into their class's package** (2026-12-11,
+  released as 2.12.0 with the next item):
   `ref($obj)` is `java::util::ArrayList` for what its `new` made, and the
   package is an `Ugly::Proxy`. `Class::f($obj)` and `$obj->f` being one
   Perl call, the instance wins; a static is `Class->f($obj)`.
