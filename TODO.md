@@ -16,6 +16,8 @@ In this order:
    works, and from it a smaller Docker image. Done; the image isn't much
    smaller (the build tree is 52 MB of 2.9 GB), but it tests the install.
 
+Released as 2.11.0 (2026-12-11).
+
 Interrupting a call stays under Design questions, with the blocking model:
 nothing asks for it but ugly-repl's Ctrl-C.
 
@@ -236,9 +238,12 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 
 ## Done
 
-Released as 2.2.0 (the first release) through 2.10.0; details in the
+Released as 2.2.0 (the first release) through 2.11.0; details in the
 contract and in the pull requests.
 
+- **The 2026-12-10 next steps** (released as 2.11.0, 2026-12-11): the
+  teardown race (#130), Java's `eval` through JShell (#131), and
+  `meson install` (#132).
 - **The 2026-12-09 next steps** (released as 2.10.0, 2026-12-10): the two
   bugs (Haskell's output on a pipe #125, Java's CALLABLE #126), and Java
   packages and .NET namespaces as modules (#127).
