@@ -1,0 +1,606 @@
+/*
+ * ugly: a bash loadable builtin that calls into any UGLY language.
+ *
+ *     enable -f ./ugly.so ugly
+ *     ugly [-v VAR | -a ARRAY | -A ASSOC] [-m MODULE] [-lnL] LANG CODE [ARG...]
+ *
+ * CODE is evaluated in LANG (py, lua, js, pl, java, cs; or a plugin's own
+ * name). With ARGs, or with -l (stdin's lines, after the ARGs), its value is
+ * called with them, as strings; the value of CODE is then kept, so a loop
+ * compiles it once. With -m, CODE is instead a member of MODULE. With -n,
+ * an argument that reads as a number crosses as one (INT, else DOUBLE); with
+ * -L, the arguments cross as one list.
+ *
+ * The result is printed, or stored in VAR (as printf -v), in ARRAY (from a
+ * sequence or an iterable) or in ASSOC (from a keyed collection). Without
+ * -v/-a/-A, a boolean result is the exit status instead (0 for true), and
+ * nothing is printed. A language's error is printed as
+ * "[python] ValueError: ..." and the status is 2.
+ *
+ * Each language starts on its first use and lives as long as the shell.
+ * A subshell ($(...), a pipeline's stage) is a fork: Python, Lua, JS and
+ * Perl carry on in it, but the JVM, the CLR and GHC's RTS lose their threads,
+ * so they are refused there. Hence -v rather than $(...).
+ *
+ * A prototype (TODO.md, "The bash builtin"): bash is only the host here,
+ * and nothing calls back into it yet. Built when bash's headers for loadable
+ * builtins are installed (bash-builtins), not installed, and tested by
+ * test.sh. Calling it in a loop costs microseconds, where `python3 -c`
+ * costs milliseconds.
+ */
+#include <errno.h>
+#include <float.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "loadables.h"
+#include "arrayfunc.h"
+
+#include "ugly.h"
+
+
+static ugly_ctx *ctx ;
+static pid_t owner ;                  /* the shell that started UGLY */
+static int unforkable ;               /* a JVM, a CLR or GHC's RTS started in it */
+
+static const char *const unforkables[] = { "java", "dotnet", "haskell", NULL } ;
+
+/* What CODE evaluated to, by language, module and code: what loops call. */
+struct cached {
+	char *key ;
+	ugly_handle fn ;
+	struct cached *next ;
+} ;
+static struct cached *cache ;
+
+
+static const char *lang_name(const char *s){
+	static const char *const aliases[][2] = {
+		{ "py", "python" }, { "python3", "python" }, { "pl", "perl5" }, { "perl", "perl5" },
+		{ "cs", "dotnet" }, { "csharp", "dotnet" }, { "hs", "haskell" }, { "javascript", "js" },
+		{ NULL, NULL }
+	} ;
+	for (int i = 0 ; aliases[i][0] != NULL ; i++){
+		if (strcmp(s, aliases[i][0]) == 0){
+			return aliases[i][1] ;
+		}
+	}
+	return s ;
+}
+
+
+static int is_unforkable(const char *lang){
+	for (int i = 0 ; unforkables[i] != NULL ; i++){
+		if (strcmp(lang, unforkables[i]) == 0){
+			return 1 ;
+		}
+	}
+	return 0 ;
+}
+
+
+static void teardown(void){
+	if (ctx == NULL){
+		return ;
+	}
+	/* A subshell exiting: a VM that lost its threads can't be shut down. */
+	if ((getpid() != owner)&&(unforkable)){
+		return ;
+	}
+	while (cache != NULL){
+		struct cached *c = cache ;
+		cache = c->next ;
+		ugly_release(ctx, c->fn) ;
+		free(c->key) ;
+		free(c) ;
+	}
+	ugly_ctx_delete(ctx) ;     /* deletes the runtimes ugly_rt_get made */
+	ctx = NULL ;
+}
+
+
+static int report(const char *what){
+	const ugly_error *e = ugly_last_error(ctx) ;
+	if (e == NULL){
+		builtin_error("%s failed", what) ;
+	}
+	else if (strcmp(ugly_error_language(e), "core") == 0){
+		builtin_error("%s: %s", what, ugly_error_message(e)) ;
+	}
+	else if (*ugly_error_type(e) == '\0'){
+		builtin_error("[%s] %s", ugly_error_language(e), ugly_error_message(e)) ;
+	}
+	else {
+		builtin_error("[%s] %s: %s", ugly_error_language(e), ugly_error_type(e), ugly_error_message(e)) ;
+	}
+	return 2 ;
+}
+
+
+/* Appends to a growing buffer. */
+struct buf {
+	char *p ;
+	size_t len, cap ;
+} ;
+
+static void put(struct buf *b, const char *s, size_t n){
+	if (b->len + n + 1 > b->cap){
+		b->cap = (b->len + n + 1) * 2 ;
+		b->p = xrealloc(b->p, b->cap) ;
+	}
+	memcpy(b->p + b->len, s, n) ;
+	b->len += n ;
+	b->p[b->len] = '\0' ;
+}
+
+
+/* The shortest text that reads back as d. */
+static void put_double(struct buf *b, double d){
+	char s[64] ;
+	if (isnan(d) || isinf(d)){
+		snprintf(s, sizeof(s), "%s", isnan(d) ? "nan" : (d > 0 ? "inf" : "-inf")) ;
+	}
+	else {
+		for (int prec = 1 ; prec <= DBL_DECIMAL_DIG ; prec++){
+			snprintf(s, sizeof(s), "%.*g", prec, d) ;
+			if (strtod(s, NULL) == d){
+				break ;
+			}
+		}
+	}
+	put(b, s, strlen(s)) ;
+}
+
+
+/* A value as bash text: a handle is its language's stringification. A NUL ends it, as it would in bash. */
+static ugly_status text_of(ugly_val *v, struct buf *b){
+	char s[32] ;
+	b->len = 0 ;
+	put(b, "", 0) ;
+	switch (v->kind){
+	case UGLY_NULL:
+		return UGLY_OK ;
+	case UGLY_BOOL:
+		put(b, v->as.b ? "1" : "0", 1) ;
+		return UGLY_OK ;
+	case UGLY_INT:
+		snprintf(s, sizeof(s), "%lld", (long long)v->as.i) ;
+		put(b, s, strlen(s)) ;
+		return UGLY_OK ;
+	case UGLY_DOUBLE:
+		put_double(b, v->as.d) ;
+		return UGLY_OK ;
+	case UGLY_STRING:
+		put(b, v->as.str.ptr, strnlen(v->as.str.ptr, v->as.str.len)) ;
+		return UGLY_OK ;
+	case UGLY_BYTES:
+		put(b, (const char *)v->as.bytes.ptr, strnlen((const char *)v->as.bytes.ptr, v->as.bytes.len)) ;
+		return UGLY_OK ;
+	case UGLY_HANDLE: {
+		ugly_val t ;
+		ugly_status st = ugly_to_string(ctx, v->as.h, &t) ;
+		if (st == UGLY_OK){
+			st = text_of(&t, b) ;
+			ugly_val_release(ctx, &t) ;
+		}
+		return st ;
+	}
+	default:
+		return UGLY_ERR_TYPE ;
+	}
+}
+
+
+/* Every value of a sequence (by index) or an iterable (its own loop), as text, into array var. */
+static int store_array(SHELL_VAR *var, ugly_handle h){
+	uint32_t traits ;
+	ugly_val tname, item ;
+	struct buf b = { 0 } ;
+	ugly_status st = ugly_describe(ctx, h, &traits, &tname) ;
+	if (st != UGLY_OK){
+		return report("-a") ;
+	}
+	ugly_val_release(ctx, &tname) ;
+	int rc = EXECUTION_SUCCESS ;
+	if (traits & UGLY_TRAIT_ELEMENTS){
+		int64_t n ;
+		st = ugly_length(ctx, h, &n) ;
+		for (int64_t i = 0 ; (st == UGLY_OK)&&(i < n) ; i++){
+			st = ugly_get_index(ctx, h, i, UGLY_ANY, &item) ;
+			if (st == UGLY_OK){
+				st = text_of(&item, &b) ;
+				ugly_val_release(ctx, &item) ;
+			}
+			if (st == UGLY_OK){
+				bind_array_element(var, i, b.p, 0) ;
+			}
+		}
+	}
+	else if (traits & UGLY_TRAIT_ITERABLE){
+		ugly_handle it ;
+		st = ugly_iter(ctx, h, &it) ;
+		for (arrayind_t i = 0 ; st == UGLY_OK ; i++){
+			size_t got ;
+			st = ugly_next(ctx, it, UGLY_ANY, &item, 1, &got) ;
+			if ((st != UGLY_OK)||(got == 0)){
+				break ;
+			}
+			st = text_of(&item, &b) ;
+			ugly_val_release(ctx, &item) ;
+			if (st == UGLY_OK){
+				bind_array_element(var, i, b.p, 0) ;
+			}
+		}
+		if (st != UGLY_OK){
+			rc = report("-a") ;
+		}
+		ugly_release(ctx, it) ;
+		free(b.p) ;
+		return rc ;
+	}
+	else {
+		builtin_error("-a: the result is not a sequence") ;
+		free(b.p) ;
+		return 2 ;
+	}
+	if (st != UGLY_OK){
+		rc = report("-a") ;
+	}
+	free(b.p) ;
+	return rc ;
+}
+
+
+/* Every entry of a keyed collection, as text, into associative array var. */
+static int store_assoc(SHELL_VAR *var, ugly_handle h){
+	ugly_handle keys ;
+	ugly_val k, v ;
+	struct buf kb = { 0 }, vb = { 0 } ;
+	ugly_status st = ugly_entry_keys(ctx, h, &keys) ;
+	if (st != UGLY_OK){
+		return report("-A") ;
+	}
+	for (;;){
+		size_t got ;
+		st = ugly_next(ctx, keys, UGLY_ANY, &k, 1, &got) ;
+		if ((st != UGLY_OK)||(got == 0)){
+			break ;
+		}
+		st = ugly_get_entry(ctx, h, k, UGLY_ANY, &v) ;
+		if (st == UGLY_OK){
+			st = text_of(&k, &kb) ;
+			if (st == UGLY_OK){
+				st = text_of(&v, &vb) ;
+			}
+			ugly_val_release(ctx, &v) ;
+		}
+		ugly_val_release(ctx, &k) ;
+		if (st != UGLY_OK){
+			break ;
+		}
+		bind_assoc_variable(var, var->name, savestring(kb.p), vb.p, 0) ;
+	}
+	ugly_release(ctx, keys) ;
+	free(kb.p) ;
+	free(vb.p) ;
+	return (st == UGLY_OK) ? EXECUTION_SUCCESS : report("-A") ;
+}
+
+
+/* An array variable, emptied: kind 1 indexed, 3 associative (find_or_make_array_variable's flags). */
+static SHELL_VAR *array_var(char *name, int kind){
+	if (! legal_identifier(name)){
+		sh_invalidid(name) ;
+		return NULL ;
+	}
+	SHELL_VAR *var = find_or_make_array_variable(name, kind) ;
+	if (var == NULL){
+		return NULL ;
+	}
+	if (readonly_p(var) || noassign_p(var)){
+		if (readonly_p(var)){
+			err_readonly(name) ;
+		}
+		return NULL ;
+	}
+	if ((kind & 2) ? ! assoc_p(var) : ! array_p(var)){
+		builtin_error("%s: not an %s array", name, (kind & 2) ? "associative" : "indexed") ;
+		return NULL ;
+	}
+	VUNSETATTR(var, att_invisible) ;
+	if (kind & 2){
+		assoc_flush(assoc_cell(var)) ;
+	}
+	else {
+		array_flush(array_cell(var)) ;
+	}
+	return var ;
+}
+
+
+/* Stdin, all of it, as lines (without their newlines). */
+static int read_lines(char ***lines, size_t *n){
+	struct buf b = { 0 } ;
+	char chunk[65536] ;
+	for (;;){
+		ssize_t got = read(0, chunk, sizeof(chunk)) ;
+		if (got < 0){
+			if (errno == EINTR){
+				QUIT ;
+				continue ;
+			}
+			builtin_error("stdin: %s", strerror(errno)) ;
+			free(b.p) ;
+			return 0 ;
+		}
+		if (got == 0){
+			break ;
+		}
+		put(&b, chunk, (size_t)got) ;
+	}
+	*lines = NULL ;
+	*n = 0 ;
+	size_t cap = 0 ;
+	for (size_t at = 0 ; at < b.len ; ){
+		char *nl = memchr(b.p + at, '\n', b.len - at) ;
+		size_t end = (nl != NULL) ? (size_t)(nl - b.p) : b.len ;
+		if (*n == cap){
+			cap = cap ? cap * 2 : 64 ;
+			*lines = xrealloc(*lines, cap * sizeof(char *)) ;
+		}
+		(*lines)[(*n)++] = substring(b.p, at, end) ;
+		at = end + 1 ;
+	}
+	free(b.p) ;
+	return 1 ;
+}
+
+
+/* The value of CODE in rt (or MODULE's member CODE), kept for the next call when 'keep'. */
+static ugly_status value_of(ugly_rt *rt, const char *lang, const char *module, const char *code, int keep,
+		ugly_val *out){
+	size_t klen = strlen(lang) + (module ? strlen(module) : 0) + strlen(code) + 3 ;
+	char *key = xmalloc(klen) ;
+	snprintf(key, klen, "%s%c%s%c%s", lang, 1, module ? module : "", 1, code) ;
+	if (keep){
+		for (struct cached *c = cache ; c != NULL ; c = c->next){
+			if (strcmp(c->key, key) == 0){
+				free(key) ;
+				*out = ugly_hval(c->fn) ;
+				return ugly_dup(ctx, c->fn, &out->as.h) ;
+			}
+		}
+	}
+	ugly_status st ;
+	if (module != NULL){
+		ugly_handle m ;
+		st = ugly_rt_import(ctx, rt, module, &m) ;
+		if (st == UGLY_OK){
+			st = ugly_get_member(ctx, m, code, UGLY_ANY, out) ;
+			ugly_release(ctx, m) ;
+		}
+	}
+	else {
+		st = ugly_rt_eval(ctx, rt, code, strlen(code), UGLY_ANY, out) ;
+	}
+	if ((st == UGLY_OK)&&(keep)&&(out->kind == UGLY_HANDLE)){
+		struct cached *c = xmalloc(sizeof(*c)) ;
+		c->key = key ;
+		if (ugly_dup(ctx, out->as.h, &c->fn) == UGLY_OK){
+			c->next = cache ;
+			cache = c ;
+			return UGLY_OK ;
+		}
+		free(c) ;
+	}
+	free(key) ;
+	return st ;
+}
+
+
+/* s as a number, if all of it reads as one (-n); else a string. */
+static ugly_val arg_of(const char *s, int numbers){
+	if (numbers && (*s != '\0')){
+		char *end ;
+		errno = 0 ;
+		long long i = strtoll(s, &end, 10) ;
+		if ((*end == '\0')&&(errno == 0)){
+			return ugly_int(i) ;
+		}
+		double d = strtod(s, &end) ;
+		if ((*end == '\0')&&(end != s)){
+			return ugly_double(d) ;
+		}
+	}
+	return ugly_str(s, strlen(s)) ;
+}
+
+
+static int ugly_builtin(WORD_LIST *list){
+	char *var = NULL, *module = NULL ;
+	int mode = 0, from_stdin = 0, numbers = 0, as_list = 0, opt ;
+
+	reset_internal_getopt() ;
+	while ((opt = internal_getopt(list, "v:a:A:m:lnL")) != -1){
+		switch (opt){
+		case 'v':
+		case 'a':
+		case 'A':
+			mode = opt ;
+			var = list_optarg ;
+			break ;
+		case 'm':
+			module = list_optarg ;
+			break ;
+		case 'l':
+			from_stdin = 1 ;
+			break ;
+		case 'n':
+			numbers = 1 ;
+			break ;
+		case 'L':
+			as_list = 1 ;
+			break ;
+		CASE_HELPOPT ;
+		default:
+			builtin_usage() ;
+			return EX_USAGE ;
+		}
+	}
+	list = loptend ;
+	if ((list == NULL)||(list->next == NULL)){
+		builtin_usage() ;
+		return EX_USAGE ;
+	}
+	if ((mode == 'v')&&(! legal_identifier(var))&&(! valid_array_reference(var, 0))){
+		sh_invalidid(var) ;
+		return EXECUTION_FAILURE ;
+	}
+	const char *lang = lang_name(list->word->word) ;
+	const char *code = list->next->word->word ;
+	WORD_LIST *rest = list->next->next ;
+
+	if (ctx == NULL){
+		if (ugly_ctx_new(&ctx) != UGLY_OK){
+			builtin_error("can't start UGLY") ;
+			return 2 ;
+		}
+		owner = getpid() ;
+		atexit(teardown) ;
+	}
+	if ((getpid() != owner)&&(is_unforkable(lang))){
+		builtin_error("%s: not in a subshell (the shell forked it; use -v in the shell itself)", lang) ;
+		return 2 ;
+	}
+
+	ugly_rt *rt ;
+	if (ugly_rt_get(ctx, lang, &rt) != UGLY_OK){
+		return report(lang) ;
+	}
+	if (is_unforkable(lang)){
+		unforkable = 1 ;
+	}
+
+	/* The arguments: the words after CODE, then stdin's lines. */
+	char **lines = NULL ;
+	size_t nlines = 0, nargs = 0 ;
+	if (from_stdin && ! read_lines(&lines, &nlines)){
+		return 2 ;
+	}
+	int call = (rest != NULL)||from_stdin||as_list ;
+	for (WORD_LIST *w = rest ; w != NULL ; w = w->next){
+		nargs++ ;
+	}
+	ugly_val *args = xmalloc((nargs + nlines + 1) * sizeof(ugly_val)) ;
+	size_t i = 0 ;
+	for (WORD_LIST *w = rest ; w != NULL ; w = w->next){
+		args[i++] = arg_of(w->word->word, numbers) ;
+	}
+	for (size_t j = 0 ; j < nlines ; j++){
+		args[i++] = arg_of(lines[j], numbers) ;
+	}
+	ugly_handle list_arg = UGLY_NO_HANDLE ;
+	if (as_list){
+		if (ugly_list_new(ctx, args, i, &list_arg) != UGLY_OK){
+			free(args) ;
+			return report("-L") ;
+		}
+		args[0] = ugly_hval(list_arg) ;
+		i = 1 ;
+	}
+
+	ugly_val out = ugly_null() ;
+	int rc = EXECUTION_SUCCESS ;
+	ugly_status st = value_of(rt, lang, module, code, call, &out) ;
+	if (st != UGLY_OK){
+		rc = report(code) ;
+	}
+	else if (call){
+		ugly_val fn = out ;
+		if (fn.kind != UGLY_HANDLE){
+			builtin_error("%s: not something to call", code) ;
+			rc = 2 ;
+		}
+		else if (ugly_call(ctx, fn.as.h, args, i, UGLY_ANY, &out) != UGLY_OK){
+			rc = report(code) ;
+		}
+		ugly_val_release(ctx, &fn) ;
+	}
+	ugly_release(ctx, list_arg) ;
+	for (size_t j = 0 ; j < nlines ; j++){
+		free(lines[j]) ;
+	}
+	free(lines) ;
+	free(args) ;
+	if (rc != EXECUTION_SUCCESS){
+		return rc ;
+	}
+
+	struct buf b = { 0 } ;
+	if ((mode == 'a')||(mode == 'A')){
+		SHELL_VAR *v = array_var(var, (mode == 'a') ? 1 : 3) ;
+		if (v == NULL){
+			rc = EXECUTION_FAILURE ;
+		}
+		else if (out.kind != UGLY_HANDLE){
+			builtin_error("-%c: the result is not a collection", mode) ;
+			rc = 2 ;
+		}
+		else {
+			rc = (mode == 'a') ? store_array(v, out.as.h) : store_assoc(v, out.as.h) ;
+		}
+	}
+	else if ((mode == 0)&&(out.kind == UGLY_BOOL)){
+		rc = out.as.b ? EXECUTION_SUCCESS : EXECUTION_FAILURE ;
+	}
+	else if (text_of(&out, &b) != UGLY_OK){
+		rc = report("the result") ;
+	}
+	else if (mode == 'v'){
+		if (builtin_bind_variable(var, b.p, 0) == NULL){
+			rc = EXECUTION_FAILURE ;
+		}
+	}
+	else if (out.kind != UGLY_NULL){
+		printf("%s\n", b.p) ;
+		fflush(stdout) ;
+	}
+	free(b.p) ;
+	ugly_val_release(ctx, &out) ;
+	return rc ;
+}
+
+
+static char *ugly_doc[] = {
+	"Call into another language (UGLY).",
+	"",
+	"Evaluates CODE in LANG (py, lua, js, pl, java, cs, or a plugin's name).",
+	"With ARGs, or -l or -L, CODE's value is called with them, as strings,",
+	"and is kept for the next call. The result is printed, or:",
+	"",
+	"Options:",
+	"  -v VAR     stored in VAR",
+	"  -a ARRAY   stored in indexed ARRAY, from a sequence or an iterable",
+	"  -A ASSOC   stored in associative ASSOC, from a keyed collection",
+	"  -m MODULE  CODE is a member of MODULE, not code",
+	"  -l         stdin's lines are more arguments",
+	"  -n         an argument that reads as a number is one",
+	"  -L         the arguments are passed as one list",
+	"",
+	"Exit Status:",
+	"0 on success, 2 on an error (printed as [lang] Type: message), and",
+	"without -v/-a/-A, a boolean result's truth: 0 for true, 1 for false.",
+	NULL
+} ;
+
+struct builtin ugly_struct = {
+	"ugly",
+	ugly_builtin,
+	BUILTIN_ENABLED,
+	ugly_doc,
+	"ugly [-v var | -a array | -A assoc] [-m module] [-lnL] lang code [arg ...]",
+	0
+} ;
