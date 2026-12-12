@@ -61,3 +61,6 @@ if haproxy.found() and test_plugins.contains('python')
     endforeach
   endif
 endif
+
+# The bash builtin: bash calls into any language (examples/bash/).
+subdir('bash')

@@ -52,6 +52,22 @@ already written in Python. HAProxy works, in both of its Lua modes
   than 5.3 was (no integers, `lua_pcall` and registry differences,
   `luaL_setfuncs`), but it reaches the most embedded Luas. One Lua per
   process: it would be another `-Dlua_version`, and another binding.
+- [ ] **The bash builtin** (prototype, [examples/bash/](examples/bash/),
+  2026-12-12): `enable -f ugly.so ugly`, then `ugly [-v VAR | -a ARRAY | -A
+  ASSOC] [-m MODULE] [-lnL] LANG CODE [ARG...]`. CODE's value is called
+  with the arguments, and kept for the next call; `-l` adds stdin's lines,
+  `-n` makes numbers numbers, and `-L` passes one list, so
+  `grep ... | ugly -lnL py sum` sums. A boolean result is the exit status.
+  About 9 µs a call against about 11 ms for `python3 -c`. A subshell is a
+  fork: Python, Lua, JS and Perl carry on in it, while the JVM, the CLR and
+  GHC are refused there, and a subshell doesn't shut them down at its exit.
+  Still to decide or do:
+  - Calls back into bash: a bash plugin in attach mode (variables as
+    members of its globals, functions as callables). What a bash function
+    returns to its caller is the question: its status, `$REPLY`, or its
+    output, which only a fork or a redirect to a pipe captures.
+  - Installing it (Debian's loadables live in `/usr/lib/bash`), in the
+    Docker image too, and a user guide.
 
 ## Design questions (2026-11-27)
 

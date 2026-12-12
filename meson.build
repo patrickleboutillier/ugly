@@ -75,7 +75,10 @@ subdir('examples')
 # --no-suite clr (an explicit --suite overrides the setup's exclusions, and
 # Haskell's pairs with Java and C# are in 'ghc' too). The RTS's scheduler
 # synchronizes in ways helgrind doesn't model, so 'ghc' is left out of
-# helgrind.
+# helgrind. Suite 'bash' (the bash builtin's test) is left out of all three:
+# its script runs sed, mktemp and the like, which valgrind traces and which
+# leak on their own, bash's parser leaks, and a subshell's CPython leaks the
+# locks it replaces after a fork.
 valgrind = find_program('valgrind', required: false)
 if valgrind.found()
   # --trace-children: a test whose program ghc builds runs through env
@@ -94,13 +97,13 @@ if valgrind.found()
   valgrind_env = {'UGLY_TEST_RACE_ROUNDS': '200', 'UGLY_TEST_KEEP_PYTHON': '1'}
   add_test_setup('valgrind',
     exe_wrapper: memcheck + ['--track-origins=yes'],
-    exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy'],
+    exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy', 'bash'],
     timeout_multiplier: 10,
     env: valgrind_env,
   )
   add_test_setup('valgrindghc',
     exe_wrapper: memcheck,
-    exclude_suites: ['jvm', 'clr', 'haproxy'],
+    exclude_suites: ['jvm', 'clr', 'haproxy', 'bash'],
     timeout_multiplier: 10,
     env: valgrind_env,
   )
@@ -108,7 +111,7 @@ if valgrind.found()
   add_test_setup('helgrind',
     exe_wrapper: [valgrind, '--tool=helgrind', '--error-exitcode=99', '--num-callers=30',
       '--suppressions=' + (meson.project_source_root() / 'tests' / 'helgrind.supp')],
-    exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy'],
+    exclude_suites: ['jvm', 'clr', 'ghc', 'haproxy', 'bash'],
     timeout_multiplier: 10,
     env: valgrind_env,
   )
