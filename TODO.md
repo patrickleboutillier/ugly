@@ -83,6 +83,41 @@ already written in Python. HAProxy works, in both of its Lua modes
     which no binding asks for; `bash.f(...)` raises on 1.
   - Installing it (Debian's loadables live in `/usr/lib/bash`), in the
     Docker image too, a user guide, and whether it becomes `plugins/bash/`.
+  - `-L` makes a core list, which Python sees as a proxy:
+    `seq 1 10 | ugly -lnL py print` prints `<ugly.Proxy list>` (it iterates,
+    sums and sorts, but has no text). Build the target language's own list
+    instead, by eval of its empty one and `ugly_splice` (`[]` in Python, JS
+    and Perl, `{}` in Lua, an `ArrayList` in Java; a core list for C# and
+    Haskell, which have no eval).
+  - `@name` arguments: a bash function as the argument, so C# and Haskell
+    get one without another language between (`ugly -m conformance cs
+    call_twice @double 5`). Behind a flag, so a literal `@x` stays a string.
+  - `-H HINT`: call options' hint, to pick a Haskell instantiation or a Java
+    overload (`ugly_call_opts`).
+  - Haskell from the shell (2026-12-12): `seq 1 10 | ugly -lnL hs sum` can't
+    work, as Haskell has no eval, and `-m` reaches only a module library's
+    functions (`-m Stats hs total` works, with the module built by hand).
+    Three pieces, all for the Haskell plugin rather than the builtin:
+    - **Rank instantiations by a foreign list's elements when they tie.**
+      A list from bash or Python is a handle, matched by type alone, so
+      every `Num a`/`Ord a` instance of `sum`, `sort`, `maximum`, `nub`
+      ties and the call is refused (Python's `P.sum([1, 2, 3])` too). Ints
+      would rank as `Int`, a mix with a float as `Double`, strings as
+      `Text`; the elements are converted anyway, and no Haskell runs early.
+      Changes how the plugin picks: for the author to agree.
+    - **A curated `Prelude` module library**, built and installed with the
+      plugin and on its default module path: about 40 functions
+      specialized to lists (`sum`, `product`, `maximum`, `sort`, `nub`,
+      `words`, `lines`, `map`, `filter`, `show`, `read`...), since
+      `Foldable t` is higher-kinded and the export splice refuses it. A
+      spike of 16 compiled in under a second (190 KB); `words`, `length`,
+      `show` and `map(bash.double, ...)` worked, the rest tied (above).
+    - **`eval` by compiling**, as ugly-repl's Haskell lines do: the code in
+      a small module, built with `ghc`, loaded, and cached on disk by its
+      hash, so `ugly hs 'sum . map read . lines'` composes, and a script's
+      second run is instant. Defaulting as in a module (`Integer`), or an
+      annotation. Needs `ghc` where it runs, as module libraries do. A
+      pipeline `x . y . z` needs this: `-m` calls one function.
 
 ## Design questions (2026-11-27)
 
