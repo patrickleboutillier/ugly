@@ -55,7 +55,9 @@ already written in Python. HAProxy works, in both of its Lua modes
 - [ ] **The bash builtin** (prototype, [examples/bash/](examples/bash/),
   2026-12-12): `enable -f ugly.so ugly`, then `ugly [-v VAR | -a ARRAY | -A
   ASSOC] [-m MODULE] [-lnL] LANG CODE [ARG...]`. CODE's value is called
-  with the arguments, and kept for the next call; `-l` adds stdin's lines,
+  with the arguments (an expression's value, a lambda, is kept for the next
+  call, up to 64 of them; a name is looked up each time, as it can be
+  defined again); `-l` adds stdin's lines,
   `-n` makes numbers numbers, and `-L` passes one list, so
   `grep ... | ugly -lnL py sum` sums. A boolean result is the exit status.
   About 9 µs a call against about 11 ms for `python3 -c`. A subshell is a
@@ -75,7 +77,25 @@ already written in Python. HAProxy works, in both of its Lua modes
   and Perl through `bash`, Java too (`bash.invoke("f", ...)`, declared in
   JShell, as Java has no globals), and
   C# and Haskell (no eval, so no code of theirs from the builtin) given a
-  bash function. Still to decide or do:
+  bash function. Ctrl-C stops Python's and Perl's code (their own SIGINT
+  handler, captured at first use, is in place while the builtin is in
+  their code, and the shell's the rest of the time, shell code they call
+  included), then reaches the shell. Still to decide or do:
+  - Ctrl-C for the other languages: Lua, JS, Java, C# and Haskell have no
+    handler to borrow, so a loop of theirs runs to its end before the shell
+    acts on the signal (and Python's is only checked once control is back in
+    Python, when it has called one of them). It needs an interrupt in the
+    plugin contract (`lua_sethook`, QuickJS's interrupt handler, a thread
+    interrupt for the VMs): a contract change, for the author to decide.
+  - From the 2026-12-13 review, not fixed: the subshell check only knows
+    the VMs the builtin started (not one Python started with
+    `ugly.runtime("java")`); a function that prints then fails loses what
+    it printed (`status` carries only the number); a sparse array is 6 long
+    by index and 2 by iteration; `-n` makes an integer past 64 bits a
+    float; `$1`, `$@` and `$?` are reached only by eval; nothing tests an
+    interactive shell (job control, readline) with a JVM or a CLR loaded,
+    bash 5.2 or 5.3, or the plugin's splice, set-index, delete and member
+    names (the conformance suite can't attach to a shell).
   - Passing a foreign value through bash: it arrives as its text. A token
     the builtin would take back (`ugly py f "$obj"`) would make handles
     round-trip.

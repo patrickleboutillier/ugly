@@ -6,8 +6,10 @@
  *
  * CODE is evaluated in LANG (py, lua, js, pl, java, cs; or a plugin's own
  * name). With ARGs, or with -l (stdin's lines, after the ARGs), its value is
- * called with them, as strings; the value of CODE is then kept, so a loop
- * compiles it once. With -m, CODE is instead a member of MODULE. With -n,
+ * called with them, as strings; the value of an expression (a lambda) is
+ * then kept, so a loop compiles it once, while a name (f, obj.method) is
+ * looked up at each call, as it may be defined again. With -m, CODE is
+ * instead a member of MODULE. With -n,
  * an argument that reads as a number crosses as one (INT, else DOUBLE); with
  * -L, the arguments cross as one list.
  *
@@ -28,6 +30,12 @@
  * and sets, in this shell. Python's and Perl's output is unbuffered, as a
  * command's would be, so it comes in order with the shell's.
  *
+ * Ctrl-C interrupts Python's and Perl's code (KeyboardInterrupt, a die),
+ * then reaches the shell as it would have: each language's own SIGINT
+ * handler is in place while the builtin is in its code, and the shell's the
+ * rest of the time. The other languages have no handler to put in: the
+ * shell gets the signal as before, and acts on it once the call returns.
+ *
  * A prototype (TODO.md, "The bash builtin"). Built when bash's headers for
  * loadable builtins are installed (bash-builtins), not installed, and
  * tested by test.sh. Calling it in a loop costs microseconds, where
@@ -36,6 +44,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <float.h>
+#include <signal.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,13 +69,41 @@ static size_t ndefined ;
 static const char *const unforkables[] = { "java", "dotnet", "haskell", NULL } ;
 static pid_t started_in[3] ;
 
-/* What CODE evaluated to, by language, module and code: what loops call. */
+/*
+ * What CODE evaluated to, by language, module and code: what loops call.
+ * The most recently used first, and no more than CACHE_MAX: a loop that
+ * writes a shell variable into CODE makes a new one at each turn.
+ */
+#define CACHE_MAX 64
 struct cached {
 	char *key ;
 	ugly_handle fn ;
 	struct cached *next ;
 } ;
 static struct cached *cache ;
+
+/*
+ * SIGINT while in a language's code. A language whose handler interrupts
+ * its code (Python's, Perl's) has it captured at its first use (sigint_of)
+ * and put back for the shell's; around each use of the language, this
+ * handler goes in, which notes the signal and passes it to the language's.
+ * The shell's goes back in after, and gets the signal then (raise). Code
+ * the language calls in the shell runs with the shell's (bash_sigint).
+ */
+static struct { const char *lang ; const char *code ; int have ; struct sigaction act ; } interruptible[] = {
+	{ .lang = "python", .code = "__import__('signal').signal(2, __import__('signal').default_int_handler) and None" },
+	{ .lang = "perl5", .code = "$SIG{INT} = sub { die \"Interrupted\\n\" }; undef" },
+	{ .lang = NULL }
+} ;
+static const struct sigaction *volatile lang_sigint ;    /* the language's whose code runs */
+static volatile sig_atomic_t interrupted ;
+
+/* One call of the builtin: what it changed, to put back. */
+struct frame {
+	int swapped ;
+	struct sigaction shell_act ;
+	const struct sigaction *outer_lang, *outer_shell ;
+} ;
 
 
 static const char *lang_name(const char *s){
@@ -133,6 +170,87 @@ static void teardown(void){
 }
 
 
+static void on_sigint(int sig, siginfo_t *info, void *uc){
+	const struct sigaction *a = lang_sigint ;
+	interrupted = 1 ;
+	if (a == NULL){
+		return ;
+	}
+	if (a->sa_flags & SA_SIGINFO){
+		a->sa_sigaction(sig, info, uc) ;
+	}
+	else {
+		a->sa_handler(sig) ;
+	}
+}
+
+
+/* A language's first use: its handler, taken by running 'code' in it, and the shell's put back. */
+static void sigint_of(const char *lang, ugly_rt *rt){
+	for (int i = 0 ; interruptible[i].lang != NULL ; i++){
+		if (strcmp(lang, interruptible[i].lang) != 0){
+			continue ;
+		}
+		struct sigaction shell_act, theirs ;
+		ugly_val v ;
+		sigaction(SIGINT, NULL, &shell_act) ;
+		if (ugly_rt_eval(ctx, rt, interruptible[i].code, strlen(interruptible[i].code), UGLY_ANY, &v) == UGLY_OK){
+			ugly_val_release(ctx, &v) ;
+			sigaction(SIGINT, NULL, &theirs) ;
+			if ((theirs.sa_handler != SIG_DFL)&&(theirs.sa_handler != SIG_IGN)
+					&&(theirs.sa_handler != shell_act.sa_handler)){
+				interruptible[i].act = theirs ;
+				interruptible[i].have = 1 ;
+			}
+		}
+		sigaction(SIGINT, &shell_act, NULL) ;
+	}
+}
+
+
+/* Into lang's code: its SIGINT, unless the shell ignores the signal or the language has none. */
+static void enter_language(struct frame *f, const char *lang){
+	for (int i = 0 ; interruptible[i].lang != NULL ; i++){
+		if ((strcmp(lang, interruptible[i].lang) != 0)|| ! interruptible[i].have){
+			continue ;
+		}
+		sigaction(SIGINT, NULL, &f->shell_act) ;
+		if (f->shell_act.sa_handler == SIG_IGN){
+			return ;
+		}
+		struct sigaction ours ;
+		memset(&ours, 0, sizeof(ours)) ;
+		ours.sa_sigaction = on_sigint ;
+		ours.sa_flags = SA_SIGINFO ;     /* no SA_RESTART: a sleep ends */
+		sigemptyset(&ours.sa_mask) ;
+		f->outer_lang = lang_sigint ;
+		f->outer_shell = bash_sigint ;
+		lang_sigint = &interruptible[i].act ;
+		bash_sigint = &f->shell_act ;
+		sigaction(SIGINT, &ours, NULL) ;
+		f->swapped = 1 ;
+	}
+}
+
+
+/* Back in the shell: its SIGINT, and the signal that came meanwhile. Returns whether one did. */
+static int leave_language(struct frame *f){
+	if (! f->swapped){
+		return 0 ;
+	}
+	sigaction(SIGINT, &f->shell_act, NULL) ;
+	lang_sigint = f->outer_lang ;
+	bash_sigint = f->outer_shell ;
+	f->swapped = 0 ;
+	if (! interrupted){
+		return 0 ;
+	}
+	interrupted = 0 ;
+	raise(SIGINT) ;     /* the shell's own handler, or the default: the shell dies of it, as it would have */
+	return 1 ;
+}
+
+
 /*
  * builtin_error, with the line the builtin was called from. Not bash's own:
  * after a function that ended in `return', which longjmps out of bash's
@@ -159,8 +277,8 @@ static void say(const char *fmt, ...){
 
 static int report(const char *what){
 	const ugly_error *e = ugly_last_error(ctx) ;
-	if (bash_exiting()){
-		return 2 ;     /* the shell exits as it was told to, quietly, once back in its frame */
+	if (bash_exiting()||interrupted){
+		return 2 ;     /* the shell exits as it was told to, or takes its SIGINT, quietly, once back in its frame */
 	}
 	if (e == NULL){
 		say("%s failed", what) ;
@@ -253,15 +371,10 @@ static ugly_status text_of(ugly_val *v, struct buf *b){
 
 
 /* Every value of a sequence (by index) or an iterable (its own loop), as text, into array var. */
-static int store_array(SHELL_VAR *var, ugly_handle h){
-	uint32_t traits ;
-	ugly_val tname, item ;
+static int store_array(SHELL_VAR *var, ugly_handle h, uint32_t traits){
+	ugly_val item ;
 	struct buf b = { 0 } ;
-	ugly_status st = ugly_describe(ctx, h, &traits, &tname) ;
-	if (st != UGLY_OK){
-		return report("-a") ;
-	}
-	ugly_val_release(ctx, &tname) ;
+	ugly_status st ;
 	int rc = EXECUTION_SUCCESS ;
 	if (traits & UGLY_TRAIT_ELEMENTS){
 		int64_t n ;
@@ -277,7 +390,7 @@ static int store_array(SHELL_VAR *var, ugly_handle h){
 			}
 		}
 	}
-	else if (traits & UGLY_TRAIT_ITERABLE){
+	else {
 		ugly_handle it ;
 		st = ugly_iter(ctx, h, &it) ;
 		for (arrayind_t i = 0 ; st == UGLY_OK ; i++){
@@ -298,11 +411,6 @@ static int store_array(SHELL_VAR *var, ugly_handle h){
 		ugly_release(ctx, it) ;
 		free(b.p) ;
 		return rc ;
-	}
-	else {
-		say("-a: the result is not a sequence") ;
-		free(b.p) ;
-		return 2 ;
 	}
 	if (st != UGLY_OK){
 		rc = report("-a") ;
@@ -431,16 +539,41 @@ static int read_lines(char ***lines, size_t *n){
 }
 
 
-/* The value of CODE in rt (or MODULE's member CODE), kept for the next call when 'keep'. */
+/*
+ * Whether code is a name (f, obj.method, $f, \&f, Pkg::f) rather than an
+ * expression: what it names can be defined again, so it is looked up at each
+ * call, which costs little. An expression's value (a lambda) is kept.
+ */
+static int is_name(const char *code){
+	for (const char *p = code ; *p != '\0' ; p++){
+		if (! (((*p >= 'a')&&(*p <= 'z'))||((*p >= 'A')&&(*p <= 'Z'))||((*p >= '0')&&(*p <= '9'))
+				||(strchr("_.:$\\&@->", *p) != NULL))){
+			return 0 ;
+		}
+	}
+	return 1 ;
+}
+
+
+/*
+ * The value of CODE in rt (or MODULE's member CODE). When 'keep' (it is to
+ * be called), an expression's value or a module's member is kept for the
+ * next call.
+ */
 static ugly_status value_of(ugly_rt *rt, const char *lang, const char *module, const char *code, int keep,
 		ugly_val *out){
 	size_t klen = strlen(lang) + (module ? strlen(module) : 0) + strlen(code) + 3 ;
 	char *key = xmalloc(klen) ;
 	snprintf(key, klen, "%s%c%s%c%s", lang, 1, module ? module : "", 1, code) ;
+	keep = keep && ((module != NULL)|| ! is_name(code)) ;
 	if (keep){
-		for (struct cached *c = cache ; c != NULL ; c = c->next){
+		for (struct cached **at = &cache ; *at != NULL ; at = &(*at)->next){
+			struct cached *c = *at ;
 			if (strcmp(c->key, key) == 0){
 				free(key) ;
+				*at = c->next ;      /* to the front */
+				c->next = cache ;
+				cache = c ;
 				*out = ugly_hval(c->fn) ;
 				return ugly_dup(ctx, c->fn, &out->as.h) ;
 			}
@@ -464,6 +597,18 @@ static ugly_status value_of(ugly_rt *rt, const char *lang, const char *module, c
 		if (ugly_dup(ctx, out->as.h, &c->fn) == UGLY_OK){
 			c->next = cache ;
 			cache = c ;
+			/* Over the limit: the one used longest ago goes. */
+			size_t n = 1 ;
+			for (struct cached **at = &cache->next ; *at != NULL ; at = &(*at)->next){
+				if (++n > CACHE_MAX){
+					struct cached *last = *at ;
+					*at = NULL ;
+					ugly_release(ctx, last->fn) ;
+					free(last->key) ;
+					free(last) ;
+					break ;
+				}
+			}
 			return UGLY_OK ;
 		}
 		free(c) ;
@@ -485,6 +630,7 @@ static void define_shell(const char *lang, ugly_rt *rt){
 	}
 	defined = xrealloc(defined, (ndefined + 1) * sizeof(char *)) ;
 	defined[ndefined++] = savestring(lang) ;
+	sigint_of(lang, rt) ;
 	/* Output in order with the shell's, as a command's is: Python's is unbuffered by PYTHONUNBUFFERED. */
 	if (strcmp(lang, "perl5") == 0){
 		ugly_val v ;
@@ -538,7 +684,8 @@ static int callable(ugly_val *v, char *what, size_t n){
 	}
 	int ok = (traits & (UGLY_TRAIT_CALLABLE | UGLY_TRAIT_INSTANTIABLE)) != 0 ;
 	if ((tname.kind == UGLY_STRING)&&(tname.as.str.len > 0)){
-		snprintf(what, n, "a %.*s", (int)tname.as.str.len, tname.as.str.ptr) ;
+		snprintf(what, n, "%s %.*s", (strchr("aeiouAEIOU", tname.as.str.ptr[0]) != NULL) ? "an" : "a",
+			(int)tname.as.str.len, tname.as.str.ptr) ;
 	}
 	else {
 		snprintf(what, n, "a value") ;
@@ -566,7 +713,7 @@ static ugly_val arg_of(const char *s, int numbers){
 }
 
 
-static int run_builtin(WORD_LIST *list){
+static int run_builtin(WORD_LIST *list, struct frame *frame){
 	char *var = NULL, *module = NULL ;
 	int mode = 0, from_stdin = 0, numbers = 0, as_list = 0, opt ;
 
@@ -668,6 +815,7 @@ static int run_builtin(WORD_LIST *list){
 
 	ugly_val out = ugly_null() ;
 	int rc = EXECUTION_SUCCESS ;
+	enter_language(frame, lang) ;     /* until the builtin returns: storing a result runs its code too */
 	ugly_status st = value_of(rt, lang, module, code, call, &out) ;
 	if (st != UGLY_OK){
 		rc = report(code) ;
@@ -716,16 +864,33 @@ static int run_builtin(WORD_LIST *list){
 
 	struct buf b = { 0 } ;
 	if ((mode == 'a')||(mode == 'A')){
-		SHELL_VAR *v = array_var(var, (mode == 'a') ? 1 : 3) ;
-		if (v == NULL){
-			rc = EXECUTION_FAILURE ;
-		}
-		else if (out.kind != UGLY_HANDLE){
+		/* What the result is, before the variable is emptied for it. */
+		uint32_t traits = 0 ;
+		ugly_val tname ;
+		SHELL_VAR *v ;
+		if (out.kind != UGLY_HANDLE){
 			say("-%c: the result is not a collection", mode) ;
 			rc = 2 ;
 		}
+		else if (ugly_describe(ctx, out.as.h, &traits, &tname) != UGLY_OK){
+			rc = report((mode == 'a') ? "-a" : "-A") ;
+		}
 		else {
-			rc = (mode == 'a') ? store_array(v, out.as.h) : store_assoc(v, out.as.h) ;
+			ugly_val_release(ctx, &tname) ;
+			if ((mode == 'a')&& ! (traits & (UGLY_TRAIT_ELEMENTS | UGLY_TRAIT_ITERABLE))){
+				say("-a: the result is not a sequence") ;
+				rc = 2 ;
+			}
+			else if ((mode == 'A')&& ! (traits & UGLY_TRAIT_ENTRIES)){
+				say("-A: the result is not a keyed collection") ;
+				rc = 2 ;
+			}
+			else if ((v = array_var(var, (mode == 'a') ? 1 : 3)) == NULL){
+				rc = EXECUTION_FAILURE ;
+			}
+			else {
+				rc = (mode == 'a') ? store_array(v, out.as.h, traits) : store_assoc(v, out.as.h) ;
+			}
 		}
 	}
 	else if ((mode == 0)&&(out.kind == UGLY_BOOL)){
@@ -757,8 +922,12 @@ static int run_builtin(WORD_LIST *list){
 static int ugly_builtin(WORD_LIST *list){
 	int outer = line ;     /* a builtin called back from another language's code: this one's line, then its caller's */
 	line = executing_line_number() ;
-	int rc = run_builtin(list) ;
+	struct frame frame = { 0 } ;
+	int rc = run_builtin(list, &frame) ;
 	line = outer ;
+	if (leave_language(&frame)){
+		rc = 128 + SIGINT ;
+	}
 	bash_rethrow() ;
 	return rc ;
 }
@@ -768,8 +937,9 @@ static char *ugly_doc[] = {
 	"Call into another language (UGLY).",
 	"",
 	"Evaluates CODE in LANG (py, lua, js, pl, java, cs, or a plugin's name).",
-	"With ARGs, or -l or -L, CODE's value is called with them, as strings,",
-	"and is kept for the next call. The result is printed, or:",
+	"With ARGs, or -l or -L, CODE's value is called with them, as strings",
+	"(an expression's value is kept for the next call; a name is looked up",
+	"each time). The result is printed, or:",
 	"",
 	"Options:",
 	"  -v VAR     stored in VAR",

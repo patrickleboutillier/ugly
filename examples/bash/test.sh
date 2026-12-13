@@ -91,9 +91,30 @@ check 'ok="0"' 0 show ugly -v ok py 'lambda s: bool(re.fullmatch(r"\d+", s))' 12
 check 'ugly: [python] ZeroDivisionError: division by zero' 2 ugly py '1/0'
 check "ugly: [python] ValueError: invalid literal for int() with base 10: 'abc'" 2 ugly py 'lambda x: int(x)' abc
 check "ugly: 42 is an integer, not something to call: with arguments, ugly calls CODE's value; leave them out to get the value itself" 2 ugly py '42' x
+declare -A an_assoc=([k]=v)
+check "ugly: bash.an_assoc is an associative array, not something to call: with arguments, ugly calls CODE's value; leave them out to get the value itself" 2 ugly py 'bash.an_assoc' x
 check "ugly: [1, 2] is a list, not something to call: with -l and -L, ugly calls CODE's value; leave them out to get the value itself" 2 ugly -lL py '[1, 2]' < /dev/null
 check 'ugly: `1bad'"'"': not a valid identifier' 1 ugly -v 1bad py '1'
 check 'ugly: -a: the result is not a collection' 2 ugly -a arr py '42'
+
+# A result that can't be stored leaves the variable as it was.
+kept=(a b)
+declare -A kept_assoc=([k]=v)
+check 'ugly: -a: the result is not a collection' 2 ugly -a kept py '42'
+check 'ugly: -a: the result is not a sequence' 2 ugly -a kept py 'object()'
+check 'ugly: -A: the result is not a keyed collection' 2 ugly -A kept_assoc py '[1]'
+check 'kept=([0]="a" [1]="b")' 0 show true kept
+check 'k=v' 0 show_assoc true kept_assoc
+
+# A name is looked up at each call, as it can be defined again; an
+# expression's value is kept (CACHE_MAX of them: more than that still work).
+ugly py 'exec("def version(x): return 1")'
+check '1' 0 ugly py version x
+ugly py 'exec("def version(x): return 2")'
+check '2' 0 ugly py version x
+many(){ local i t=0 r; for i in {1..200}; do ugly -v r -n py "lambda x: x + $i" 1; t=$((t + r)); done; echo $t; }
+check '20300' 0 many
+check '20300' 0 many
 
 # Output comes in order with the shell's, on a file or a pipe too.
 in_order(){ echo 1; ugly pl 'print "2\n"'; echo 3; ugly py 'print(4)'; echo 5; ugly lua 'print(6)'; }
@@ -208,6 +229,31 @@ ugly py 'import ugly'
 f(){ ugly py 'ugly.eval("bash", "return 5")' 2>/dev/null; echo "f goes on, status $?"; }
 f
 for i in 1 2; do ugly py 'ugly.eval("bash", "break")' 2>/dev/null; echo "loop $i"; done
+EOF
+
+# Ctrl-C (SIGINT) stops Python's and Perl's code, then reaches the shell: here
+# its trap, after the command, whose status is 130. Code that catches the
+# interrupt goes on, and the shell still gets the signal.
+exits 'trap
+python 130 stopped
+trap
+perl 130 stopped
+caught
+trap
+caught 130
+4' 0 <<'EOF'
+trap 'echo trap' INT
+interrupt(){ ( sleep 0.3; kill -INT $$ ) & }
+stopped(){ (( SECONDS < 5 )) && echo stopped; }
+SECONDS=0; interrupt; ugly py '__import__("time").sleep(10)'; echo "python $? $(stopped)"
+SECONDS=0; interrupt; ugly pl 'sleep 10; 1'; echo "perl $? $(stopped)"
+interrupt; ugly py '
+try:
+    __import__("time").sleep(10)
+except KeyboardInterrupt:
+    print("caught")
+'; echo "caught $?"
+ugly py '2 + 2'
 EOF
 
 # Every language calls back into the shell: Java, C# and Haskell, which have
