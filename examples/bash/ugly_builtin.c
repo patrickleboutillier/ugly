@@ -520,6 +520,34 @@ static void define_shell(const char *lang, ugly_rt *rt){
 }
 
 
+/* Whether v can be called; if not, what it is ("a string", "a dict"), into what. */
+static int callable(ugly_val *v, char *what, size_t n){
+	static const char *const kinds[] = {
+		[UGLY_NULL] = "null", [UGLY_BOOL] = "a boolean", [UGLY_INT] = "an integer",
+		[UGLY_DOUBLE] = "a number", [UGLY_STRING] = "a string", [UGLY_BYTES] = "bytes",
+	} ;
+	if (v->kind != UGLY_HANDLE){
+		snprintf(what, n, "%s", ((size_t)v->kind < sizeof(kinds) / sizeof(kinds[0])) && kinds[v->kind]
+			? kinds[v->kind] : "a value") ;
+		return 0 ;
+	}
+	uint32_t traits ;
+	ugly_val tname ;
+	if (ugly_describe(ctx, v->as.h, &traits, &tname) != UGLY_OK){
+		return 1 ;     /* let the call say what's wrong */
+	}
+	int ok = (traits & (UGLY_TRAIT_CALLABLE | UGLY_TRAIT_INSTANTIABLE)) != 0 ;
+	if ((tname.kind == UGLY_STRING)&&(tname.as.str.len > 0)){
+		snprintf(what, n, "a %.*s", (int)tname.as.str.len, tname.as.str.ptr) ;
+	}
+	else {
+		snprintf(what, n, "a value") ;
+	}
+	ugly_val_release(ctx, &tname) ;
+	return ok ;
+}
+
+
 /* s as a number, if all of it reads as one (-n); else a string. */
 static ugly_val arg_of(const char *s, int numbers){
 	if (numbers && (*s != '\0')){
@@ -646,8 +674,29 @@ static int run_builtin(WORD_LIST *list){
 	}
 	else if (call){
 		ugly_val fn = out ;
-		if (fn.kind != UGLY_HANDLE){
-			say("%s: not something to call", code) ;
+		char what[64] ;
+		if (! callable(&fn, what, sizeof(what))){
+			/* What made it a call, since the code alone may look fine: `ugly py 'bash.a'` is a value. */
+			const char *parts[3] ;
+			int np = 0 ;
+			if (rest != NULL){
+				parts[np++] = "arguments" ;
+			}
+			if (from_stdin){
+				parts[np++] = "-l" ;
+			}
+			if (as_list){
+				parts[np++] = "-L" ;
+			}
+			char why[64] = "" ;
+			for (int j = 0 ; j < np ; j++){
+				snprintf(why + strlen(why), sizeof(why) - strlen(why), "%s%s",
+					(j == 0) ? "" : (j == np - 1) ? " and " : ", ", parts[j]) ;
+			}
+			say("%s is %s, not something to call: with %s, ugly calls CODE's value; "
+				"leave %s out to get the value itself", code, what, why,
+				((np > 1)||(rest != NULL)) ? "them" : "it") ;
+			out = ugly_null() ;
 			rc = 2 ;
 		}
 		else if (ugly_call(ctx, fn.as.h, args, i, UGLY_ANY, &out) != UGLY_OK){
