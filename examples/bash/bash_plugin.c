@@ -30,6 +30,7 @@
 #include <errno.h>
 #include <float.h>
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,6 +60,7 @@ typedef struct bref {
 static ugly_rt *the_rt ;
 static int pending ;          /* a jump to make again once back in bash: its code */
 static int pending_status ;
+const struct sigaction *bash_sigint ;
 
 
 static bref *ref_new(enum kind kind, const char *name){
@@ -292,6 +294,13 @@ static int run(SHELL_VAR *fn, WORD_LIST *words, const char *code, char **output,
 	return_catch_flag = 0 ;    /* a `return' outside a function is an error, not a jump out of the builtin's */
 	loop_level = breaking = continuing = 0 ;
 
+	/* The shell's own SIGINT while its code runs, where the builtin put a language's in. */
+	struct sigaction lang_act ;
+	const struct sigaction *volatile shell_act = bash_sigint ;
+	if (shell_act != NULL){
+		sigaction(SIGINT, shell_act, &lang_act) ;
+	}
+
 	volatile int status ;
 	int code_jumped = setjmp_nosigs(top_level) ;
 	if (code_jumped == 0){
@@ -308,6 +317,9 @@ static int run(SHELL_VAR *fn, WORD_LIST *words, const char *code, char **output,
 		status = -1 ;
 	}
 
+	if (shell_act != NULL){
+		sigaction(SIGINT, &lang_act, NULL) ;
+	}
 	COPY_PROCENV(outer, top_level) ;
 	this_command_name = command_name ;
 	return_catch_flag = return_flag ;
