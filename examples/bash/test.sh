@@ -229,7 +229,8 @@ check '42' 0 echo "$x"
 # ...but the JVM's threads don't survive one: in a subshell, it is refused,
 # and the subshell exits without shutting it down.
 if [[ ",$UGLY_TEST_LANGS," == *,java,* ]]; then
-	check '42' 0 ugly java '((ugly.Foreign) ugly.Ugly.globals("bash")).invoke("double", 21)'
+	check '42' 0 ugly java 'bash.invoke("double", 21)'
+	check '/srv/www' 0 ugly java 'bash.get("DEST")'
 	check 'up="HELLO"' 0 show ugly -v up java '(java.util.function.Function<String, String>) s -> s.toUpperCase()' hello up
 	check '9' 0 ugly -n -m java.lang.Math java max 3 9
 	y=$(ugly java '1 + 1' 2>&1; echo "status $?")
