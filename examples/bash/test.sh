@@ -90,7 +90,8 @@ check 'ok="0"' 0 show ugly -v ok py 'lambda s: bool(re.fullmatch(r"\d+", s))' 12
 # Errors: the language's, then the builtin's.
 check 'ugly: [python] ZeroDivisionError: division by zero' 2 ugly py '1/0'
 check "ugly: [python] ValueError: invalid literal for int() with base 10: 'abc'" 2 ugly py 'lambda x: int(x)' abc
-check 'ugly: 42: not something to call' 2 ugly py '42' x
+check "ugly: 42 is an integer, not something to call: with arguments, ugly calls CODE's value; leave them out to get the value itself" 2 ugly py '42' x
+check "ugly: [1, 2] is a list, not something to call: with -l and -L, ugly calls CODE's value; leave them out to get the value itself" 2 ugly -lL py '[1, 2]' < /dev/null
 check 'ugly: `1bad'"'"': not a valid identifier' 1 ugly -v 1bad py '1'
 check 'ugly: -a: the result is not a collection' 2 ugly -a arr py '42'
 
