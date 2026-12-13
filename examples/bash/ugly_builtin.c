@@ -483,8 +483,17 @@ static void define_shell(const char *lang, ugly_rt *rt){
 	ugly_handle g ;
 	uint32_t traits ;
 	ugly_val tname ;
+	if (strcmp(lang, "java") == 0){
+		/* No globals, but JShell keeps declarations: bash.invoke("f", ...), bash.get("VAR"). */
+		static const char decl[] = "ugly.Foreign bash = (ugly.Foreign) ugly.Ugly.globals(\"bash\")" ;
+		ugly_val v ;
+		if (ugly_rt_eval(ctx, rt, decl, sizeof(decl) - 1, UGLY_ANY, &v) == UGLY_OK){
+			ugly_val_release(ctx, &v) ;
+		}
+		return ;
+	}
 	if (ugly_rt_globals(ctx, rt, &g) != UGLY_OK){
-		return ;      /* a language without globals (Java, C#) reaches it through ugly.globals("bash") */
+		return ;      /* C# and Haskell: no globals, and no eval to declare one */
 	}
 	if (ugly_describe(ctx, g, &traits, &tname) == UGLY_OK){
 		ugly_val_release(ctx, &tname) ;
