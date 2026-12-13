@@ -22,13 +22,18 @@
  * Perl carry on in it, but the JVM, the CLR and GHC's RTS lose their threads,
  * so they are refused there. Hence -v rather than $(...).
  *
- * A prototype (TODO.md, "The bash builtin"): bash is only the host here,
- * and nothing calls back into it yet. Built when bash's headers for loadable
- * builtins are installed (bash-builtins), not installed, and tested by
- * test.sh. Calling it in a loop costs microseconds, where `python3 -c`
- * costs milliseconds.
+ * The shell is a language too (bash_plugin.c): each language has `bash`,
+ * the shell's globals, whose functions it calls and whose variables it reads
+ * and sets, in this shell. Python's and Perl's output is unbuffered, as a
+ * command's would be, so it comes in order with the shell's.
+ *
+ * A prototype (TODO.md, "The bash builtin"). Built when bash's headers for
+ * loadable builtins are installed (bash-builtins), not installed, and
+ * tested by test.sh. Calling it in a loop costs microseconds, where
+ * `python3 -c` costs milliseconds.
  */
 #include <errno.h>
+#include <stdarg.h>
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
@@ -40,9 +45,16 @@
 #include "arrayfunc.h"
 
 #include "ugly.h"
+#include "bash_plugin.h"
+
+extern int executing_line_number(void) ;    /* not in the headers bash-builtins installs */
 
 
 static ugly_ctx *ctx ;
+static ugly_rt *shell ;               /* this shell, attached (bash_plugin.c) */
+static ugly_handle shell_globals ;    /* what each language calls `bash` */
+static char **defined ;               /* the languages that have it */
+static size_t ndefined ;
 static pid_t owner ;                  /* the shell that started UGLY */
 static int unforkable ;               /* a JVM, a CLR or GHC's RTS started in it */
 
@@ -97,24 +109,58 @@ static void teardown(void){
 		free(c->key) ;
 		free(c) ;
 	}
+	ugly_release(ctx, shell_globals) ;
+	for (size_t i = 0 ; i < ndefined ; i++){
+		free(defined[i]) ;
+	}
+	free(defined) ;
+	/* The shell first: what other languages keep of it is stale, and released as they go. */
+	ugly_rt_delete(ctx, shell) ;
 	ugly_ctx_delete(ctx) ;     /* deletes the runtimes ugly_rt_get made */
 	ctx = NULL ;
 }
 
 
+/*
+ * builtin_error, with the line the builtin was called from. Not bash's own:
+ * after a function that ended in `return', which longjmps out of bash's
+ * execute_function, bash's current command is one it has freed until its
+ * next command starts, and builtin_error reads it for the line number.
+ * Nothing else reads it in between, in bash as here.
+ */
+static int line ;
+
+static void say(const char *fmt, ...){
+	va_list ap ;
+	fprintf(stderr, "%s: ", get_name_for_error()) ;
+	if (! interactive_shell){
+		fprintf(stderr, "line %d: ", line) ;
+	}
+	fprintf(stderr, "ugly: ") ;
+	va_start(ap, fmt) ;
+	vfprintf(stderr, fmt, ap) ;
+	va_end(ap) ;
+	fprintf(stderr, "\n") ;
+	fflush(stderr) ;
+}
+
+
 static int report(const char *what){
 	const ugly_error *e = ugly_last_error(ctx) ;
+	if (bash_exiting()){
+		return 2 ;     /* the shell exits as it was told to, quietly, once back in its frame */
+	}
 	if (e == NULL){
-		builtin_error("%s failed", what) ;
+		say("%s failed", what) ;
 	}
 	else if (strcmp(ugly_error_language(e), "core") == 0){
-		builtin_error("%s: %s", what, ugly_error_message(e)) ;
+		say("%s: %s", what, ugly_error_message(e)) ;
 	}
 	else if (*ugly_error_type(e) == '\0'){
-		builtin_error("[%s] %s", ugly_error_language(e), ugly_error_message(e)) ;
+		say("[%s] %s", ugly_error_language(e), ugly_error_message(e)) ;
 	}
 	else {
-		builtin_error("[%s] %s: %s", ugly_error_language(e), ugly_error_type(e), ugly_error_message(e)) ;
+		say("[%s] %s: %s", ugly_error_language(e), ugly_error_type(e), ugly_error_message(e)) ;
 	}
 	return 2 ;
 }
@@ -242,7 +288,7 @@ static int store_array(SHELL_VAR *var, ugly_handle h){
 		return rc ;
 	}
 	else {
-		builtin_error("-a: the result is not a sequence") ;
+		say("-a: the result is not a sequence") ;
 		free(b.p) ;
 		return 2 ;
 	}
@@ -290,24 +336,38 @@ static int store_assoc(SHELL_VAR *var, ugly_handle h){
 }
 
 
+/*
+ * Whether a variable can take the result: checked before the code runs, so
+ * that nothing after it prints through bash (say). 'mode' is v, a or A.
+ */
+static int can_store(char *name, int mode){
+	char *base = savestring(name), *bracket = strchr(base, '[') ;
+	if ((mode == 'v')&&(bracket != NULL)&&valid_array_reference(name, 0)){
+		*bracket = '\0' ;    /* arr[i]: the array's name */
+	}
+	int ok = legal_identifier(base) ;
+	SHELL_VAR *var = ok ? find_variable(base) : NULL ;
+	if (! ok){
+		say("`%s': not a valid identifier", name) ;
+	}
+	else if ((var != NULL)&&(readonly_p(var)||noassign_p(var))){
+		say("%s: readonly variable", base) ;
+		ok = 0 ;
+	}
+	else if ((var != NULL)&&(((mode == 'a')&& assoc_p(var))||((mode == 'A')&& array_p(var)))){
+		say("%s: not an %s array", base, (mode == 'A') ? "associative" : "indexed") ;
+		ok = 0 ;
+	}
+	free(base) ;
+	return ok ;
+}
+
+
 /* An array variable, emptied: kind 1 indexed, 3 associative (find_or_make_array_variable's flags). */
 static SHELL_VAR *array_var(char *name, int kind){
-	if (! legal_identifier(name)){
-		sh_invalidid(name) ;
-		return NULL ;
-	}
 	SHELL_VAR *var = find_or_make_array_variable(name, kind) ;
-	if (var == NULL){
-		return NULL ;
-	}
-	if (readonly_p(var) || noassign_p(var)){
-		if (readonly_p(var)){
-			err_readonly(name) ;
-		}
-		return NULL ;
-	}
-	if ((kind & 2) ? ! assoc_p(var) : ! array_p(var)){
-		builtin_error("%s: not an %s array", name, (kind & 2) ? "associative" : "indexed") ;
+	if ((var == NULL)||((kind & 2) ? ! assoc_p(var) : ! array_p(var))){
+		say("%s: can't make it an array", name) ;
 		return NULL ;
 	}
 	VUNSETATTR(var, att_invisible) ;
@@ -332,7 +392,7 @@ static int read_lines(char ***lines, size_t *n){
 				QUIT ;
 				continue ;
 			}
-			builtin_error("stdin: %s", strerror(errno)) ;
+			say("stdin: %s", strerror(errno)) ;
 			free(b.p) ;
 			return 0 ;
 		}
@@ -401,6 +461,44 @@ static ugly_status value_of(ugly_rt *rt, const char *lang, const char *module, c
 }
 
 
+/*
+ * A language's first use: `bash` in its globals, an entry where they are a
+ * keyed collection (Python's dict, Lua's table), else a member.
+ */
+static void define_shell(const char *lang, ugly_rt *rt){
+	for (size_t i = 0 ; i < ndefined ; i++){
+		if (strcmp(defined[i], lang) == 0){
+			return ;
+		}
+	}
+	defined = xrealloc(defined, (ndefined + 1) * sizeof(char *)) ;
+	defined[ndefined++] = savestring(lang) ;
+	/* Output in order with the shell's, as a command's is: Python's is unbuffered by PYTHONUNBUFFERED. */
+	if (strcmp(lang, "perl5") == 0){
+		ugly_val v ;
+		if (ugly_rt_eval(ctx, rt, "$| = 1", 6, UGLY_ANY, &v) == UGLY_OK){
+			ugly_val_release(ctx, &v) ;
+		}
+	}
+	ugly_handle g ;
+	uint32_t traits ;
+	ugly_val tname ;
+	if (ugly_rt_globals(ctx, rt, &g) != UGLY_OK){
+		return ;      /* a language without globals (Java, C#) reaches it through ugly.globals("bash") */
+	}
+	if (ugly_describe(ctx, g, &traits, &tname) == UGLY_OK){
+		ugly_val_release(ctx, &tname) ;
+		if (traits & UGLY_TRAIT_ENTRIES){
+			ugly_set_entry(ctx, g, ugly_str("bash", 4), ugly_hval(shell_globals)) ;
+		}
+		else {
+			ugly_set_member(ctx, g, "bash", ugly_hval(shell_globals)) ;
+		}
+	}
+	ugly_release(ctx, g) ;
+}
+
+
 /* s as a number, if all of it reads as one (-n); else a string. */
 static ugly_val arg_of(const char *s, int numbers){
 	if (numbers && (*s != '\0')){
@@ -419,7 +517,7 @@ static ugly_val arg_of(const char *s, int numbers){
 }
 
 
-static int ugly_builtin(WORD_LIST *list){
+static int run_builtin(WORD_LIST *list){
 	char *var = NULL, *module = NULL ;
 	int mode = 0, from_stdin = 0, numbers = 0, as_list = 0, opt ;
 
@@ -455,8 +553,7 @@ static int ugly_builtin(WORD_LIST *list){
 		builtin_usage() ;
 		return EX_USAGE ;
 	}
-	if ((mode == 'v')&&(! legal_identifier(var))&&(! valid_array_reference(var, 0))){
-		sh_invalidid(var) ;
+	if ((mode != 0)&& ! can_store(var, mode)){
 		return EXECUTION_FAILURE ;
 	}
 	const char *lang = lang_name(list->word->word) ;
@@ -464,15 +561,19 @@ static int ugly_builtin(WORD_LIST *list){
 	WORD_LIST *rest = list->next->next ;
 
 	if (ctx == NULL){
+		setenv("PYTHONUNBUFFERED", "1", 0) ;
 		if (ugly_ctx_new(&ctx) != UGLY_OK){
-			builtin_error("can't start UGLY") ;
+			say("can't start UGLY") ;
 			return 2 ;
 		}
 		owner = getpid() ;
 		atexit(teardown) ;
+		if ((bash_attach(ctx, &shell) != UGLY_OK)||(ugly_rt_globals(ctx, shell, &shell_globals) != UGLY_OK)){
+			return report("attaching the shell") ;
+		}
 	}
 	if ((getpid() != owner)&&(is_unforkable(lang))){
-		builtin_error("%s: not in a subshell (the shell forked it; use -v in the shell itself)", lang) ;
+		say("%s: not in a subshell (the shell forked it; use -v in the shell itself)", lang) ;
 		return 2 ;
 	}
 
@@ -482,6 +583,9 @@ static int ugly_builtin(WORD_LIST *list){
 	}
 	if (is_unforkable(lang)){
 		unforkable = 1 ;
+	}
+	if (rt != shell){
+		define_shell(lang, rt) ;
 	}
 
 	/* The arguments: the words after CODE, then stdin's lines. */
@@ -521,7 +625,7 @@ static int ugly_builtin(WORD_LIST *list){
 	else if (call){
 		ugly_val fn = out ;
 		if (fn.kind != UGLY_HANDLE){
-			builtin_error("%s: not something to call", code) ;
+			say("%s: not something to call", code) ;
 			rc = 2 ;
 		}
 		else if (ugly_call(ctx, fn.as.h, args, i, UGLY_ANY, &out) != UGLY_OK){
@@ -546,7 +650,7 @@ static int ugly_builtin(WORD_LIST *list){
 			rc = EXECUTION_FAILURE ;
 		}
 		else if (out.kind != UGLY_HANDLE){
-			builtin_error("-%c: the result is not a collection", mode) ;
+			say("-%c: the result is not a collection", mode) ;
 			rc = 2 ;
 		}
 		else {
@@ -574,6 +678,21 @@ static int ugly_builtin(WORD_LIST *list){
 }
 
 
+/*
+ * A jump that bash code called from another language made (exit, set -e) was
+ * caught where it was made, and is made again here, in bash's own frame,
+ * once the builtin has let go of everything.
+ */
+static int ugly_builtin(WORD_LIST *list){
+	int outer = line ;     /* a builtin called back from another language's code: this one's line, then its caller's */
+	line = executing_line_number() ;
+	int rc = run_builtin(list) ;
+	line = outer ;
+	bash_rethrow() ;
+	return rc ;
+}
+
+
 static char *ugly_doc[] = {
 	"Call into another language (UGLY).",
 	"",
@@ -589,6 +708,9 @@ static char *ugly_doc[] = {
 	"  -l         stdin's lines are more arguments",
 	"  -n         an argument that reads as a number is one",
 	"  -L         the arguments are passed as one list",
+	"",
+	"Each language has `bash`, this shell: its variables, and its functions,",
+	"which run in this shell and return what they print.",
 	"",
 	"Exit Status:",
 	"0 on success, 2 on an error (printed as [lang] Type: message), and",

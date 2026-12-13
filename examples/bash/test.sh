@@ -6,7 +6,8 @@
 # expected. Python, Lua, Perl and JS are required; Java is checked when
 # UGLY_TEST_LANGS has it.
 
-enable -f "$1" ugly || exit 1
+so="$1"
+enable -f "$so" ugly || exit 1
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
@@ -93,6 +94,121 @@ check 'ugly: 42: not something to call' 2 ugly py '42' x
 check 'ugly: `1bad'"'"': not a valid identifier' 1 ugly -v 1bad py '1'
 check 'ugly: -a: the result is not a collection' 2 ugly -a arr py '42'
 
+# Output comes in order with the shell's, on a file or a pipe too.
+in_order(){ echo 1; ugly pl 'print "2\n"'; echo 3; ugly py 'print(4)'; echo 5; ugly lua 'print(6)'; }
+check '1
+2
+3
+4
+5
+6' 0 in_order
+
+# Calls back into the shell: `bash` in each language is its globals.
+log(){ echo "[log] $*" >&2; }
+double(){ echo $(( $1 * 2 )); }
+greet(){ printf 'hello %s\n\n' "$1"; greeted="$1"; }
+fail(){ echo "partial"; return 3; }
+size(){ echo "${#1}"; }
+files=(a.txt "b c.txt" d.txt)
+declare -A conf=([host]=example.org [port]=8080)
+DEST=/srv/www
+check '42' 0 ugly py 'bash.double(21)'
+check '[log] from python 42' 0 ugly py 'bash.log("from python", 42)'      # printed nothing: null
+check 'hello world' 0 ugly py 'bash.greet("world")'                     # trailing newlines go, as in $(...)
+check 'world' 0 echo "$greeted"                                          # set in this shell: no fork
+check '/srv/www' 0 ugly py 'bash.DEST'
+check "(3, 'b c.txt')" 0 ugly py 'len(bash.files), bash.files[1]'
+check "['a.txt', 'b c.txt', 'd.txt']" 0 ugly py 'list(bash.files)'
+check "[('host', 'example.org'), ('port', '8080')]" 0 ugly py 'sorted(dict(bash.conf).items())'
+check 'sorted=([0]="a" [1]="bb" [2]="ccc")' 0 show ugly -a sorted py 'lambda *a: sorted(a, key=lambda s: int(bash.size(s)))' ccc a bb sorted
+check '10' 0 ugly lua 'bash.double(5)'
+check '14' 0 ugly js 'bash.double(7)'
+check '16' 0 ugly pl '$bash->double(8)'
+check '/srv/www' 0 ugly pl '$bash->{DEST}'
+
+# ...and sets its variables: a sequence or a keyed collection makes an array.
+ugly py 'bash.COUNT = 10'
+check '10' 0 echo "$COUNT"
+ugly py 'bash.names = ["x", "y"]'
+check 'names=([0]="x" [1]="y")' 0 show true names
+ugly py 'bash.files.append("e.txt")'
+check 'files=([0]="a.txt" [1]="b c.txt" [2]="d.txt" [3]="e.txt")' 0 show true files
+ugly py 'bash.conf["user"] = "me"'
+check 'host=example.org
+port=8080
+user=me' 0 show_assoc true conf
+
+# A status other than 0 raises; eval is code, its output captured.
+check 'ugly: [bash] status: fail: status 3' 2 ugly py 'bash.fail()'
+check 'caught: fail: status 3' 0 ugly py '
+try:
+    bash.fail()
+except Exception as e:
+    print("caught:", e)'
+check 'ugly: [bash] NameError: nosuch: no such function' 2 ugly py 'bash.nosuch()'
+ugly py 'import ugly'
+check '42' 0 ugly py 'ugly.eval("bash", "echo $((6 * 7)); from_eval=yes")'
+check 'yes' 0 echo "$from_eval"
+inner(){ ugly py "'inner python got ' + '$1'"; }
+check 'inner python got x' 0 ugly py 'bash.inner("x")'
+
+# exit (or set -e) in a callback: the languages between unwind (Python's
+# finally runs, a call back in is refused), then the shell exits, quietly.
+# Each in a new shell, its script on stdin.
+script=$(mktemp)
+trap 'rm -f "$out" "$script"' EXIT
+exits(){   # exits 'expected output' expected-status < script
+	{ echo "enable -f '$so' ugly"; cat; } > "$script"
+	check "$1" "$2" "$BASH" "$script"
+}
+exits 'caught: the shell is exiting (status 7)
+refused: the shell is exiting (status 7)
+finally
+trap: 7' 7 <<'EOF'
+trap 'echo "trap: $?"' EXIT
+quit(){ echo quitting; exit 7; }
+log(){ echo "$*"; }
+ugly py '
+try:
+    bash.quit()
+except Exception as e:
+    print("caught:", e)
+    try:
+        bash.log(1)
+    except Exception as e2:
+        print("refused:", e2)
+finally:
+    print("finally")
+'
+echo not reached
+EOF
+exits 'python unwound' 9 <<'EOF'
+deep(){ ugly lua 'bash.bye()'; echo not reached; }
+bye(){ exit 9; }
+ugly py '
+try:
+    bash.deep()
+finally:
+    print("python unwound")
+'
+echo not reached
+EOF
+exits '' 1 <<'EOF'
+set -e
+g(){ false; echo not reached; }
+ugly py 'bash.g()'
+echo not reached
+EOF
+# return and break in eval are bash's errors, not jumps out of the builtin's caller.
+exits 'f goes on, status 2
+loop 1
+loop 2' 0 <<'EOF'
+ugly py 'import ugly'
+f(){ ugly py 'ugly.eval("bash", "return 5")' 2>/dev/null; echo "f goes on, status $?"; }
+f
+for i in 1 2; do ugly py 'ugly.eval("bash", "break")' 2>/dev/null; echo "loop $i"; done
+EOF
+
 # A subshell is a fork: Python carries on in it.
 x=$(ugly py '6 * 7')
 check '42' 0 echo "$x"
@@ -100,6 +216,7 @@ check '42' 0 echo "$x"
 # ...but the JVM's threads don't survive one: in a subshell, it is refused,
 # and the subshell exits without shutting it down.
 if [[ ",$UGLY_TEST_LANGS," == *,java,* ]]; then
+	check '42' 0 ugly java '((ugly.Foreign) ugly.Ugly.globals("bash")).invoke("double", 21)'
 	check 'up="HELLO"' 0 show ugly -v up java '(java.util.function.Function<String, String>) s -> s.toUpperCase()' hello up
 	check '9' 0 ugly -n -m java.lang.Math java max 3 9
 	y=$(ugly java '1 + 1' 2>&1; echo "status $?")

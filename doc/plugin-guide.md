@@ -149,7 +149,16 @@ lines of C, with no interpreter in the way: read it first.
   this use-after-free).
 - **No `longjmp` across the core.** A Lua error or a Perl `die` must be
   caught at your boundary (`lua_pcall`, `G_EVAL`), never unwind through a
-  core frame.
+  core frame. Where the jump isn't an error but the language's own way out
+  (bash's `exit` and `set -e` jump to its top level), catch it all the
+  same, at each call into the language (save its jump target, set your
+  own, put it back), raise it as an error so the languages in between
+  unwind as for an exception, refuse every call back in meanwhile, and make
+  the jump again from the host's own frame (the bash builtin's
+  `bash_rethrow`, `examples/bash/`). A jump can also leave the
+  interpreter's state half-restored, as bash's `return` leaves its current
+  command pointing at one it freed until the next starts: find what the
+  interpreter itself never reads in that window, and don't read it either.
 - **`release` can come at any time**: in the middle of a call (a finalizer
   ran), and, for `UGLY_CAP_ANY_THREAD`, from any thread. It must be safe to
   re-enter, or defer the work.
