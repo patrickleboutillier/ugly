@@ -59,8 +59,11 @@ already written in Python. HAProxy works, in both of its Lua modes
   `-n` makes numbers numbers, and `-L` passes one list, so
   `grep ... | ugly -lnL py sum` sums. A boolean result is the exit status.
   About 9 µs a call against about 11 ms for `python3 -c`. A subshell is a
-  fork: Python, Lua, JS and Perl carry on in it, while the JVM, the CLR and
-  GHC are refused there, and a subshell doesn't shut them down at its exit.
+  fork: Python, Lua, JS and Perl carry on in it, while a JVM, a CLR or GHC
+  the shell started before the fork is refused there and not shut down at
+  its exit (one the subshell starts is its own). C# and Haskell have no
+  eval: `-m` reaches a module's functions (Haskell's built as a module
+  library: `seq 1 10 | ugly -lnL -m Stats hs total`).
   The shell is a language too (`bash_plugin.c`, attach only, compiled into
   the builtin): each language has `bash`, whose variables are members
   (arrays live, by name; assigning a list or a dict makes an array) and

@@ -238,6 +238,16 @@ if [[ ",$UGLY_TEST_LANGS," == *,java,* ]]; then
 status 2' 0 echo "$y"
 	y=$(ugly py '"python still is"')
 	check 'python still is' 0 echo "$y"
+	# A JVM a subshell starts is its own: the shell's starts after, and only a later subshell is refused.
+	exits '2
+4
+refused' 0 <<'EOF'
+exec 2>/dev/null    # -Xcheck:jni's "handler modified" at exit
+ugly py 'None'
+x=$(ugly java '1 + 1'); echo "$x"
+ugly java '2 + 2'
+y=$(ugly java '3') || echo refused
+EOF
 fi
 
 echo "1..$n"

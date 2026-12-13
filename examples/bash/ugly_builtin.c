@@ -19,8 +19,9 @@
  *
  * Each language starts on its first use and lives as long as the shell.
  * A subshell ($(...), a pipeline's stage) is a fork: Python, Lua, JS and
- * Perl carry on in it, but the JVM, the CLR and GHC's RTS lose their threads,
- * so they are refused there. Hence -v rather than $(...).
+ * Perl carry on in it, but a JVM, a CLR or GHC's RTS the shell started
+ * before the fork has lost its threads, so it is refused there (one the
+ * subshell starts itself is its own). Hence -v rather than $(...).
  *
  * The shell is a language too (bash_plugin.c): each language has `bash`,
  * the shell's globals, whose functions it calls and whose variables it reads
@@ -55,10 +56,9 @@ static ugly_rt *shell ;               /* this shell, attached (bash_plugin.c) */
 static ugly_handle shell_globals ;    /* what each language calls `bash` */
 static char **defined ;               /* the languages that have it */
 static size_t ndefined ;
-static pid_t owner ;                  /* the shell that started UGLY */
-static int unforkable ;               /* a JVM, a CLR or GHC's RTS started in it */
-
+/* The VMs whose threads a fork loses, and the process each was started in (0: not started). */
 static const char *const unforkables[] = { "java", "dotnet", "haskell", NULL } ;
+static pid_t started_in[3] ;
 
 /* What CODE evaluated to, by language, module and code: what loops call. */
 struct cached {
@@ -84,9 +84,21 @@ static const char *lang_name(const char *s){
 }
 
 
-static int is_unforkable(const char *lang){
+/* Its slot in started_in, or -1 for a language that survives a fork. */
+static int unforkable(const char *lang){
 	for (int i = 0 ; unforkables[i] != NULL ; i++){
 		if (strcmp(lang, unforkables[i]) == 0){
+			return i ;
+		}
+	}
+	return -1 ;
+}
+
+
+/* Whether a VM started before this process was forked from its shell: it can't be used, or shut down. */
+static int inherited_vm(void){
+	for (int i = 0 ; unforkables[i] != NULL ; i++){
+		if ((started_in[i] != 0)&&(started_in[i] != getpid())){
 			return 1 ;
 		}
 	}
@@ -99,7 +111,7 @@ static void teardown(void){
 		return ;
 	}
 	/* A subshell exiting: a VM that lost its threads can't be shut down. */
-	if ((getpid() != owner)&&(unforkable)){
+	if (inherited_vm()){
 		return ;
 	}
 	while (cache != NULL){
@@ -575,13 +587,14 @@ static int run_builtin(WORD_LIST *list){
 			say("can't start UGLY") ;
 			return 2 ;
 		}
-		owner = getpid() ;
 		atexit(teardown) ;
 		if ((bash_attach(ctx, &shell) != UGLY_OK)||(ugly_rt_globals(ctx, shell, &shell_globals) != UGLY_OK)){
 			return report("attaching the shell") ;
 		}
 	}
-	if ((getpid() != owner)&&(is_unforkable(lang))){
+	/* One started in this subshell is its own; one the shell started before forking it is lost. */
+	int vm = unforkable(lang) ;
+	if ((vm >= 0)&&(started_in[vm] != 0)&&(started_in[vm] != getpid())){
 		say("%s: not in a subshell (the shell forked it; use -v in the shell itself)", lang) ;
 		return 2 ;
 	}
@@ -590,8 +603,8 @@ static int run_builtin(WORD_LIST *list){
 	if (ugly_rt_get(ctx, lang, &rt) != UGLY_OK){
 		return report(lang) ;
 	}
-	if (is_unforkable(lang)){
-		unforkable = 1 ;
+	if ((vm >= 0)&&(started_in[vm] == 0)){
+		started_in[vm] = getpid() ;
 	}
 	if (rt != shell){
 		define_shell(lang, rt) ;
