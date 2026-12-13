@@ -68,7 +68,10 @@ already written in Python. HAProxy works, in both of its Lua modes
   on fd 1, as bash 5.3's `${ f; }`; null if nothing; a status other than 0
   raises). `exit` and `set -e` in a callback are caught at each call, unwind
   the languages between as an error, and are made again from the builtin's
-  frame (`bash_rethrow`). Still to decide or do:
+  frame (`bash_rethrow`). All seven languages call back: Python, Lua, JS
+  and Perl through `bash`, Java through `ugly.Ugly.globals("bash")`, and
+  C# and Haskell (no eval, so no code of theirs from the builtin) given a
+  bash function. Still to decide or do:
   - Passing a foreign value through bash: it arrives as its text. A token
     the builtin would take back (`ugly py f "$obj"`) would make handles
     round-trip.

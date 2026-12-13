@@ -209,6 +209,19 @@ f
 for i in 1 2; do ugly py 'ugly.eval("bash", "break")' 2>/dev/null; echo "loop $i"; done
 EOF
 
+# Every language calls back into the shell: Java, C# and Haskell, which have
+# no `bash` of their own here, given a bash function by Python (the
+# conformance fixtures' call_twice, from the test environment's paths).
+# Stdout only: with -Xcheck:jni (UGLY_JAVA_CHECK), the JVM warns on stderr
+# when the CLR puts in its signal handlers ("handler modified"), harmlessly.
+stdout_only(){ "$@" 2>/dev/null; }
+ugly py 'import ugly'
+for l in java dotnet haskell; do
+	if [[ ",$UGLY_TEST_LANGS," == *,$l,* ]]; then
+		check '20' 0 stdout_only ugly py "ugly.module('$l', 'conformance').call_twice(bash.double, 5)"
+	fi
+done
+
 # A subshell is a fork: Python carries on in it.
 x=$(ugly py '6 * 7')
 check '42' 0 echo "$x"
