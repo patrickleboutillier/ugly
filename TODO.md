@@ -61,13 +61,21 @@ already written in Python. HAProxy works, in both of its Lua modes
   About 9 µs a call against about 11 ms for `python3 -c`. A subshell is a
   fork: Python, Lua, JS and Perl carry on in it, while the JVM, the CLR and
   GHC are refused there, and a subshell doesn't shut them down at its exit.
-  Still to decide or do:
-  - Calls back into bash: a bash plugin in attach mode (variables as
-    members of its globals, functions as callables). What a bash function
-    returns to its caller is the question: its status, `$REPLY`, or its
-    output, which only a fork or a redirect to a pipe captures.
+  The shell is a language too (`bash_plugin.c`, attach only, compiled into
+  the builtin): each language has `bash`, whose variables are members
+  (arrays live, by name; assigning a list or a dict makes an array) and
+  whose functions run in this shell, returning what they printed (a memfd
+  on fd 1, as bash 5.3's `${ f; }`; null if nothing; a status other than 0
+  raises). `exit` and `set -e` in a callback are caught at each call, unwind
+  the languages between as an error, and are made again from the builtin's
+  frame (`bash_rethrow`). Still to decide or do:
+  - Passing a foreign value through bash: it arrives as its text. A token
+    the builtin would take back (`ugly py f "$obj"`) would make handles
+    round-trip.
+  - Predicates: a function's status is only a boolean where BOOL is wanted,
+    which no binding asks for; `bash.f(...)` raises on 1.
   - Installing it (Debian's loadables live in `/usr/lib/bash`), in the
-    Docker image too, and a user guide.
+    Docker image too, a user guide, and whether it becomes `plugins/bash/`.
 
 ## Design questions (2026-11-27)
 

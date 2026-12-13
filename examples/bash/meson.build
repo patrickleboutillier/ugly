@@ -5,7 +5,7 @@
 bash_dep = dependency('bash', required: false)
 bash_exe = find_program('bash', required: false)
 if bash_dep.found() and bash_exe.found()
-  ugly_bash = shared_module('ugly', 'ugly_builtin.c',
+  ugly_bash = shared_module('ugly', 'ugly_builtin.c', 'bash_plugin.c',
     name_prefix: '',
     include_directories: include_directories(bash_dep.get_variable(pkgconfig: 'loadablesdir')),
     dependencies: [bash_dep, ugly_dep])
