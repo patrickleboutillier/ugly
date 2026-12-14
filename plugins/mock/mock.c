@@ -1737,7 +1737,7 @@ static void mock_release(ugly_rt *rt, void *ref){
 
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
-	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE | UGLY_CAP_INTERRUPT,
+	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE | UGLY_CAP_INTERRUPT | UGLY_CAP_INTERRUPT_ANY_THREAD,
 	.name = "mock",
 	.init = mock_init,
 	.term = mock_term,

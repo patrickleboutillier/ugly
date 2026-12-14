@@ -163,6 +163,11 @@ ugly_status rt_interrupted(ugly_ctx *ctx){
 }
 
 
+bool ugly_ctx_on_thread(const ugly_ctx *ctx){
+	return (ctx != NULL)&&(pthread_equal(ctx->thread, pthread_self()) != 0) ;
+}
+
+
 bool ugly_interrupted(ugly_ctx *ctx){
 	return (ctx != NULL)&&(__atomic_exchange_n(&ctx->interrupt, 0, __ATOMIC_SEQ_CST) != 0) ;
 }

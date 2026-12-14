@@ -10,7 +10,11 @@
  * Fixtures, for a plugin with UGLY_CAP_INTERRUPT (the others get a SKIP):
  * spin() loops in the language's own code and never returns;
  * spin_after(f) calls f() first. naturals() and sum_iter(xs) are the
- * iteration group's.
+ * iteration group's, and bench(f, n) calls f n times.
+ *
+ * A language is interrupted from a signal handler on its own thread
+ * (SIGALRM, every 20 ms), and from another thread too if it has
+ * UGLY_CAP_INTERRUPT_ANY_THREAD.
  */
 #include <pthread.h>
 #include <signal.h>
@@ -52,7 +56,7 @@ static void *interrupter(void *p){
 
 static void on_alarm(int sig){
 	(void)sig ;
-	if (ugly_interrupt(the_ctx)){
+	if (__atomic_load_n(&go, __ATOMIC_SEQ_CST)&&ugly_interrupt(the_ctx)){
 		__atomic_add_fetch(&asked, 1, __ATOMIC_SEQ_CST) ;
 	}
 }
@@ -158,20 +162,104 @@ static void core_rules(fixture *f){
 }
 
 
-/* Runs module function 'name' with the other thread interrupting it. */
-static ugly_status with_thread(fixture *f, const char *name, const ugly_val *args, size_t n, int start){
+/*
+ * Runs module function 'name', interrupted from another thread, or by
+ * SIGALRM on this one, again and again until it lands. 'start': at once,
+ * or once a callback says so (go).
+ */
+static ugly_status interrupted_fn(fixture *f, ugly_handle fn, const ugly_val *args, size_t n, int start, int by_thread,
+	ugly_val *result){
+
 	pthread_t t ;
-	ugly_val out ;
+	ugly_val out = ugly_null() ;
+	struct sigaction sa, old ;
+	struct itimerval every = { { 0, 20000 }, { 0, 20000 } }, never = { { 0, 0 }, { 0, 0 } } ;
 	__atomic_store_n(&go, start, __ATOMIC_SEQ_CST) ;
 	__atomic_store_n(&asked, 0, __ATOMIC_SEQ_CST) ;
-	pthread_create(&t, NULL, interrupter, NULL) ;
-	ugly_status st = fcall(f, f->mod, name, args, n, UGLY_ANY, &out) ;
-	__atomic_store_n(&go, 1, __ATOMIC_SEQ_CST) ;
-	pthread_join(t, NULL) ;     /* no ugly call here: the error stays for the caller to read */
-	if (st == UGLY_OK){
+	if (by_thread){
+		pthread_create(&t, NULL, interrupter, NULL) ;
+	}
+	else {
+		memset(&sa, 0, sizeof(sa)) ;
+		sa.sa_handler = on_alarm ;
+		sigemptyset(&sa.sa_mask) ;
+		sa.sa_flags = SA_RESTART ;
+		sigaction(SIGALRM, &sa, &old) ;
+		setitimer(ITIMER_REAL, &every, NULL) ;
+	}
+	ugly_status st = ugly_call(f->ctx, fn, args, n, UGLY_ANY, &out) ;
+	/* No ugly call from here on: the error stays for the caller to read. */
+	if (by_thread){
+		__atomic_store_n(&go, 1, __ATOMIC_SEQ_CST) ;
+		pthread_join(t, NULL) ;
+	}
+	else {
+		setitimer(ITIMER_REAL, &never, NULL) ;
+		sigaction(SIGALRM, &old, NULL) ;
+	}
+	if (result != NULL){
+		*result = out ;
+	}
+	else if (st == UGLY_OK){
 		ugly_val_release(f->ctx, &out) ;
 	}
 	return st ;
+}
+
+
+static ugly_status interrupted_call(fixture *f, const char *name, const ugly_val *args, size_t n, int start, int by_thread){
+	ugly_val fn ;
+	ugly_status st = ugly_get_member(f->ctx, f->mod, name, UGLY_HANDLE, &fn) ;
+	if (st != UGLY_OK){
+		return st ;
+	}
+	st = interrupted_fn(f, fn.as.h, args, n, start, by_thread, NULL) ;
+	ugly_release(NULL, fn.as.h) ;     /* leaves the error alone */
+	return st ;
+}
+
+
+/* Lua's own: its code may catch the interruption, which is then over, and reads it as an ugly.error. */
+static void lua_catches(fixture *f){
+	static const char code[] =
+		"function() local ugly = require('ugly') local ok, e = pcall(function() while true do end end) "
+		"return tostring(ok) .. ' ' .. tostring(ugly.is_error(e)) .. ' ' .. tostring(e.interrupted) .. ' ' "
+		".. e.type .. ' ' .. e.language end" ;
+	ugly_val fn, out ;
+	if (! is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, code, sizeof(code) - 1, UGLY_HANDLE, &fn), UGLY_OK,
+		"lua: a function that catches what stops its loop")){
+		return ;
+	}
+	ugly_status st = interrupted_fn(f, fn.as.h, NULL, 0, 1, 0, &out) ;
+	if (is_status(f->ctx, st, UGLY_OK, "  ... interrupted, it returns: a caught interruption is over")){
+		is_str(sval(&out), "false true true Interrupted lua", "  ... and it caught an ugly.error with e.interrupted, of type Interrupted") ;
+		ugly_val_release(f->ctx, &out) ;
+	}
+	ugly_val_release(f->ctx, &fn) ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+}
+
+
+/* Echoes its argument: what bench(f, n) calls. */
+static ugly_status cb_echo(ugly_ctx *ctx, void *data, const ugly_val *args, size_t nargs, ugly_kind want, ugly_val *out){
+	(void)ctx ; (void)data ; (void)want ;
+	*out = (nargs > 0 ? args[0] : ugly_int(0)) ;
+	return UGLY_OK ;
+}
+
+
+/* Any language, from another thread: a loop that calls out is stopped at a call out, if not sooner. */
+static void calling_out(fixture *f){
+	ugly_handle echo ;
+	if (ugly_callable_new(f->ctx, cb_echo, NULL, NULL, &echo) != UGLY_OK){
+		ok(0, "a C callable") ;
+		return ;
+	}
+	ugly_val args[2] = { ugly_hval(echo), ugly_int((int64_t)1 << 40) } ;
+	ugly_status st = interrupted_call(f, "bench", args, 2, 1, 1) ;
+	was_interrupted(f, st, "bench(f, 2^40), interrupted from another thread: stopped, where it calls out at the latest") ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+	ugly_release(f->ctx, echo) ;
 }
 
 
@@ -181,32 +269,28 @@ static void language(fixture *f){
 	ugly_val v, args[2] ;
 	ugly_status st ;
 
-	/* From another thread. */
-	st = with_thread(f, "spin", NULL, 0, 1) ;
-	if (is_status(ctx, st, UGLY_ERR_INTERRUPTED, "spin(), interrupted from another thread: UGLY_ERR_INTERRUPTED")){
+	int any = (ugly_lang_caps(f->lang) & UGLY_CAP_INTERRUPT_ANY_THREAD) != 0 ;
+
+	/* From a signal handler on the thread that runs the call. */
+	st = interrupted_call(f, "spin", NULL, 0, 1, 0) ;
+	if (is_status(ctx, st, UGLY_ERR_INTERRUPTED, "spin(), interrupted from a signal handler on its own thread: UGLY_ERR_INTERRUPTED")){
 		const ugly_error *e = ugly_last_error(ctx) ;
 		ok((e != NULL)&&(ugly_error_status(e) == UGLY_ERR_INTERRUPTED), "  ... and so is the error's status") ;
 		is_str(e != NULL ? ugly_error_language(e) : NULL, plugin_name(), "  ... the error is the language's own") ;
 	}
-	is_int(__atomic_load_n(&asked, __ATOMIC_SEQ_CST), 1, "  ... ugly_interrupt found the call in progress") ;
+	ok(__atomic_load_n(&asked, __ATOMIC_SEQ_CST) >= 1, "  ... ugly_interrupt found the call in progress") ;
 	still_works(f, "  ... and the runtime works afterwards") ;
 
-	/* From a signal handler on the thread that runs the call, again and again until it lands. */
-	struct sigaction sa, old ;
-	memset(&sa, 0, sizeof(sa)) ;
-	sa.sa_handler = on_alarm ;
-	sigemptyset(&sa.sa_mask) ;
-	sa.sa_flags = SA_RESTART ;
-	sigaction(SIGALRM, &sa, &old) ;
-	struct itimerval every = { { 0, 20000 }, { 0, 20000 } }, never = { { 0, 0 }, { 0, 0 } } ;
-	__atomic_store_n(&asked, 0, __ATOMIC_SEQ_CST) ;
-	setitimer(ITIMER_REAL, &every, NULL) ;
-	st = fcall(f, f->mod, "spin", NULL, 0, UGLY_ANY, &v) ;
-	setitimer(ITIMER_REAL, &never, NULL) ;
-	sigaction(SIGALRM, &old, NULL) ;
-	is_status(ctx, st, UGLY_ERR_INTERRUPTED, "spin(), interrupted from a signal handler on its own thread") ;
-	ok(__atomic_load_n(&asked, __ATOMIC_SEQ_CST) >= 1, "  ... which found the call in progress") ;
-	still_works(f, "  ... and the runtime works afterwards") ;
+	/* From another thread. */
+	if (! any){
+		skip("spin(), interrupted from another thread: plugin lacks UGLY_CAP_INTERRUPT_ANY_THREAD") ;
+	}
+	else {
+		st = interrupted_call(f, "spin", NULL, 0, 1, 1) ;
+		was_interrupted(f, st, "spin(), interrupted from another thread") ;
+		is_int(__atomic_load_n(&asked, __ATOMIC_SEQ_CST), 1, "  ... ugly_interrupt found the call in progress") ;
+		still_works(f, "  ... and the runtime works afterwards") ;
+	}
 
 	/* An interrupt that lands in C code passes to the language that called it. */
 	ugly_handle self, spinner ;
@@ -225,7 +309,7 @@ static void language(fixture *f){
 	/* L -> C -> L: the innermost stops, and the error crosses the frames between as any error does. */
 	args[0] = ugly_hval(spinner) ;
 	args[1] = ugly_int(0) ;
-	st = with_thread(f, "apply", args, 2, 0) ;
+	st = interrupted_call(f, "apply", args, 2, 0, any) ;
 	was_interrupted(f, st, "apply(f, 0), f calling spin(): the interrupt comes out through C and the language") ;
 	still_works(f, "  ... and the runtime works afterwards") ;
 
@@ -235,7 +319,7 @@ static void language(fixture *f){
 	}
 	else {
 		args[0] = v ;
-		st = with_thread(f, "sum_iter", args, 1, 1) ;
+		st = interrupted_call(f, "sum_iter", args, 1, 1, any) ;
 		was_interrupted(f, st, "sum_iter(naturals()): a loop without end, interrupted") ;
 		ugly_val_release(ctx, &v) ;
 		still_works(f, "  ... and the runtime works afterwards") ;
@@ -252,8 +336,12 @@ int main(void){
 	the_ctx = f.ctx ;
 
 	core_rules(&f) ;
+	calling_out(&f) ;
 	if (ugly_lang_caps(f.lang) & UGLY_CAP_INTERRUPT){
 		language(&f) ;
+		if (strcmp(plugin_name(), "lua") == 0){
+			lua_catches(&f) ;
+		}
 	}
 	else {
 		skip("a loop of the language's own, interrupted: plugin lacks UGLY_CAP_INTERRUPT") ;

@@ -218,7 +218,11 @@ lines of C, with no interpreter in the way: read it first.
   the language's code, as its own interruption would. Never stop on your
   own flag alone: the core may have delivered the interrupt already (it
   refuses the next call out), or the call may be over. The mock's `poll`
-  is the whole pattern in six lines.
+  is the whole pattern in six lines. If your interpreter can only be told
+  on its own thread (Lua's `lua_sethook` is for a signal handler there,
+  and walks frames the running state may free), have the slot do nothing
+  elsewhere (`ugly_ctx_on_thread`) and leave out
+  `UGLY_CAP_INTERRUPT_ANY_THREAD`. Lua taught this.
 - **Test it under ThreadSanitizer** as well as helgrind: helgrind doesn't
   model atomics, TSan does. On recent kernels TSan needs address
   randomization off: `meson setup build-tsan -Db_sanitize=thread`, then

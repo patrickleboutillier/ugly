@@ -15,13 +15,18 @@ In this order:
    `ugly_interrupted`). Left, a language per pull request, each with its
    `spin`/`spin_after` fixtures and its binding raising the language's own
    interruption for the status:
-   - Lua (`lua_sethook` from the slot, an error from the hook) and JS
-     (QuickJS's interrupt handler): the two with a hook made for it.
+   - Lua: done (2026-12-14). Its hook can only be set on its own thread,
+     so there are two capabilities (`UGLY_CAP_INTERRUPT`, and
+     `_ANY_THREAD`, which Lua lacks) and the core owns no signal: a host
+     forwards its own (decision 33, the author's choice). Open: a loop
+     inside a coroutine isn't stopped until it yields.
+   - JS (QuickJS's interrupt handler, a flag: any thread).
    - Python (a pending call, then `KeyboardInterrupt` in the target
      thread, and the binding raises `KeyboardInterrupt` for the status
      too, not an `ugly.Error`: the author's choice, 2026-12-14, so
      `except Exception` doesn't swallow it; the first any-thread language, so also the test that only
-     the interrupted thread stops) and Perl (its deferred signals).
+     the interrupted thread stops) and Perl (its deferred signals: its own thread only,
+     as Lua).
    - Java and C# (a helper thread, `Thread.interrupt` and a cancellation:
      neither VM stops a loop that doesn't look) and Haskell (`throwTo`,
      which is what `sum [1..]` needs; frozen otherwise).

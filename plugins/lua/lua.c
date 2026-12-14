@@ -62,6 +62,10 @@ typedef struct lrt {
 	ugly_rt *urt ;
 	int owns ;           /* created by rt_new (closed on delete), not attached */
 	int shared ;         /* run by several threads, one at a time (ugly.shared_by_threads) */
+
+	/* The hook interrupt_hook took the place of (the host's, in an attached state), put back when it runs. */
+	lua_Hook hook ;
+	int hook_mask, hook_count ;
 } lrt ;
 
 typedef struct { ugly_handle h ; uint32_t traits ; } proxy ;     /* traits: the value's, as described when the proxy was made */
@@ -378,13 +382,15 @@ static int throw_ugly_error(lua_State *L, ugly_ctx *ctx, ugly_status st){
  */
 static void error_keep(ugly_ctx *ctx, lrt *r, lua_State *L, int idx, const ugly_error *e){
 	idx = lua_absindex(L, idx) ;
-	lua_createtable(L, 0, 4) ;
+	lua_createtable(L, 0, 5) ;
 	lua_pushstring(L, ugly_error_type(e)) ;
 	lua_setfield(L, -2, "type") ;
 	lua_pushstring(L, ugly_error_message(e)) ;
 	lua_setfield(L, -2, "message") ;
 	lua_pushstring(L, ugly_error_language(e)) ;
 	lua_setfield(L, -2, "language") ;
+	lua_pushboolean(L, ugly_error_status(e) == UGLY_ERR_INTERRUPTED) ;
+	lua_setfield(L, -2, "interrupted") ;
 	ugly_handle h = UGLY_NO_HANDLE ;
 	if ((ugly_error_payload(ctx, e, &h) == UGLY_OK)&&(h != UGLY_NO_HANDLE)){
 		if (push_val(ctx, r, L, ugly_hval(h)) == UGLY_OK){
@@ -393,6 +399,47 @@ static void error_keep(ugly_ctx *ctx, lrt *r, lua_State *L, int idx, const ugly_
 		ugly_release(ctx, h) ;
 	}
 	lua_setiuservalue(L, idx, 1) ;
+}
+
+
+/*
+ * Interruption (rule 10). lua_interrupt, in a signal handler on the thread
+ * that runs the state, sets this hook as lua.c's own handler does (Lua
+ * allows lua_sethook there, and nowhere else: from another thread it would
+ * walk frames the running state may free). The hook runs at the state's
+ * next instruction, call or return, puts back the hook it replaced, and
+ * raises an ugly.error with status UGLY_ERR_INTERRUPTED if the core says
+ * the interrupt is still to be taken. It is set on the main thread of the
+ * state: a coroutine that loops is stopped when it yields or returns.
+ */
+static void interrupt_hook(lua_State *L, lua_Debug *ar){
+	(void)ar ;
+	lrt *r = R(L) ;
+	if (r == NULL){
+		lua_sethook(L, NULL, 0, 0) ;     /* detached since */
+		return ;
+	}
+	lua_sethook(L, r->hook, r->hook_mask, r->hook_count) ;
+	ugly_ctx *ctx = ugly_current_ctx() ;
+	if (ugly_interrupted(ctx)){
+		throw_ugly_error(L, ctx, ugly_fail(ctx, r->urt, UGLY_ERR_INTERRUPTED, "Interrupted", "interrupted")) ;
+	}
+}
+
+
+static void lua_interrupt(ugly_rt *rt, void *native, ugly_ctx *target){
+	(void)rt ;
+	lrt *r = native ;
+	if (! ugly_ctx_on_thread(target)){
+		return ;     /* not ours to tell from here: the core stops it at its next call out */
+	}
+	lua_Hook now = lua_gethook(r->L) ;
+	if (now != interrupt_hook){
+		r->hook = now ;
+		r->hook_mask = lua_gethookmask(r->L) ;
+		r->hook_count = lua_gethookcount(r->L) ;
+	}
+	lua_sethook(r->L, interrupt_hook, LUA_MASKCALL | LUA_MASKRET | LUA_MASKCOUNT, 1) ;
 }
 
 
@@ -414,6 +461,19 @@ static ugly_status lua_failure(ugly_ctx *ctx, lrt *r){
 		lua_getiuservalue(L, -1, 1) ;
 		if (lua_istable(L, -1)){
 			char type[64] ;
+			/* An interruption stays one, however often Lua raises it again. */
+			lua_getfield(L, -1, "interrupted") ;
+			int interrupted = lua_toboolean(L, -1) ;
+			lua_pop(L, 1) ;
+			if (interrupted){
+				lua_getfield(L, -1, "type") ;
+				snprintf(type, sizeof(type), "%s", (lua_isstring(L, -1) ? lua_tostring(L, -1) : "Interrupted")) ;
+				lua_getfield(L, -2, "message") ;
+				ugly_status st = ugly_fail(ctx, r->urt, UGLY_ERR_INTERRUPTED, type,
+					(lua_isstring(L, -1) ? lua_tostring(L, -1) : "interrupted")) ;
+				lua_pop(L, 4) ;
+				return st ;
+			}
 			lua_getfield(L, -1, "type") ;
 			snprintf(type, sizeof(type), "%s", (lua_isstring(L, -1) ? lua_tostring(L, -1) : "error")) ;
 			lua_getfield(L, -2, "message") ;     /* stays on the stack while it's used */
@@ -1700,6 +1760,7 @@ static int error_index(lua_State *L){
 	if (strcmp(k, "type") == 0){ lua_pushstring(L, ugly_error_type(b->err)) ; return 1 ; }
 	if (strcmp(k, "message") == 0){ lua_pushstring(L, ugly_error_message(b->err)) ; return 1 ; }
 	if (strcmp(k, "language") == 0){ lua_pushstring(L, ugly_error_language(b->err)) ; return 1 ; }
+	if (strcmp(k, "interrupted") == 0){ lua_pushboolean(L, ugly_error_status(b->err) == UGLY_ERR_INTERRUPTED) ; return 1 ; }
 	if (strcmp(k, "payload") == 0){
 		ugly_ctx *ctx = need_ctx(L) ;
 		ugly_handle h = UGLY_NO_HANDLE ;
@@ -2291,8 +2352,9 @@ static void lua_release(ugly_rt *rt, void *ref){
 
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
-	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE | UGLY_CAP_EVAL | UGLY_CAP_ATTACH,
+	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE | UGLY_CAP_EVAL | UGLY_CAP_ATTACH | UGLY_CAP_INTERRUPT,
 	.name = "lua",
+	.interrupt = lua_interrupt,
 	.rt_new = lua_rt_new,
 	.options = (const char *const []){ "path", "cpath", NULL },
 	.rt_attach = lua_rt_attach,

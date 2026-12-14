@@ -149,7 +149,12 @@ ugly_status ugly_ctx_thread(ugly_ctx **out) ;
  *
  * The innermost call in progress then fails with UGLY_ERR_INTERRUPTED, once:
  * - a language with UGLY_CAP_INTERRUPT stops its own code as soon as its
- *   interpreter can, as it would for its own interruption;
+ *   interpreter can, as it would for its own interruption. Some can only
+ *   be told on the thread that runs them (Lua, whose hook is set from a
+ *   signal handler there): they stop when this is called on ctx's own
+ *   thread, and from any thread only with UGLY_CAP_INTERRUPT_ANY_THREAD.
+ *   A host whose signal may land on another thread sends it on first
+ *   (pthread_kill to ctx's thread, from its handler);
  * - any other (and C code) runs on until it calls out through the core,
  *   which refuses that call; if it returns first, the interrupt passes to
  *   the call around it, and is dropped when the outermost one returns.
@@ -200,7 +205,8 @@ ugly_status ugly_raise(ugly_ctx *ctx, ugly_status status, const char *type, cons
 #define UGLY_CAP_ATTACH         (1u << 2)  /* can attach to an interpreter it didn't create */
 #define UGLY_CAP_EVAL           (1u << 3)  /* supports ugly_rt_eval */
 #define UGLY_CAP_ANY_THREAD     (1u << 4)  /* runtimes can be entered from any thread, concurrently (§6) */
-#define UGLY_CAP_INTERRUPT      (1u << 5)  /* ugly_interrupt stops the language's own code, loops included (§6) */
+#define UGLY_CAP_INTERRUPT      (1u << 5)  /* ugly_interrupt stops the language's own code, loops included, when called on the ctx's own thread (§6) */
+#define UGLY_CAP_INTERRUPT_ANY_THREAD (1u << 6)  /* ... and when called from any other thread too */
 
 /*
  * Loads ugly_<name>.so by full path, from the first directory in UGLY_PLUGIN_PATH
