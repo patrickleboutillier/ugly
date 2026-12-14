@@ -22,7 +22,7 @@ for Lua, CPython and QuickJS, and Perl 5 is ported last.
 
 **Not in v2.0:**
 - a hash protocol for non-string keys (Lua tables with table keys, Python
-  dicts with tuple keys, JS `Map`);
+  dicts with tuple keys, JS `Map`) (added since: §2, "Entries");
 - iterators and generators (added since: §2);
 - async/await and coroutines across runtimes;
 - collecting cycles across runtimes;
