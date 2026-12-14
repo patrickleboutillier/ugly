@@ -55,7 +55,8 @@ typedef enum ugly_status {
 	UGLY_ERR_NOT_IMPLEMENTED,  /* the language could, the plugin doesn't (yet) */
 	UGLY_ERR_USAGE,            /* invalid arguments to the API itself */
 	UGLY_ERR_NOMEM,
-	UGLY_ERR_INTERNAL
+	UGLY_ERR_INTERNAL,
+	UGLY_ERR_INTERRUPTED       /* the call was asked to stop (ugly_interrupt; libugly 2.10) */
 } ugly_status;
 
 
@@ -138,6 +139,28 @@ void ugly_ctx_delete(ugly_ctx *ctx) ;
  */
 ugly_status ugly_ctx_thread(ugly_ctx **out) ;
 
+/*
+ * Asks the call ctx has in progress to stop (libugly 2.10; contract §6,
+ * "Blocking and interruption"). The one function made to be called from
+ * another thread or from a signal handler: it is async-signal-safe, takes
+ * no lock and records no error. Returns whether ctx had a call in progress;
+ * with none, it does nothing. ctx must be alive: keeping it so is the
+ * caller's part (a signal handler on ctx's own thread has nothing to do).
+ *
+ * The innermost call in progress then fails with UGLY_ERR_INTERRUPTED, once:
+ * - a language with UGLY_CAP_INTERRUPT stops its own code as soon as its
+ *   interpreter can, as it would for its own interruption;
+ * - any other (and C code) runs on until it calls out through the core,
+ *   which refuses that call; if it returns first, the interrupt passes to
+ *   the call around it, and is dropped when the outermost one returns.
+ * The error is an ordinary one from there: the languages between see it,
+ * may catch it, and their runtimes stay usable. Results are never thrown
+ * away: a call that completes is not interrupted. Calls block (a call
+ * returns when its language returns): a host that can't wait runs them on
+ * a thread of their own, or bounds them with this.
+ */
+bool ugly_interrupt(ugly_ctx *ctx) ;
+
 /* The error from the last call on ctx, or NULL. Valid until the next call on ctx. */
 const ugly_error *ugly_last_error(const ugly_ctx *ctx) ;
 
@@ -177,6 +200,7 @@ ugly_status ugly_raise(ugly_ctx *ctx, ugly_status status, const char *type, cons
 #define UGLY_CAP_ATTACH         (1u << 2)  /* can attach to an interpreter it didn't create */
 #define UGLY_CAP_EVAL           (1u << 3)  /* supports ugly_rt_eval */
 #define UGLY_CAP_ANY_THREAD     (1u << 4)  /* runtimes can be entered from any thread, concurrently (§6) */
+#define UGLY_CAP_INTERRUPT      (1u << 5)  /* ugly_interrupt stops the language's own code, loops included (§6) */
 
 /*
  * Loads ugly_<name>.so by full path, from the first directory in UGLY_PLUGIN_PATH

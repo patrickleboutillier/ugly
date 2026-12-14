@@ -24,7 +24,8 @@ for Lua, CPython and QuickJS, and Perl 5 is ported last.
 - a hash protocol for non-string keys (Lua tables with table keys, Python
   dicts with tuple keys, JS `Map`) (added since: §2, "Entries");
 - iterators and generators (added since: §2);
-- async/await and coroutines across runtimes;
+- async/await and coroutines across runtimes (calls block: §6, "Blocking
+  and interruption");
 - collecting cycles across runtimes;
 - sandboxing;
 - Java (added since: §10).
@@ -542,6 +543,62 @@ behind its own lock.
   plugin resets it on each outermost entry (`JS_UpdateStackTop`), so a
   host-serialized JS runtime can move between threads too.
 
+### Blocking and interruption
+
+Added with libugly 2.10 and plugin ABI 7 (2026-12-14; decisions 27 to 32).
+
+**A call blocks.** `ugly_call` returns when the language it called
+returns, on the thread that made it, and nothing in the contract makes it
+return sooner by itself. A host that owns an event loop and can't wait runs
+its calls on a thread of their own (the any-thread languages take them from
+any thread), or bounds them with an interrupt. Asynchronous calls are not
+in the contract (Scope).
+
+**`ugly_interrupt(ctx)` asks the call ctx has in progress to stop.** It is
+the one function made for another thread or a signal handler: it is
+async-signal-safe, takes no lock and records no error. It returns whether
+ctx had a call in progress; with none, it does nothing. The ctx must be
+alive, which is the caller's part.
+
+- **It aims at a ctx, not at a runtime**: at one thread's chain of calls,
+  whatever languages are in it. Other threads inside the same runtime
+  (Python's) run on.
+- **The innermost call in progress fails with `UGLY_ERR_INTERRUPTED`,
+  once.** A language with `UGLY_CAP_INTERRUPT` stops its own code as soon
+  as its interpreter can, the way its own interruption would (cleanup code
+  runs), and the error is that language's. Any other language, and C code,
+  runs on until it calls out through the core, which refuses that call
+  (the error is the core's, type `Interrupted`).
+- **An interrupt nobody took passes outward.** If the innermost call
+  returns before the interrupt was delivered, the interrupt belongs to the
+  call around it, whose language is told then; when the outermost call
+  returns it is dropped. So an interrupt that comes too late does nothing,
+  and never spoils the next call.
+- **A result is never thrown away.** A call that completes has completed:
+  the core doesn't turn a success into `UGLY_ERR_INTERRUPTED`.
+- **From there it is an ordinary error.** It crosses the languages between
+  as any error does (rule 7), keeping its status; code may catch it, and
+  then it is over, as a caught `KeyboardInterrupt` is. (A binding raises
+  what its language uses for an interruption: to be done with each
+  language, as is the capability itself; the mock has it.) A loop that swallows it takes a second interrupt
+  to stop. Every runtime stays usable.
+- **What can't be stopped** is a language without the capability that
+  never calls out (`sum [1..]` in a plugin that hasn't got it), and C code
+  that never returns. The capability says which is which, and tests skip
+  by it.
+
+**The plugin's part** (rule 10 of `ugly_plugin.h`). `interrupt(rt, native,
+target)` is called from the signal handler or the foreign thread, at any
+moment of the call, perhaps more than once, perhaps late: it does
+async-signal-safe work only, which arranges for the interpreter to look
+soon, on the thread running the call (`lua_sethook`, a flag QuickJS's
+interrupt handler reads, a pending call, a byte on a pipe for a helper
+thread). What runs there asks `ugly_interrupted(ctx)`, which is true once,
+and only then stops the language's code. The entry point fails with
+`UGLY_ERR_INTERRUPTED` (`ugly_fail`) when that reaches the boundary. The
+core keeps the runtime alive while it tells the plugin: a deletion on
+another thread waits those few instructions, and is never refused for it.
+
 ## 7. Lifecycle: languages and runtimes
 
 **Capabilities.** Plugins declare what they can do, instead of failing at
@@ -552,6 +609,9 @@ visible in the plugin's declaration rather than hidden in a test log.
 - `UGLY_CAP_ATTACH`: can attach to an interpreter it didn't create (needed
   for a binding).
 - `UGLY_CAP_EVAL`: supports `ugly_rt_eval`.
+- `UGLY_CAP_ANY_THREAD`: any thread may enter its runtimes (§6).
+- `UGLY_CAP_INTERRUPT`: `ugly_interrupt` stops the language's own code,
+  loops included (§6).
 
 **Restart is a declared property.** v1 found that
 perl can't run `PERL_SYS_TERM` and then start again in the same process.
@@ -826,6 +886,10 @@ language, in `tests/<lang>/` (the mock's are built in). v1's
   the language's own idiom for a foreign collection (`t[k]`, `$t->{$k}`,
   `getEntry`).
 
+- Interruption (§6), for a plugin with `UGLY_CAP_INTERRUPT`: `spin()`
+  loops in the language's own code and never returns; `spin_after(f)`
+  calls `f()` first, then does the same.
+
 Type names are whatever `describe` reports, in the language's own terms.
 Lua uses each metatable's `__name`, so the fixtures set them.
 
@@ -846,6 +910,7 @@ pairwise run is where "2N composes" actually gets proven. The groups:
 | lifecycle | capabilities are honoured; runtime delete makes outstanding handles stale; unload is refused while runtimes are alive; restart is tested only with `RESTARTABLE` |
 | entries | core maps (entries are members, string keys); a table's `ENTRIES`, `entry_count`, `get_entry` (a string key, one that isn't there, one that isn't a string), `entry_keys`; `set_entry` (new and existing), `delete_entry` (twice), an object as a key, or all refused where tables don't change; an entry named like the table's method is apart from it; an object that isn't a table has none |
 | iterators | core lists; `ITERABLE`; one at a time, then the end (twice); batches; nothing produced ahead (`produced()`); `want`; an infinite iterator, freed when released early; the values before an error, then the error; the language's loop over its own and over a core list, stopping early; `to_string` and `stringify` of a counter |
+| interrupt | no call in progress: nothing happens; C code interrupted runs on and its result comes back; the interrupt passes to the caller, and goes with the outermost call; one nobody took is refused at the next call out, once. With `UGLY_CAP_INTERRUPT`: `spin()` stopped from another thread and from a signal handler on its own thread, the error the language's own; an interrupt landing in C passes to the language that called it; L → C → L; the language's loop over its own endless iterator; the runtime works after each |
 | pairwise | values, identity, calls, caught and rethrown errors, iteration, entries (A's idiom reads B's table, and sees an entry set since) and alternating recursion between two languages; deleting one language's runtime while the other holds its values |
 | memory | the whole suite under the valgrind setup: no errors and no leaks |
 
@@ -1041,6 +1106,33 @@ A value with both elements and entries (a Lua table), decided on
     `items()` in Python, `ugly.entry` in JS). The other way, the entry
     first, would have made a Lua array the one 1-based sequence in Python,
     and broken the common case for the rare one.
+
+Blocking and interruption, decided on 2026-12-14 (libugly 2.10, plugin
+ABI 7; §6):
+
+27. **Calls block, and the contract says so.** A host that can't wait uses
+    a thread or an interrupt. Refusing calls from an event loop's thread
+    would refuse the short ones too, and a thread per call is the host's
+    to choose, not the core's to impose; asynchronous calls stay out of
+    scope.
+28. **An interrupt aims at a ctx**, one thread's chain of calls, and stops
+    the innermost. Aiming at a runtime would stop every thread in Python
+    for one thread's Ctrl-C, and would say nothing of the languages
+    between.
+29. **It is delivered once, as an error with a status of its own**
+    (`UGLY_ERR_INTERRUPTED`), and is an ordinary error from there: no
+    sticky state, nothing that makes the calls around it fail too. A
+    language may catch it and go on, as with its own.
+30. **Never a result thrown away, never the next call spoiled.** An
+    interrupt its target didn't take passes to the call around it, and is
+    dropped with the outermost.
+31. **The plugin's slot only arranges for a look; the core's flag
+    decides.** So the slot is safe in a signal handler in every language,
+    and an interrupt the core delivered itself (at a call out) isn't
+    raised a second time by the language.
+32. **A capability, not a requirement** (`UGLY_CAP_INTERRUPT`): a language
+    without it is stopped at its next call out, which is exact about what
+    it can't do.
 
 ## Clarifications from the first implementation
 

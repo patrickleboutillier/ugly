@@ -12,6 +12,7 @@
 /* A call frame: one per call from the core into a plugin, on this thread's ctx. */
 typedef struct frame {
 	struct frame *up ;
+	ugly_rt *rt ;                /* the runtime entered */
 	ugly_handle *borrows ;       /* borrow slots minted for this call's arguments */
 	size_t nborrows, cap ;
 	ugly_handle inline_borrows[8] ;
@@ -23,6 +24,13 @@ struct ugly_ctx {
 	frame *top ;                 /* innermost active call */
 	int depth ;                  /* active frames */
 	ugly_rt *host ;              /* home of this thread's C callables, lists and maps */
+
+	/*
+	 * Interruption (rt.c). Both atomic: ugly_interrupt reads and writes them
+	 * from other threads and from signal handlers.
+	 */
+	ugly_rt *running ;           /* the innermost frame's runtime, or NULL */
+	int interrupt ;              /* asked to stop, and not delivered yet */
 
 	/* Runtimes ugly_rt_get created (deleted with the ctx), and whether it loaded their language. */
 	struct auto_rt { ugly_rt *rt ; ugly_lang *loaded ; } *autos ;
@@ -56,8 +64,9 @@ struct ugly_lang {
  * (rt_alloc, rt_free), with 'incarnation' bumped: a thread that looked up a
  * handle just before its runtime was deleted may still reach the struct
  * (rt_enter), and must find a runtime it can tell isn't its own. So the
- * fields rt_enter reads before it knows (thread, any_thread,
- * host_serialized, depth, dying, closing, closer, lang_name, incarnation)
+ * fields rt_enter and ugly_interrupt read before they know (thread,
+ * any_thread, host_serialized, depth, peeking, dying, closing, closer,
+ * lang_name, incarnation)
  * are atomic, and depth is never reset: every late reader's increment has
  * its decrement.
  */
@@ -71,6 +80,7 @@ struct ugly_rt {
 	void *native ;
 	pthread_t thread ;           /* the creator: the only thread that may enter, unless any-thread (atomic) */
 	int depth ;                  /* calls into this runtime in progress, on all threads (atomic) */
+	int peeking ;                /* ugly_interrupt calls looking at it, perhaps telling its plugin; never reset, like depth (atomic) */
 	int dying ;                  /* being torn down: no entry at all (atomic) */
 	int closing ;                /* deletion started: only 'closer' may still enter (atomic) */
 	int host_serialized ;        /* any thread may enter: the host lets one in at a time (atomic) */
@@ -129,6 +139,7 @@ ugly_status rt_create(ugly_ctx *ctx, ugly_lang *lang, void *existing, int attach
 ugly_status rt_destroy(ugly_ctx *ctx, ugly_rt *rt) ;
 ugly_status rt_enter(ugly_ctx *ctx, ugly_rt *rt, uint32_t incarnation, frame *f) ;     /* incarnation: from h_lookup */
 void rt_leave(ugly_ctx *ctx, ugly_rt *rt, frame *f) ;
+ugly_status rt_interrupted(ugly_ctx *ctx) ;     /* fails with UGLY_ERR_INTERRUPTED if an interrupt is pending (taking it) */
 ugly_status frame_borrow_args(ugly_ctx *ctx, frame *f, const ugly_val *in, size_t n, ugly_val *out) ;
 ugly_status after_call(ugly_ctx *ctx, ugly_rt *rt, ugly_status st, const char *op, ugly_kind want, ugly_val *out) ;
 

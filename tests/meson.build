@@ -52,7 +52,7 @@ test_env_vars = {
 }
 test_env_base = environment(test_env_vars)
 
-groups = ['values', 'protocol', 'ownership', 'identity', 'callbacks', 'errors', 'threads', 'lifecycle', 'options', 'iterators', 'entries']
+groups = ['values', 'protocol', 'ownership', 'identity', 'callbacks', 'errors', 'threads', 'lifecycle', 'options', 'iterators', 'entries', 'interrupt']
 group_exes = {}
 foreach t : groups
   group_exes += { t: executable('conformance_' + t, t + '.c', dependencies: [ugly_dep, libm]) }
@@ -163,6 +163,11 @@ test('rt-get', executable('rt_get', 'rt_get.c', dependencies: [ugly_dep, depende
 # Deleting a runtime any thread may enter while threads call into it: a late call is a stale handle,
 # never the freed runtime, or a new one made in its memory.
 test('rt-race', executable('rt_race', 'rt_race.c', dependencies: [ugly_dep, dependency('threads')]),
+  protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])
+
+# ugly_interrupt from another thread while runtimes are entered, left, deleted and made again:
+# the plugin is only ever told with a live runtime.
+test('interrupt-race', executable('interrupt_race', 'interrupt_race.c', dependencies: [ugly_dep, dependency('threads')]),
   protocol: 'tap', env: test_env_base, suite: ['conformance', 'core'])
 
 # libugly exports only ugly_*: a host exporting the names of its internals doesn't replace them.

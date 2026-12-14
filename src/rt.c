@@ -1,4 +1,5 @@
 /* Runtimes, and the frame discipline around every call into a plugin. */
+#include <sched.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -70,6 +71,19 @@ ugly_status rt_enter(ugly_ctx *ctx, ugly_rt *rt, uint32_t incarnation, frame *f)
 		return ctx_fail(ctx, UGLY_ERR_TOO_DEEP, "core", "RecursionError", "calls nested more than %d deep",
 			UGLY_MAX_DEPTH) ;
 	}
+	/*
+	 * An interrupt its language didn't deliver is delivered here, to the
+	 * code calling out. With no call in progress there is nothing it could
+	 * be for: one that came as the last call ended is dropped.
+	 */
+	if (LOAD(ctx->interrupt)){
+		if (ctx->top == NULL){
+			STORE(ctx->interrupt, 0) ;
+		}
+		else if (rt_interrupted(ctx) != UGLY_OK){
+			return UGLY_ERR_INTERRUPTED ;
+		}
+	}
 	if (LOAD(rt->incarnation) != incarnation){
 		return stale(ctx) ;     /* before counting in: a runtime made since in this struct isn't disturbed */
 	}
@@ -97,14 +111,33 @@ ugly_status rt_enter(ugly_ctx *ctx, ugly_rt *rt, uint32_t incarnation, frame *f)
 	f->borrows = f->inline_borrows ;
 	f->cap = sizeof(f->inline_borrows) / sizeof(f->inline_borrows[0]) ;
 	f->up = ctx->top ;
+	f->rt = rt ;
 	ctx->top = f ;
 	ctx->depth++ ;
+	STORE(ctx->running, rt) ;
 	h_drain(rt) ;
 	return UGLY_OK ;
 }
 
 
 void rt_leave(ugly_ctx *ctx, ugly_rt *rt, frame *f){
+	/*
+	 * Back in the caller: an interrupt this call didn't take is the
+	 * caller's now (its language is told, as it would have been had it
+	 * arrived a moment later), and nobody's once the outermost call ends.
+	 * 'running' first: an interrupt arriving after that tells the caller
+	 * itself, and one arriving before is seen here.
+	 */
+	ugly_rt *up = (f->up != NULL ? f->up->rt : NULL) ;
+	STORE(ctx->running, up) ;
+	if (LOAD(ctx->interrupt)){
+		if (up == NULL){
+			STORE(ctx->interrupt, 0) ;
+		}
+		else if (up->lang->plugin->interrupt != NULL){
+			up->lang->plugin->interrupt(up, up->native, ctx) ;
+		}
+	}
 	__atomic_sub_fetch(&rt->depth, 1, __ATOMIC_SEQ_CST) ;
 	size_t i ;
 	for (i = 0 ; i < f->nborrows ; i++){
@@ -115,6 +148,64 @@ void rt_leave(ugly_ctx *ctx, ugly_rt *rt, frame *f){
 	}
 	ctx->top = f->up ;
 	ctx->depth-- ;
+}
+
+
+/* ---------------------------------------------------------------- */
+/* Interruption (contract §6)                                       */
+/* ---------------------------------------------------------------- */
+
+ugly_status rt_interrupted(ugly_ctx *ctx){
+	if (! ugly_interrupted(ctx)){
+		return UGLY_OK ;
+	}
+	return ctx_fail(ctx, UGLY_ERR_INTERRUPTED, "core", "Interrupted", "interrupted") ;
+}
+
+
+bool ugly_interrupted(ugly_ctx *ctx){
+	return (ctx != NULL)&&(__atomic_exchange_n(&ctx->interrupt, 0, __ATOMIC_SEQ_CST) != 0) ;
+}
+
+
+/*
+ * From any thread, or from a signal handler on any thread (ctx's own
+ * included, at any instruction of rt_enter or rt_leave): atomics only.
+ *
+ * Telling the plugin needs the runtime kept alive, and known to be the one
+ * ctx is in. So this counts itself in ('peeking'), then looks again:
+ * - if ctx still runs rt, the runtime in this struct is that one, whatever
+ *   the struct held before;
+ * - a deletion marks the runtime closing, then waits for 'peeking' to
+ *   drop (rt_destroy), and we look for 'closing' after counting in: one of
+ *   the two sees the other, so either we leave the runtime alone or it
+ *   stays, with its language, until the plugin has been told. (The
+ *   deleting thread may be inside, running finalizers: those aren't
+ *   interrupted.) Deleting is never refused on our account.
+ * If ctx has moved on, the runtime it runs now is tried instead.
+ */
+bool ugly_interrupt(ugly_ctx *ctx){
+	if ((ctx == NULL)||(LOAD(ctx->running) == NULL)){
+		return false ;
+	}
+	STORE(ctx->interrupt, 1) ;
+	int tries ;
+	for (tries = 0 ; tries < 16 ; tries++){
+		ugly_rt *rt = LOAD(ctx->running) ;
+		if (rt == NULL){
+			break ;      /* the calls have ended: the next one drops what we set (rt_enter) */
+		}
+		__atomic_add_fetch(&rt->peeking, 1, __ATOMIC_SEQ_CST) ;
+		int same = (LOAD(ctx->running) == rt) ;
+		if (same&&(! LOAD(rt->closing))&&(! LOAD(rt->dying))&&(rt->lang->plugin->interrupt != NULL)){
+			rt->lang->plugin->interrupt(rt, rt->native, ctx) ;
+		}
+		__atomic_sub_fetch(&rt->peeking, 1, __ATOMIC_SEQ_CST) ;
+		if (same){
+			break ;
+		}
+	}
+	return true ;
 }
 
 
@@ -291,6 +382,10 @@ ugly_status rt_destroy(ugly_ctx *ctx, ugly_rt *rt){
 		__atomic_store_n(&rt->closing, 0, __ATOMIC_SEQ_CST) ;
 		return ctx_fail(ctx, UGLY_ERR_IN_USE, "core", "", "can't delete a runtime of %s during a call into it",
 			rt->lang->name) ;
+	}
+	/* An ugly_interrupt that didn't see 'closing' may be telling the plugin: a few instructions. */
+	while (LOAD(rt->peeking) > 0){
+		sched_yield() ;
 	}
 
 	/*

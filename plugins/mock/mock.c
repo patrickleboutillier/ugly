@@ -15,6 +15,7 @@
 #include <string.h>
 #include <math.h>
 #include <errno.h>
+#include <time.h>
 
 #include "ugly_plugin.h"
 
@@ -73,6 +74,7 @@ struct mock_rt {
 	int64_t finalized ;  /* objects freed so far */
 	int64_t live ;       /* objects alive now */
 	int64_t produced ;   /* values the last generator made */
+	int stop ;           /* asked to look at its ctx's interrupt (atomic: set from signal handlers and other threads) */
 } ;
 
 
@@ -185,6 +187,18 @@ static ugly_status raise(ugly_ctx *ctx, mock_rt *m, const char *type, const char
 /* A failure with a specific status (no such member, wrong type...). */
 static ugly_status fail(ugly_ctx *ctx, mock_rt *m, ugly_status status, const char *type, const char *message){
 	return ugly_fail(ctx, m->urt, status, type, message) ;
+}
+
+
+/*
+ * Rule 10: what the mock's "interpreter" does between two steps of a loop.
+ * mock_interrupt only set 'stop'; whether to stop is the core's to say, once.
+ */
+static ugly_status poll(ugly_ctx *ctx, mock_rt *m){
+	if ((__atomic_exchange_n(&m->stop, 0, __ATOMIC_SEQ_CST))&&(ugly_interrupted(ctx))){
+		return fail(ctx, m, UGLY_ERR_INTERRUPTED, "Interrupted", "interrupted") ;
+	}
+	return UGLY_OK ;
 }
 
 
@@ -592,6 +606,33 @@ static ugly_status f_bench_self(ugly_ctx *ctx, mock_rt *m, mval *a, size_t n, mv
 }
 
 
+/*
+ * spin() never returns: a loop of the mock's own, which only an interrupt
+ * ends. spin_after(f) calls f() first. (A minute of it raises, so that a
+ * broken interrupt fails a test instead of hanging it.)
+ */
+static ugly_status f_spin(ugly_ctx *ctx, mock_rt *m, mval *a, size_t n, mval *ret){
+	if (n > 1){
+		return raise(ctx, m, "ArgumentError", "wrong number of arguments") ;
+	}
+	ugly_status st = UGLY_OK ;
+	if (n == 1){
+		mval r ;
+		st = mock_call(ctx, m, &a[0], NULL, 0, &r) ;
+		mval_free(&r) ;
+	}
+	struct timespec nap = { 0, 100 * 1000 } ;
+	long naps ;
+	for (naps = 0 ; (st == UGLY_OK)&&(naps < 600000) ; naps++){
+		if ((st = poll(ctx, m)) == UGLY_OK){
+			nanosleep(&nap, NULL) ;
+		}
+	}
+	(void)ret ;
+	return (st != UGLY_OK ? st : raise(ctx, m, "TimeoutError", "spin: nothing interrupted it")) ;
+}
+
+
 static ugly_status f_raise_error(ugly_ctx *ctx, mock_rt *m, mval *a, size_t n, mval *ret){
 	(void)ret ;
 	ARGS(1) ;
@@ -758,6 +799,10 @@ static ugly_status iter_open(ugly_ctx *ctx, mock_rt *m, const mval *xs, mobj **o
 static ugly_status iter_step(ugly_ctx *ctx, mock_rt *m, mobj *it, mval *out, bool *done){
 	*out = mnull() ;
 	*done = false ;
+	ugly_status stopped = poll(ctx, m) ;     /* every loop of the mock's steps an iterator */
+	if (stopped != UGLY_OK){
+		return stopped ;
+	}
 	switch (it->kind){
 		case M_ITER:
 			if ((uint64_t)it->count >= it->items->n){
@@ -996,6 +1041,8 @@ static const struct { const char *name ; mock_fn fn ; } functions[] = {
 	{ "make_table", f_make_table },
 	{ "table_method", f_table_method },
 	{ "entry_of", f_entry_of },
+	{ "spin", f_spin },
+	{ "spin_after", f_spin },
 } ;
 #define NFUNCTIONS (sizeof(functions) / sizeof(functions[0]))
 
@@ -1674,6 +1721,14 @@ static ugly_status mock_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_h
 }
 
 
+/* ABI 7: async-signal-safe, and nothing more than a flag for poll(). */
+static void mock_interrupt(ugly_rt *rt, void *native, ugly_ctx *target){
+	(void)rt ; (void)target ;
+	mock_rt *m = native ;
+	__atomic_store_n(&m->stop, 1, __ATOMIC_SEQ_CST) ;
+}
+
+
 static void mock_release(ugly_rt *rt, void *ref){
 	(void)rt ;
 	obj_unref(ref) ;
@@ -1682,7 +1737,7 @@ static void mock_release(ugly_rt *rt, void *ref){
 
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
-	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE,
+	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE | UGLY_CAP_INTERRUPT,
 	.name = "mock",
 	.init = mock_init,
 	.term = mock_term,
@@ -1714,6 +1769,7 @@ static const ugly_plugin plugin = {
 	.delete_entry = mock_delete_entry,
 	.entry_count = mock_entry_count,
 	.entry_keys = mock_entry_keys,
+	.interrupt = mock_interrupt,
 } ;
 
 

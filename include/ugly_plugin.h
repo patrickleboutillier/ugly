@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define UGLY_PLUGIN_ABI 6     /* 2: delete_member, splice; 3: options; 4: call options; 5: iter, next, to_string; 6: entries */
+#define UGLY_PLUGIN_ABI 7     /* 2: delete_member, splice; 3: options; 4: call options; 5: iter, next, to_string; 6: entries; 7: interrupt */
 
 
 /*
@@ -74,6 +74,14 @@ extern "C" {
  *     interpreter forks itself (os.fork()). A VM whose threads can't be lost
  *     (the JVM, the CLR) can't be forked once started: that's the host's to
  *     avoid.
+ * 10. Interruption (UGLY_CAP_INTERRUPT): 'interrupt' only arranges for the
+ *     interpreter to look, soon and on the thread running the call; what it
+ *     runs there asks ugly_interrupted(), and only if that says yes stops the
+ *     language's code as the language's own interruption would (its
+ *     KeyboardInterrupt, an error out of a Lua hook), so cleanup code runs.
+ *     When that reaches the boundary the entry point fails with
+ *     UGLY_ERR_INTERRUPTED (ugly_fail). An interruption the language's code
+ *     caught is over: nothing is raised twice.
  */
 
 
@@ -183,6 +191,21 @@ typedef struct ugly_plugin {
 	ugly_status (*delete_entry)(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_val key) ;
 	ugly_status (*entry_count)(ugly_ctx *ctx, ugly_rt *rt, void *ref, int64_t *out) ;
 	ugly_status (*entry_keys)(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_handle *out) ;
+
+	/*
+	 * ABI 7. UGLY_CAP_INTERRUPT (rule 10; contract §6): 'target', a ctx with
+	 * a call into rt in progress, was asked to stop (ugly_interrupt). Called
+	 * from a signal handler or from any thread, the target's included, at
+	 * any moment of that call and perhaps more than once: async-signal-safe
+	 * work only (an atomic flag the interpreter polls, lua_sethook, a write
+	 * to a pipe a helper thread reads), no lock, no call into the core. The
+	 * core keeps rt alive meanwhile. It may come late (the call has just
+	 * returned) or for nothing (the core delivered the interrupt itself at a
+	 * call out), which is why the interpreter asks ugly_interrupted() before
+	 * stopping anything. NULL: the language's code runs on to its next call
+	 * out, where the core stops it.
+	 */
+	void (*interrupt)(ugly_rt *rt, void *native, ugly_ctx *target) ;
 } ugly_plugin ;
 
 
@@ -227,6 +250,13 @@ void ugly_rt_set_host_serialized(ugly_rt *rt) ;
  * rt, while the runtime's code is running.
  */
 void ugly_rt_drain(ugly_rt *rt) ;
+
+/*
+ * Whether ctx was asked to stop (ugly_interrupt) and nothing has answered
+ * yet: true once, and the caller is then the one that stops (rule 10). Asked
+ * on ctx's own thread, by what 'interrupt' arranged.
+ */
+bool ugly_interrupted(ugly_ctx *ctx) ;
 
 /* The plugin's per-runtime state, as returned by rt_new/rt_attach. */
 void *ugly_rt_native(const ugly_rt *rt) ;
