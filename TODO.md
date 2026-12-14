@@ -8,12 +8,26 @@ behind each item; what's done is listed at the end. The contract,
 
 In this order:
 
-1. **Interrupting a call, with the blocking model** (Design questions): one
-   contract change, a plugin slot that asks the running call to stop. The
-   bash builtin's Ctrl-C, ugly-repl's `hs> sum [1..]` and the Node binding
-   all wait on it. Core and mock first, then a language per pull request.
-   The pass over §6 as one state machine goes with it, as a review: an
-   interrupt comes from another thread.
+1. **Interrupting a call, with the blocking model**: the contract (§6,
+   "Blocking and interruption", decisions 27 to 32), the core and the mock
+   are done (2026-12-14; libugly 2.10.0, plugin ABI 7: `ugly_interrupt`,
+   `UGLY_ERR_INTERRUPTED`, `UGLY_CAP_INTERRUPT`, the `interrupt` slot and
+   `ugly_interrupted`). Left, a language per pull request, each with its
+   `spin`/`spin_after` fixtures and its binding raising the language's own
+   interruption for the status:
+   - Lua (`lua_sethook` from the slot, an error from the hook) and JS
+     (QuickJS's interrupt handler): the two with a hook made for it.
+   - Python (a pending call, then `KeyboardInterrupt` in the target
+     thread; the first any-thread language, so also the test that only
+     the interrupted thread stops) and Perl (its deferred signals).
+   - Java and C# (a helper thread, `Thread.interrupt` and a cancellation:
+     neither VM stops a loop that doesn't look) and Haskell (`throwTo`,
+     which is what `sum [1..]` needs; frozen otherwise).
+   - Then the users: the bash builtin's and ugly-repl's Ctrl-C call
+     `ugly_interrupt` from their SIGINT handler.
+   - The pass over §6 as one state machine: the interrupt's own races were
+     gone over (`interrupt-race`, ThreadSanitizer); the three thread modes
+     together weren't.
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.
@@ -129,18 +143,11 @@ Lua and JS.
   a promise the core can't check, and both of the core's races were
   here (`ugly_rt_get`, and deleting a shared runtime, both fixed). Worth
   a pass over §6 as one state machine, rather than as three relaxations.
-- [ ] **The blocking model is a harder limit than cycles.** Cycles leak, a
-  bounded cost. A blocking call can't be worked around by a host that owns
-  an event loop: a Node binding (below) stalls Node for as long as Python
-  runs. Settle what the contract says about it (refuse, a thread per
-  call, or the async item below) before the Node binding, not after.
-- [ ] **Interrupting a call.** Nothing can stop a call into another
-  language: in ugly-repl, Ctrl-C reaches Python only when `hs> sum [1..]`
-  returns, which it never does. Each runtime has its own way (a Lua hook,
-  QuickJS's interrupt handler, Perl's deferred signals, `Thread.interrupt`,
-  a Haskell async exception, Python's pending calls): a plugin slot to ask
-  the running call to stop, failing it with a status of its own, would
-  belong with the blocking model above.
+- [x] **The blocking model, and interrupting a call** (2026-12-14): calls
+  block and the contract says so; a host that can't wait uses a thread, or
+  `ugly_interrupt` (contract §6, decisions 27 to 32). So a Node binding
+  runs long calls off its loop's thread, or bounds them. In the core and
+  the mock; the languages are under "Next steps".
 - [ ] **The plugin ABI when plugins live out of tree.** An exact match and
   twin slots (`call` and `call_opts`) are right while all eight are built
   with the core. A plugin released on its own (Wasm, written in Rust)

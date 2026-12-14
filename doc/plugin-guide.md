@@ -209,6 +209,16 @@ lines of C, with no interpreter in the way: read it first.
   can't keep the runtime in its own state: Haskell keeps it in a C
   thread-local, set and restored by every entry point, and only resolves
   handles when there is one.
+- **Interruption is two halves** (`UGLY_CAP_INTERRUPT`, rule 10). The
+  `interrupt` slot runs in a signal handler or on a foreign thread, in the
+  middle of anything: it may only arrange for your interpreter to look
+  (`lua_sethook`, an atomic flag, a byte on a pipe). The look happens on
+  the thread running the call, in a hook or the interpreter's own loop,
+  and asks `ugly_interrupted(ctx)`: true once, and only then do you stop
+  the language's code, as its own interruption would. Never stop on your
+  own flag alone: the core may have delivered the interrupt already (it
+  refuses the next call out), or the call may be over. The mock's `poll`
+  is the whole pattern in six lines.
 - **Test it under ThreadSanitizer** as well as helgrind: helgrind doesn't
   model atomics, TSan does. On recent kernels TSan needs address
   randomization off: `meson setup build-tsan -Db_sanitize=thread`, then

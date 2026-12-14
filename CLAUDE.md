@@ -10,9 +10,9 @@ Treat the author as a domain expert on language interop. Discuss design tradeoff
 
 - `doc/contract.md` is the spec. Its "Decisions" and "Clarifications" sections record everything settled. Every rule in it should be a test in `tests/`.
 - `include/ugly.h` is the public API, and `include/ugly_plugin.h` the plugin contract (the plugin rules plus the core services).
-- `src/` is the core (libugly 2.9.3, plugin ABI 6). Notes: `src/CLAUDE.md`.
+- `src/` is the core (libugly 2.10.0, plugin ABI 7). Notes: `src/CLAUDE.md`.
 - `plugins/<lang>/` holds the plugins (mock, lua, python, js, perl5, java, dotnet, haskell), each with its binding in `binding/`. Notes: `plugins/CLAUDE.md` and `plugins/<lang>/CLAUDE.md`. Read a plugin's notes before changing it.
-- `tests/` is the conformance suite (11 groups × 8 plugins), pairwise, the binding tests and the benchmarks; `examples/` are programs run as tests. Notes: `tests/CLAUDE.md`.
+- `tests/` is the conformance suite (12 groups × 8 plugins), pairwise, the binding tests and the benchmarks; `examples/` are programs run as tests. Notes: `tests/CLAUDE.md`.
 - `doc/languages/<lang>.md` are the user guides, `doc/plugin-guide.md` is for plugin authors, `doc/benchmarks.md` has the measurements, and `doc/design-essay.md` is in the author's first-person voice. `README.md` is the only README.
 - `Dockerfile` and `docker/` are the image with every language built: its build runs the tests, `meson install`s to `/usr/local` (`--libdir=lib`, keeping the build tree), and runs `docker/check.sh` (the hello programs against the install, with their expected output), so it's the test of the install. `.github/workflows/docker.yml` builds it on every change CI runs on, and publishes it on a release tag. `doc/docker.md` is its guide: keep it current with the image. `doc/install.md` is where `meson install` puts each part and what each language needs: keep it current with the `install_dir`s.
 - `TODO.md` has the next steps, the open work, what's parked (Haskell is frozen: no new features), and what's done. `doc/history.md` has the tags, the releases and how to make one, decisions revised, and the 2026 landscape.
