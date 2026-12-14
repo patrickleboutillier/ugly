@@ -4,42 +4,31 @@ Open work, roughly in priority order within each section, with the reasons
 behind each item; what's done is listed at the end. The contract,
 [doc/contract.md](doc/contract.md), records every decision taken.
 
-## Next steps (agreed 2026-12-10)
+## Next steps (agreed 2026-12-14)
 
 In this order:
 
-1. **The teardown race**: deleting a shared any-thread runtime while
-   another thread is between `h_lookup` and `rt_enter`. Done.
-2. **`eval` for Java through JShell** (under Languages): `UGLY_CAP_EVAL`
-   with no new dependency, and ugly-repl's Java lines become Java. Done.
-3. **`meson install`** (Install layout, under Engineering): an install that
-   works, and from it a smaller Docker image. Done; the image isn't much
-   smaller (the build tree is 52 MB of 2.9 GB), but it tests the install.
+1. **Interrupting a call, with the blocking model** (Design questions): one
+   contract change, a plugin slot that asks the running call to stop. The
+   bash builtin's Ctrl-C, ugly-repl's `hs> sum [1..]` and the Node binding
+   all wait on it. Core and mock first, then a language per pull request.
+   The pass over §6 as one state machine goes with it, as a review: an
+   interrupt comes from another thread.
+2. **The plugin ABI out of tree** (Design questions), decided in the same
+   bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
+   written in the contract.
+3. **The bash builtin, to a release** (Embedding in real hosts): the cheap
+   fixes from the 2026-12-13 review (output lost when a function prints
+   then fails, a sparse array's two lengths, `-n` past 64 bits), `-L`
+   building the language's own list, installing it, the Docker image, a
+   user guide. `@name`, `-H` and handles through bash wait for someone to
+   ask.
+4. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
+   again, for OpenResty and Neovim. Ruby is the cheaper alternative.
 
-Released as 2.11.0 (2026-12-11).
-
-Interrupting a call stays under Design questions, with the blocking model:
-nothing asks for it but ugly-repl's Ctrl-C.
-
-## Review findings (2026-11-27)
-
-A bug hunt over the core and the eight plugins, after 2.7.0. Each was
-confirmed by a repro unless marked *(by reading)*. Line numbers are 2.7.0's.
-The crashes, the leaks, the wrong results and the lost errors are fixed (under "Done").
-
-### Crashes: what's left
-
-The eight crashes are fixed (under "Done"), and so are the four seen while
-fixing them.
-
-### Wrong results: what's left
-
-The thirteen are fixed (under "Done"), and so is the one seen while
-fixing them.
-
-### Smaller
-
-All fixed (under "Done").
+Not now: deferred release as the core's default (the bug it prevents bit
+once, in JS, and is fixed), the other languages, and everything under
+"Parked".
 
 ## Embedding in real hosts
 
@@ -114,35 +103,12 @@ already written in Python. HAProxy works, in both of its Lua modes
     call_twice @double 5`). Behind a flag, so a literal `@x` stays a string.
   - `-H HINT`: call options' hint, to pick a Haskell instantiation or a Java
     overload (`ugly_call_opts`).
-  - Haskell from the shell (2026-12-12): `seq 1 10 | ugly -lnL hs sum` can't
-    work, as Haskell has no eval, and `-m` reaches only a module library's
-    functions (`-m Stats hs total` works, with the module built by hand).
-    Three pieces, all for the Haskell plugin rather than the builtin:
-    - **Rank instantiations by a foreign list's elements when they tie.**
-      A list from bash or Python is a handle, matched by type alone, so
-      every `Num a`/`Ord a` instance of `sum`, `sort`, `maximum`, `nub`
-      ties and the call is refused (Python's `P.sum([1, 2, 3])` too). Ints
-      would rank as `Int`, a mix with a float as `Double`, strings as
-      `Text`; the elements are converted anyway, and no Haskell runs early.
-      Changes how the plugin picks: for the author to agree.
-    - **A curated `Prelude` module library**, built and installed with the
-      plugin and on its default module path: about 40 functions
-      specialized to lists (`sum`, `product`, `maximum`, `sort`, `nub`,
-      `words`, `lines`, `map`, `filter`, `show`, `read`...), since
-      `Foldable t` is higher-kinded and the export splice refuses it. A
-      spike of 16 compiled in under a second (190 KB); `words`, `length`,
-      `show` and `map(bash.double, ...)` worked, the rest tied (above).
-    - **`eval` by compiling**, as ugly-repl's Haskell lines do: the code in
-      a small module, built with `ghc`, loaded, and cached on disk by its
-      hash, so `ugly hs 'sum . map read . lines'` composes, and a script's
-      second run is instant. Defaulting as in a module (`Integer`), or an
-      annotation. Needs `ghc` where it runs, as module libraries do. A
-      pipeline `x . y . z` needs this: `-m` calls one function.
+  - Haskell from the shell: under "Parked".
 
 ## Design questions (2026-11-27)
 
 From a read of the design after the review, for consideration: none is
-decided. Unlike the next section, the first two would change what existing
+decided. Unlike the next section, the first would change what existing
 plugins do.
 
 Open by choice, to decide when they come up: `isa`, `can`, `DOES` and
@@ -150,37 +116,6 @@ Open by choice, to decide when they come up: `isa`, `can`, `DOES` and
 sequence is false in Python; a member hides an entry of the same name in
 Lua and JS.
 
-- [x] **`MEMBERS` holds both attributes and entries.** A Python dict's
-  members are its keys, a Java `Map`'s come after its fields and bean
-  getters, a Perl hash's before its object's methods (contract §10). So a
-  key named like a method (`keys`, `get`) is ambiguous, and each plugin
-  settles it its own way. Truffle keeps hash entries apart from members.
-  The hash protocol (below) is listed for non-string keys, but it is also
-  the other half of this split: once it exists, a string key of a dict has
-  two routes. Decide which is canonical before writing it, and whether
-  `get_member` on a dict keeps reaching its keys.
-  **Done in every language** (2026-11-29; libugly 2.8, plugin ABI 6;
-  contract §2 "Entries"): Lua tables, Python mappings, JS `Map`, Perl
-  hashes (an object's keys stay members too), C# dictionaries (an
-  `ExpandoObject`'s keys stay members too), Java `Map` and Haskell `Map k v`
-  (read-only) have `ENTRIES`, their keys are out of `MEMBERS`, and every
-  binding reads a foreign collection's entries, which the pairwise suite
-  checks for each pair (`entry_of`).
-  *The recommendation it follows:* split them. A new
-  trait `ENTRIES` with `get_entry`, `set_entry`, `delete_entry` and
-  iteration over keys, the keys any `ugly_val`: this is the hash protocol,
-  one piece of work, not two. `MEMBERS` becomes what the language's dot
-  reaches (attributes, fields, methods), so `get_member` on a dict stops
-  reaching its keys. A Python dict, a Java `Map`, a C# dictionary, a JS
-  `Map`, a Perl hash and a Haskell `Map` report `ENTRIES` for their keys;
-  a Lua table reports both (its string keys are both). Bindings whose
-  syntax tells the two apart use it (`p.k` and `p["k"]` in Python,
-  `$p->m` and `$p->{k}` in Perl); those where it's one thing (Lua, JS) try
-  the member, then the entry, with an explicit `ugly.entry(p, k)` for an
-  entry a method shadows. The fallback is the binding's: the core stays
-  exact or refused. Keys compare by the home language's own rule. About
-  the size of the iteration work: plugin ABI 6, core and mock first, then
-  a language per pull request.
 - [ ] **Deferred release as the core's default.** Rule: `release` "must be
   safe to re-enter, or defer the work itself". JS got it wrong (a
   destructor re-entering inside QuickJS's collection), and the any-thread
@@ -217,9 +152,6 @@ Lua and JS.
 
 All additive: none of it breaks existing plugins (contract, "Scope").
 
-- [ ] **A hash protocol for non-string keys**: Lua tables keyed by tables,
-  Python dicts keyed by tuples, JS `Map`. See "Design questions": it also
-  decides where a dict's string keys belong.
 - [ ] **Async and coroutines across runtimes.** Hard; probably needs each
   plugin to expose its scheduler.
 - [ ] **Python subinterpreters** (a GIL per interpreter, 3.12+), which would
@@ -272,10 +204,9 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   SIGCONT, SIGWINCH...) at that point. Test it, and decide whether the
   plugin should do anything (it can't take them back without breaking
   `Process`).
-- [ ] **`eval` for C# and Haskell**: C# would need Roslyn's scripting
-  package (NuGet), and Haskell the GHC API or `hint`. ugly-repl's ways
-  (Python syntax over reflection for C#, a module library per line for
-  Haskell) work without them. Java's is done, through JShell.
+- [ ] **`eval` for C#**: it would need Roslyn's scripting package (NuGet).
+  ugly-repl's way (Python syntax over reflection) works without it. Java's
+  is done, through JShell; Haskell's is under "Parked".
 - [ ] **Java through Panama FFM** for the helper side, once JDK 22+ is the
   baseline. Creating the JVM still needs the JNI invocation API.
 - [ ] **R** (`Rf_initEmbeddedR`): the data-science ecosystem. Everything is a
@@ -310,6 +241,41 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   held, and what building it changed (the depth limit, receivers across
   languages, rule 7, static interpreters and bindings, threads, call
   options).
+
+## Parked
+
+Haskell is frozen (2026-12-14): it stays built, tested and in CI, as the
+plugin that keeps the contract honest about languages with no eval,
+immutable values and overloads chosen at the call, but it gets no new
+features. Its audience for in-process embedding is too small to pay for
+them.
+
+- **Haskell from the shell** (2026-12-12): `seq 1 10 | ugly -lnL hs sum` can't
+  work, as Haskell has no eval, and `-m` reaches only a module library's
+  functions (`-m Stats hs total` works, with the module built by hand).
+  Three pieces, all for the Haskell plugin rather than the builtin:
+  - **Rank instantiations by a foreign list's elements when they tie.**
+    A list from bash or Python is a handle, matched by type alone, so
+    every `Num a`/`Ord a` instance of `sum`, `sort`, `maximum`, `nub`
+    ties and the call is refused (Python's `P.sum([1, 2, 3])` too). Ints
+    would rank as `Int`, a mix with a float as `Double`, strings as
+    `Text`; the elements are converted anyway, and no Haskell runs early.
+    Changes how the plugin picks: for the author to agree.
+  - **A curated `Prelude` module library**, built and installed with the
+    plugin and on its default module path: about 40 functions
+    specialized to lists (`sum`, `product`, `maximum`, `sort`, `nub`,
+    `words`, `lines`, `map`, `filter`, `show`, `read`...), since
+    `Foldable t` is higher-kinded and the export splice refuses it. A
+    spike of 16 compiled in under a second (190 KB); `words`, `length`,
+    `show` and `map(bash.double, ...)` worked, the rest tied (above).
+  - **`eval` by compiling**, as ugly-repl's Haskell lines do: the code in
+    a small module, built with `ghc`, loaded, and cached on disk by its
+    hash, so `ugly hs 'sum . map read . lines'` composes, and a script's
+    second run is instant. Defaulting as in a module (`Integer`), or an
+    annotation. Needs `ghc` where it runs, as module libraries do. A
+    pipeline `x . y . z` needs this: `-m` calls one function.
+- **`eval` for Haskell**: the GHC API or `hint`. ugly-repl's way (a module
+  library per line) works without it.
 
 ## Done
 
@@ -350,7 +316,8 @@ contract and in the pull requests.
   play with UGLY from several languages): the first-hour papercuts (#82),
   resizing and deleting from Python and JS (#83), the members/entries split
   (#84 and after: every language has `ENTRIES`, every binding reads them,
-  and the pairwise suite checks each pair), and the Docker image
+  and the pairwise suite checks each pair; a key is any value, so this is
+  also the hash protocol for non-string keys), and the Docker image
   (`ghcr.io/patrickleboutillier/ugly`; it keeps the build tree and installs
   nothing, so "Install layout" is still open).
 - **Languages:** QuickJS, Perl 5 (with namespace import and complete ties),

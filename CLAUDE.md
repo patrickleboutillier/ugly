@@ -15,7 +15,7 @@ Treat the author as a domain expert on language interop. Discuss design tradeoff
 - `tests/` is the conformance suite (11 groups × 8 plugins), pairwise, the binding tests and the benchmarks; `examples/` are programs run as tests. Notes: `tests/CLAUDE.md`.
 - `doc/languages/<lang>.md` are the user guides, `doc/plugin-guide.md` is for plugin authors, `doc/benchmarks.md` has the measurements, and `doc/design-essay.md` is in the author's first-person voice. `README.md` is the only README.
 - `Dockerfile` and `docker/` are the image with every language built: its build runs the tests, `meson install`s to `/usr/local` (`--libdir=lib`, keeping the build tree), and runs `docker/check.sh` (the hello programs against the install, with their expected output), so it's the test of the install. `.github/workflows/docker.yml` builds it on every change CI runs on, and publishes it on a release tag. `doc/docker.md` is its guide: keep it current with the image. `doc/install.md` is where `meson install` puts each part and what each language needs: keep it current with the `install_dir`s.
-- `TODO.md` has the open work, the 2026-11-27 review's findings, and what's done. `doc/history.md` has the tags, the releases and how to make one, decisions revised, and the 2026 landscape.
+- `TODO.md` has the next steps, the open work, what's parked (Haskell is frozen: no new features), and what's done. `doc/history.md` has the tags, the releases and how to make one, decisions revised, and the 2026 landscape.
 
 ## Rules that are easy to get wrong
 
