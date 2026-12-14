@@ -101,6 +101,25 @@ already written in Python. HAProxy works, in both of its Lua modes
     interactive shell (job control, readline) with a JVM or a CLR loaded,
     bash 5.2 or 5.3, or the plugin's splice, set-index, delete and member
     names (the conformance suite can't attach to a shell).
+  - **`bash-builtin` fails CI at random** (found 2026-12-14, not fixed;
+    it has failed two runs, on master after #145's merge and on #151). Two
+    symptoms, both in the part of `test.sh` that runs with a JVM, a CLR
+    and GHC loaded in the shell:
+    - In CI (Ubuntu 22.04), a hang: the test takes 4 s and was killed at
+      30 s, its last line `ok 68` (`ugly java 'bash.get("DEST")'`), so in
+      check 69 (`ugly -v up java '(Function<String, String>) ...'`) or
+      just before it. Not reproduced here.
+    - Here, under load (the test run 6 at a time: 8 failures in 86), the
+      last check, 73: the script's last line, `y=$(ugly java '3') || echo
+      refused`, prints nothing and the script still exits 0 (`2`, `4`,
+      then no `refused`). So either the subshell wasn't refused, or the
+      shell stopped reading its script after `ugly java '2 + 2'`. Run
+      alone it passed 3 times in 3.
+    Not yet known: whether the two are one bug, and which of the VMs'
+    signal handlers (the JVM's `-Xcheck:jni` reports the CLR's "handler
+    modified" at that point), the fork, or `started_in` is at fault. To
+    reproduce: the test's command and environment from `meson introspect
+    build --tests`, six copies at once, fifteen rounds.
   - Passing a foreign value through bash: it arrives as its text. A token
     the builtin would take back (`ugly py f "$obj"`) would make handles
     round-trip.
