@@ -18,7 +18,9 @@ In this order:
    - Lua (`lua_sethook` from the slot, an error from the hook) and JS
      (QuickJS's interrupt handler): the two with a hook made for it.
    - Python (a pending call, then `KeyboardInterrupt` in the target
-     thread; the first any-thread language, so also the test that only
+     thread, and the binding raises `KeyboardInterrupt` for the status
+     too, not an `ugly.Error`: the author's choice, 2026-12-14, so
+     `except Exception` doesn't swallow it; the first any-thread language, so also the test that only
      the interrupted thread stops) and Perl (its deferred signals).
    - Java and C# (a helper thread, `Thread.interrupt` and a cancellation:
      neither VM stops a loop that doesn't look) and Haskell (`throwTo`,
