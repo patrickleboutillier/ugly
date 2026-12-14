@@ -81,7 +81,11 @@ extern "C" {
  *     KeyboardInterrupt, an error out of a Lua hook), so cleanup code runs.
  *     When that reaches the boundary the entry point fails with
  *     UGLY_ERR_INTERRUPTED (ugly_fail). An interruption the language's code
- *     caught is over: nothing is raised twice.
+ *     caught is over: nothing is raised twice. An interpreter that can only
+ *     be told on its own thread (Lua's lua_sethook) does nothing when
+ *     'interrupt' runs elsewhere (ugly_ctx_on_thread), and leaves out
+ *     UGLY_CAP_INTERRUPT_ANY_THREAD: the interrupt then waits for its next
+ *     call out.
  */
 
 
@@ -257,6 +261,12 @@ void ugly_rt_drain(ugly_rt *rt) ;
  * on ctx's own thread, by what 'interrupt' arranged.
  */
 bool ugly_interrupted(ugly_ctx *ctx) ;
+
+/*
+ * Whether the calling thread is ctx's own. Async-signal-safe (no
+ * thread-local is read): for an 'interrupt' that may only act there.
+ */
+bool ugly_ctx_on_thread(const ugly_ctx *ctx) ;
 
 /* The plugin's per-runtime state, as returned by rt_new/rt_attach. */
 void *ugly_rt_native(const ugly_rt *rt) ;

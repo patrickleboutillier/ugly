@@ -183,4 +183,14 @@ function M.entry_of(t, k)
 	return t[k]
 end
 
+-- Interruption: loops of Lua's own, which only an interrupt ends.
+function M.spin()
+  while true do end
+end
+
+function M.spin_after(f)
+  f()
+  while true do end
+end
+
 return M

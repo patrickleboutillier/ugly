@@ -569,6 +569,16 @@ alive, which is the caller's part.
   runs), and the error is that language's. Any other language, and C code,
   runs on until it calls out through the core, which refuses that call
   (the error is the core's, type `Interrupted`).
+- **Some languages can only be told on their own thread.** Lua's hook may
+  be set from a signal handler on the thread that runs the state, not
+  from another thread, and Perl's signals are the same. Such a language
+  has `UGLY_CAP_INTERRUPT` without `UGLY_CAP_INTERRUPT_ANY_THREAD`: it
+  stops when `ugly_interrupt` is called on the ctx's own thread, and an
+  interrupt from elsewhere waits for its next call out. A host whose
+  signal may land on another thread (a JVM or a CLR is loaded) sends it
+  on from its handler (`pthread_kill` to the ctx's thread); a host that
+  watches from a thread of its own does the same with a signal it owns.
+  The core owns no signal.
 - **An interrupt nobody took passes outward.** If the innermost call
   returns before the interrupt was delivered, the interrupt belongs to the
   call around it, whose language is told then; when the outermost call
@@ -611,7 +621,8 @@ visible in the plugin's declaration rather than hidden in a test log.
 - `UGLY_CAP_EVAL`: supports `ugly_rt_eval`.
 - `UGLY_CAP_ANY_THREAD`: any thread may enter its runtimes (§6).
 - `UGLY_CAP_INTERRUPT`: `ugly_interrupt` stops the language's own code,
-  loops included (§6).
+  loops included, when called on the ctx's own thread (§6);
+  `UGLY_CAP_INTERRUPT_ANY_THREAD`: from any other thread too.
 
 **Restart is a declared property.** v1 found that
 perl can't run `PERL_SYS_TERM` and then start again in the same process.
@@ -910,7 +921,7 @@ pairwise run is where "2N composes" actually gets proven. The groups:
 | lifecycle | capabilities are honoured; runtime delete makes outstanding handles stale; unload is refused while runtimes are alive; restart is tested only with `RESTARTABLE` |
 | entries | core maps (entries are members, string keys); a table's `ENTRIES`, `entry_count`, `get_entry` (a string key, one that isn't there, one that isn't a string), `entry_keys`; `set_entry` (new and existing), `delete_entry` (twice), an object as a key, or all refused where tables don't change; an entry named like the table's method is apart from it; an object that isn't a table has none |
 | iterators | core lists; `ITERABLE`; one at a time, then the end (twice); batches; nothing produced ahead (`produced()`); `want`; an infinite iterator, freed when released early; the values before an error, then the error; the language's loop over its own and over a core list, stopping early; `to_string` and `stringify` of a counter |
-| interrupt | no call in progress: nothing happens; C code interrupted runs on and its result comes back; the interrupt passes to the caller, and goes with the outermost call; one nobody took is refused at the next call out, once. With `UGLY_CAP_INTERRUPT`: `spin()` stopped from another thread and from a signal handler on its own thread, the error the language's own; an interrupt landing in C passes to the language that called it; L → C → L; the language's loop over its own endless iterator; the runtime works after each |
+| interrupt | no call in progress: nothing happens; C code interrupted runs on and its result comes back; the interrupt passes to the caller, and goes with the outermost call; one nobody took is refused at the next call out, once. A loop that calls out, stopped from another thread, in every language. With `UGLY_CAP_INTERRUPT`: `spin()` stopped from a signal handler on its own thread, and from another thread with `UGLY_CAP_INTERRUPT_ANY_THREAD`, the error the language's own; an interrupt landing in C passes to the language that called it; L → C → L; the language's loop over its own endless iterator; the runtime works after each |
 | pairwise | values, identity, calls, caught and rethrown errors, iteration, entries (A's idiom reads B's table, and sees an entry set since) and alternating recursion between two languages; deleting one language's runtime while the other holds its values |
 | memory | the whole suite under the valgrind setup: no errors and no leaks |
 
@@ -1133,6 +1144,13 @@ ABI 7; §6):
 32. **A capability, not a requirement** (`UGLY_CAP_INTERRUPT`): a language
     without it is stopped at its next call out, which is exact about what
     it can't do.
+33. **The core owns no signal** (2026-12-14, with Lua). Lua can only be
+    told on its own thread, and the core could have sent every interrupt
+    there with a signal of its own; but a library that installs a
+    process-wide handler clashes with the VMs and with the host, whose
+    signals they are. So there are two capabilities, and a host forwards
+    its own signal. Setting Lua's hook from another thread was the other
+    way, and reads memory the running VM may free.
 
 ## Clarifications from the first implementation
 

@@ -151,7 +151,8 @@ only to Perl, which receives them as pairs.
 ## Errors
 
 A foreign error is an `ugly.error` userdata with `e.type`, `e.message`,
-`e.language` and `e.payload` (the original exception object). Use `pcall`:
+`e.language`, `e.payload` (the original exception object) and
+`e.interrupted` (true for an interruption, below). Use `pcall`:
 
 ```lua
 local ok, e = pcall(json.loads, "{oops")
@@ -164,6 +165,33 @@ escaped, and raising it again raises its payload with its type and
 message. A Lua error going out has the type
 `__name` of its metatable, `error` for a string, or the Lua type name, and
 its message is the string or the table's `message` field.
+
+## Interrupting Lua
+
+Lua has `UGLY_CAP_INTERRUPT`: a host's `ugly_interrupt(ctx)` stops Lua
+code that is running, a `while true do end` included. The plugin sets a
+hook, as the `lua` program's own Ctrl-C does, and the code is stopped by
+an `ugly.error` whose `e.interrupted` is true (type `Interrupted`), which
+the caller gets as `UGLY_ERR_INTERRUPTED`. `pcall` catches it like any
+error, and it is then over. An interruption that reaches Lua from another
+language's code is the same kind of error:
+
+```lua
+local ok, e = pcall(slow.compute, data)
+if not ok and ugly.is_error(e) and e.interrupted then return end
+```
+
+Two limits, both Lua's:
+- The hook can only be set from the thread that runs the state, so Lua is
+  stopped when `ugly_interrupt` is called there, from a signal handler
+  (Lua lacks `UGLY_CAP_INTERRUPT_ANY_THREAD`). Called from another thread,
+  the interrupt waits until Lua next calls another language. A host whose
+  signal may land elsewhere sends it on:
+  `pthread_kill(lua_thread, SIGINT)` from its handler.
+- The hook is set on the state's main thread: a coroutine that loops is
+  stopped when it yields or returns.
+
+A hook the host had set (a debugger's) is put back once ours has run.
 
 ## Threads
 
