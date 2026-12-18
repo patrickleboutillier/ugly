@@ -4,59 +4,11 @@ Open work, roughly in priority order within each section, with the reasons
 behind each item; what's done is listed at the end. The contract,
 [doc/contract.md](doc/contract.md), records every decision taken.
 
-## Next steps (agreed 2026-12-14)
+## Next steps (agreed 2026-12-14; the first is from 2026-12-18)
 
 In this order:
 
-1. **Interrupting a call, with the blocking model**: the contract (§6,
-   "Blocking and interruption", decisions 27 to 32), the core and the mock
-   are done (2026-12-14; libugly 2.10.0, plugin ABI 7: `ugly_interrupt`,
-   `UGLY_ERR_INTERRUPTED`, `UGLY_CAP_INTERRUPT`, the `interrupt` slot and
-   `ugly_interrupted`). Left, a language per pull request, each with its
-   `spin`/`spin_after` fixtures and its binding raising the language's own
-   interruption for the status:
-   - Lua: done (2026-12-14). Its hook can only be set on its own thread,
-     so there are two capabilities (`UGLY_CAP_INTERRUPT`, and
-     `_ANY_THREAD`, which Lua lacks) and the core owns no signal: a host
-     forwards its own (decision 33, the author's choice). Open: a loop
-     inside a coroutine isn't stopped until it yields.
-   - JS: done (2026-12-18). QuickJS's interrupt handler and a flag, so
-     any thread. Its interruption is QuickJS's own, which JS can't catch
-     and which runs no `finally`; one that comes back from a call out is
-     thrown the same way. Open: an attached context's handler is taken
-     (QuickJS has no way to read the host's), and an interruption thrown
-     inside a job is dropped with the job's other errors.
-   - Python: done (2026-12-18). A thread of the plugin's own sets
-     `KeyboardInterrupt` in the target thread
-     (`PyThreadState_SetAsyncExc`: a pending call only runs on Python's
-     main thread), and the binding raises `KeyboardInterrupt` for the
-     status too, not an `ugly.Error` (the author's choice, 2026-12-14, so
-     `except Exception` doesn't swallow it). Any `KeyboardInterrupt` that
-     escapes is `UGLY_ERR_INTERRUPTED`. The first any-thread language:
-     the test that only the interrupted thread stops is in. Open: code
-     blocked in C (`time.sleep`) finishes that call first.
-   - Perl: done (2026-12-18). Its deferred signals: the slot sets the
-     interpreter's `sig_pending` and a flag, and our signal hook dies
-     with an `Ugly::Error` (`$e->interrupted`), perl's own hook kept.
-     From any thread after all: both are plain stores, unlike Lua's
-     hook.
-   - Haskell: done (2026-12-18). A waker thread throws `UserInterrupt`
-     (`throwTo`) to the Haskell thread running the ctx's call; a call out
-     that was interrupted throws it too. Open, GHC's: a loop that
-     allocates nothing isn't stopped.
-   - Java and C#: parked (2026-12-18, see Parked). The core already
-     stops them at their next call out.
-   - The one host that must outlive Ctrl-C, an interactive bash: done
-     (2026-12-18). The builtin's SIGINT handler calls `ugly_interrupt`
-     for Lua, JS and Haskell; Python and Perl keep their own handlers,
-     which the builtin already forwarded to and which end a sleep too.
-     ugly-repl stays as it is, and a script interpreter takes the default
-     (the process dies), which the author is fine with for both.
-   - The pass over §6 as one state machine: the interrupt's own races were
-     gone over (`interrupt-race`, ThreadSanitizer); the three thread modes
-     together weren't. A read-through, over the five languages that have
-     it.
-   Then **an UGLY interpreter**: a first version is done (2026-12-18), as
+1. **The UGLY interpreter**: a first version is done (2026-12-18), as
    an example. `build/examples/repl/ugly` is ugly-repl under another name,
    running a script of blocks headed `pl>`, `js>`, `py>`...
    (`examples/repl/words.ugly`; README has the rules). Decided with the
@@ -359,26 +311,78 @@ them.
     would rank as `Int`, a mix with a float as `Double`, strings as
     `Text`; the elements are converted anyway, and no Haskell runs early.
     Changes how the plugin picks: for the author to agree.
-  - **A curated `Prelude` module library**, built and installed with the
+  - **A curated `Prelude` module library** (the author passed on it again
+    on 2026-12-18, for scripts), built and installed with the
     plugin and on its default module path: about 40 functions
     specialized to lists (`sum`, `product`, `maximum`, `sort`, `nub`,
     `words`, `lines`, `map`, `filter`, `show`, `read`...), since
     `Foldable t` is higher-kinded and the export splice refuses it. A
     spike of 16 compiled in under a second (190 KB); `words`, `length`,
     `show` and `map(bash.double, ...)` worked, the rest tied (above).
-  - **`eval` by compiling**, as ugly-repl's Haskell lines do: the code in
+  - **`eval` by compiling**, as ugly-repl's Haskell lines did until
+    2026-12-18 (removed with the direction above: in git before PR #165): the code in
     a small module, built with `ghc`, loaded, and cached on disk by its
     hash, so `ugly hs 'sum . map read . lines'` composes, and a script's
     second run is instant. Defaulting as in a module (`Integer`), or an
     annotation. Needs `ghc` where it runs, as module libraries do. A
     pipeline `x . y . z` needs this: `-m` calls one function.
-- **`eval` for Haskell**: the GHC API or `hint`. ugly-repl's way (a module
-  library per line) works without it.
+- **`eval` for Haskell**: the GHC API or `hint`. Less wanted since
+  2026-12-18: the REPL and scripts use Haskell as a library.
 
 ## Done
 
 Released as 2.2.0 (the first release) through 2.12.0; details in the
 contract and in the pull requests.
+
+- **Interrupting a call, with the blocking model** (2026-12-14 to 2026-12-18,
+  unreleased): the contract (§6,
+  "Blocking and interruption", decisions 27 to 32), the core and the mock
+  are done (2026-12-14; libugly 2.10.0, plugin ABI 7: `ugly_interrupt`,
+  `UGLY_ERR_INTERRUPTED`, `UGLY_CAP_INTERRUPT`, the `interrupt` slot and
+  `ugly_interrupted`). Left, a language per pull request, each with its
+  `spin`/`spin_after` fixtures and its binding raising the language's own
+  interruption for the status:
+  - Lua: done (2026-12-14). Its hook can only be set on its own thread,
+    so there are two capabilities (`UGLY_CAP_INTERRUPT`, and
+    `_ANY_THREAD`, which Lua lacks) and the core owns no signal: a host
+    forwards its own (decision 33, the author's choice). Open: a loop
+    inside a coroutine isn't stopped until it yields.
+  - JS: done (2026-12-18). QuickJS's interrupt handler and a flag, so
+    any thread. Its interruption is QuickJS's own, which JS can't catch
+    and which runs no `finally`; one that comes back from a call out is
+    thrown the same way. Open: an attached context's handler is taken
+    (QuickJS has no way to read the host's), and an interruption thrown
+    inside a job is dropped with the job's other errors.
+  - Python: done (2026-12-18). A thread of the plugin's own sets
+    `KeyboardInterrupt` in the target thread
+    (`PyThreadState_SetAsyncExc`: a pending call only runs on Python's
+    main thread), and the binding raises `KeyboardInterrupt` for the
+    status too, not an `ugly.Error` (the author's choice, 2026-12-14, so
+    `except Exception` doesn't swallow it). Any `KeyboardInterrupt` that
+    escapes is `UGLY_ERR_INTERRUPTED`. The first any-thread language:
+    the test that only the interrupted thread stops is in. Open: code
+    blocked in C (`time.sleep`) finishes that call first.
+  - Perl: done (2026-12-18). Its deferred signals: the slot sets the
+    interpreter's `sig_pending` and a flag, and our signal hook dies
+    with an `Ugly::Error` (`$e->interrupted`), perl's own hook kept.
+    From any thread after all: both are plain stores, unlike Lua's
+    hook.
+  - Haskell: done (2026-12-18). A waker thread throws `UserInterrupt`
+    (`throwTo`) to the Haskell thread running the ctx's call; a call out
+    that was interrupted throws it too. Open, GHC's: a loop that
+    allocates nothing isn't stopped.
+  - Java and C#: parked (2026-12-18, see Parked). The core already
+    stops them at their next call out.
+  - The one host that must outlive Ctrl-C, an interactive bash: done
+    (2026-12-18). The builtin's SIGINT handler calls `ugly_interrupt`
+    for Lua, JS and Haskell; Python and Perl keep their own handlers,
+    which the builtin already forwarded to and which end a sleep too.
+    ugly-repl stays as it is, and a script interpreter takes the default
+    (the process dies), which the author is fine with for both.
+  - The pass over §6, a read-through over the five languages that have
+    it (2026-12-18): it found one breach, in Haskell (a throw landing
+    just after an entry's code had finished threw its result away), and
+    the contract now says who has interruption and what each raises.
 
 - **Perl instances are blessed into their class's package** (2026-12-11,
   released as 2.12.0 with the next item):
