@@ -335,11 +335,11 @@ them.
 
 ## Done
 
-Released as 2.2.0 (the first release) through 2.12.0; details in the
+Released as 2.2.0 (the first release) through 2.13.0; details in the
 contract and in the pull requests.
 
 - **Interrupting a call, with the blocking model** (2026-12-14 to 2026-12-18,
-  unreleased): the contract (§6,
+  released as 2.13.0): the contract (§6,
   "Blocking and interruption", decisions 27 to 32), the core and the mock
   are done (2026-12-14; libugly 2.10.0, plugin ABI 7: `ugly_interrupt`,
   `UGLY_ERR_INTERRUPTED`, `UGLY_CAP_INTERRUPT`, the `interrupt` slot and
