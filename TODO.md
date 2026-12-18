@@ -13,9 +13,12 @@ In this order:
    running a script of blocks headed `pl>`, `js>`, `py>`...
    (`examples/repl/words.ugly`; README has the rules). Decided with the
    author: the REPL's markers, no value passing from block to block,
-   sharing by each language's globals, a Python host first. Installed as
-   `<prefix>/bin/ugly`, a link to `ugly-repl` (2026-12-18), and checked in
-   the Docker image.
+   sharing by each language's globals. It was first ugly-repl under
+   another name (a Python host); since 2026-12-18 it is a C host,
+   `examples/repl/ugly.c`: it links libugly alone, loads only the
+   languages a script has blocks in (a Lua script runs in a millisecond),
+   and gives each language `args` as a list of its own. Installed as
+   `<prefix>/bin/ugly`, and checked in the Docker image.
    - **The direction** (the author, 2026-12-18): scripts and the REPL are
      for the interpreted languages (Python, Lua, JS, Perl), which eval
      through the core and share their globals by name; a compiled
@@ -31,9 +34,10 @@ In this order:
      top-level names exported, an `hs` object looking them up), `cs>`
      blocks as real C# (the SDK's compiler per block, or the scripting
      package), a Prelude export module for Haskell.
-   - Open: a guide, and a C host: all four interpreted languages eval
-     through the core, so a small `ugly` binary that loads only the
-     languages a script uses, with no Python host, is within reach.
+   - Open: a guide; whether it stays under `examples/` or becomes a tool
+     of its own (`src/` or `tools/`); a Perl string with bytes over 127
+     and no character over 255 crosses as bytes (the plugin's rule), which
+     surprises in a script (`chr 233`).
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.

@@ -39,18 +39,8 @@ A call into another language can't be interrupted: Ctrl-C reaches Python
 when the call returns, so lua> while true do end runs until the process is
 killed.
 
-A script (a file named *.ugly, or any file when this program is run as
-`ugly`: #!/usr/bin/ugly) is run without a word from the REPL: nothing is
-shown but what its code prints, and there is no last result. A line that is
-only a language's marker (pl>) opens a block of that language's code, which
-goes on to the next marker; code after the marker on its line (py> x = 1)
-is the block's first line. Each language keeps its state from one block to
-its next, and sees the others' globals by name (pl.str, js.words). `args`
-is the list of the script's arguments, in every language. A
-line that is # or starts with '# ' is a comment in any block, as are the
-lines before the first marker. The first error ends the script, with
-status 1 and the line it came from. Ctrl-C ends the process. words.ugly
-is one.
+Scripts, files of blocks of each language's code, are run by `ugly`
+(ugly.c), a C host of its own.
 """
 import ast
 import codeop
@@ -205,12 +195,9 @@ def show_map(items, depth, n=None):
 SHARED = {"py": "python", "lua": "lua", "js": "js", "pl": "perl5"}
 
 
-ARGS = None             # a script's arguments (run_script): `args` everywhere
-
-
 def shared_names(own):
     """The other languages' global namespaces, by their short names."""
-    names = {} if ARGS is None else {"args": ARGS}
+    names = {}
     for name, lang in SHARED.items():
         if lang != own:
             try:
@@ -314,8 +301,6 @@ class Perl(EvalLang):
 class Python(Lang):
     name, ugly, aliases = "py", "python", ("python",)
 
-    filename = "<py>"   # a script's own name, for its tracebacks
-
     def __init__(self):
         self.ns = _session.__dict__
         self.ns["ugly"] = ugly
@@ -332,7 +317,7 @@ class Python(Lang):
             self.ns.update(shared_names(self.ugly))
             self.shared = True
         self.ns["_"] = last
-        return run_python(line, self.ns, self.filename)
+        return run_python(line, self.ns, "<py>")
 
 
 def run_python(line, ns, filename):
@@ -355,7 +340,7 @@ class Compiled(Lang):
         self.name, self.ugly, self.example, self.aliases = name, lang, example, aliases
 
     def run(self, line, last):
-        raise ReplError(f"{self.name}> isn't a language of the prompt or of a script (Python, Lua, JS and Perl are): "
+        raise ReplError(f"{self.name}> isn't a language of the prompt (Python, Lua, JS and Perl are): "
                         f"use it as a library, ugly.module(\"{self.ugly}\", \"{self.example}\")")
 
 
@@ -481,74 +466,7 @@ def is_comment(line):
     return not line.strip() or line.startswith("# ") or line == "#"
 
 
-# --- Scripts ---------------------------------------------------------------
-
-MARKER = re.compile(r"([\w#]+)>(?:\s(.*))?$", re.S)
-
-
-def script_blocks(lines):
-    """A script's blocks: (language, the marker's line number, code). The
-    code is the whole file up to the block's end with every line that isn't
-    the block's left empty, so a language's own line numbers are the
-    file's."""
-    blocks, cur = [], None
-    for n, line in enumerate(lines, 1):
-        m = MARKER.match(line)
-        if m and m.group(1) in langs:
-            cur = [langs[m.group(1)], n, [""] * (n - 1) + [m.group(2) or ""]]
-            blocks.append(cur)
-        elif cur is not None:
-            cur[2].extend([""] * (n - 1 - len(cur[2])) + ["" if is_comment(line) else line])
-    return [(lang, n, "\n".join(code).rstrip()) for lang, n, code in blocks]
-
-
-def script_line(e, path):
-    """The line of the script a Python exception came from, if it says."""
-    if isinstance(e, SyntaxError) and e.filename == path:
-        return e.lineno
-    found = None
-    for frame in traceback.extract_tb(e.__traceback__):
-        if frame.filename == path:
-            found = frame.lineno
-    return found
-
-
-def run_script(path, args):
-    """Runs a script; the process's status."""
-    global ARGS
-    import signal
-    signal.signal(signal.SIGINT, signal.SIG_DFL)        # Ctrl-C ends the process, whatever language is running
-    ARGS = list(args)
-    _session.args = ARGS
-    name = path or "<stdin>"
-    with (open(path) if path else sys.stdin) as src:
-        lines = src.read().splitlines()
-    langs["py"].filename = name
-    for lang, n, code in script_blocks(lines):
-        if not code.strip():
-            continue
-        where, msg = n, None
-        try:
-            lang.run(code, None)
-        except ugly.Error as e:
-            msg = f"[{e.language}] {e.type}: {str(e.message).rstrip()}"
-        except ReplError as e:
-            msg = str(e)
-        except Exception as e:
-            where = script_line(e, name) or where
-            msg = "".join(traceback.format_exception_only(type(e), e)).rstrip()
-        finally:
-            sys.stdout.flush()
-            libc.fflush(None)
-        if msg is not None:
-            print(f"{name}:{where}: {lang.name}> {msg}", file=sys.stderr)
-            return 1
-    return 0
-
-
 def main(argv):
-    if os.path.basename(sys.argv[0]) == "ugly" or (argv and argv[0].endswith(".ugly")):
-        return run_script(argv[0] if argv else None, argv[1:])
     strict = "--strict" in argv
     quiet = "--quiet" in argv
     files = [a for a in argv if not a.startswith("--")]
