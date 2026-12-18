@@ -9,13 +9,13 @@ behind each item; what's done is listed at the end. The contract,
 In this order:
 
 1. **The UGLY interpreter**: a first version is done (2026-12-18), as
-   an example. `build/examples/repl/ugly` is ugly-repl under another name,
+   an example: ugly-repl under another name,
    running a script of blocks headed `pl>`, `js>`, `py>`...
-   (`examples/repl/words.ugly`; README has the rules). Decided with the
+   (`tools/words.ugly`; README has the rules). Decided with the
    author: the REPL's markers, no value passing from block to block,
    sharing by each language's globals. It was first ugly-repl under
    another name (a Python host); since 2026-12-18 it is a C host,
-   `examples/repl/ugly.c`: it links libugly alone, loads only the
+   `tools/ugly.c`, a tool of its own (out of `examples/` the same day): it links libugly alone, loads only the
    languages a script has blocks in (a Lua script runs in a millisecond),
    and gives each language `args` as a list of its own. Installed as
    `<prefix>/bin/ugly`, and checked in the Docker image.
@@ -34,8 +34,7 @@ In this order:
      top-level names exported, an `hs` object looking them up), `cs>`
      blocks as real C# (the SDK's compiler per block, or the scripting
      package), a Prelude export module for Haskell.
-   - Open: a guide; whether it stays under `examples/` or becomes a tool
-     of its own (`src/` or `tools/`); a Perl string with bytes over 127
+   - Open: a guide; a Perl string with bytes over 127
      and no character over 255 crosses as bytes (the plugin's rule), which
      surprises in a script (`chr 233`).
 2. **The plugin ABI out of tree** (Design questions), decided in the same

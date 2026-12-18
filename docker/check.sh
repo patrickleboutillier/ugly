@@ -86,7 +86,7 @@ check repl-haskell '1009' sh -c 'printf "%s\n" "py> hs = ugly.module(\"haskell\"
 
 check script "[('Latin', 2), ('Greek', 2)]
 Latin=2, Greek=2
-36 4.0" ugly ../../examples/repl/words.ugly
+36 4.0" ugly ../../tools/words.ugly
 
 # A C host: the example, compiled against the installed headers and library.
 cc -o "$tmp/polyglot" ../../examples/polyglot.c $(pkg-config --cflags --libs ugly)

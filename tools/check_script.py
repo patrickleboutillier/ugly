@@ -1,4 +1,4 @@
-"""Runs scripts with `ugly`, the C host (test repl-script): what they
+"""Runs scripts with `ugly`, the C host (test ugly-script): what they
 print, their arguments, and where an error is said to be."""
 import os
 import subprocess
