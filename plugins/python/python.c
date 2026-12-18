@@ -124,7 +124,7 @@ static void *waker_main(void *arg){
 
 
 static void waker_at_exit(void) ;
-static pid_t exit_pid ;          /* the process waker_at_exit was registered in */
+static pid_t home_pid ;          /* the process the first waker started in: not a fork's child */
 
 /* With the GIL. The waker takes no signal: the host's are for the host's threads. */
 static void waker_start(void){
@@ -160,15 +160,20 @@ static void waker_start(void){
 	static int at_exit ;
 	if (! at_exit){
 		at_exit = 1 ;
-		exit_pid = getpid() ;
+		home_pid = getpid() ;
 		atexit(waker_at_exit) ;
 	}
 }
 
 
-/* Without the GIL, which the waker may be waiting for. */
+/*
+ * Without the GIL, which the waker may be waiting for. A fork's child leaves
+ * its waker to die with it: a thread that ends there runs the thread-exit
+ * code of every library in the process, and the CLR's crashes in a child
+ * (it lost its threads at the fork).
+ */
 static void waker_stop(void){
-	if (waker_pid != getpid()){
+	if ((waker_pid != getpid())||(getpid() != home_pid)){
 		return ;
 	}
 	close(__atomic_exchange_n(&wake_w, -1, __ATOMIC_SEQ_CST)) ;
@@ -179,17 +184,8 @@ static void waker_stop(void){
 }
 
 
-/*
- * A runtime nobody deleted (a ctx's, with shares left): the waker ends with
- * the process, not after it. Not in a fork's child, whose waker is left to
- * die with it: a thread that ends there runs the thread-exit code of every
- * library in the process, and the CLR's crashes in a child (it lost its
- * threads at the fork).
- */
+/* A runtime nobody deleted (a ctx's, with shares left): the waker ends with the process, not after it. */
 static void waker_at_exit(void){
-	if (getpid() != exit_pid){
-		return ;
-	}
 	if (Py_IsInitialized()&&PyGILState_Check()){
 		Py_BEGIN_ALLOW_THREADS
 		waker_stop() ;
