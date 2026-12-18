@@ -154,6 +154,34 @@ line starting with `# ` is a comment, shown but not run. `--quiet` shows only
 the results and errors, and `--strict` stops at the first error, with
 status 1.
 
+The same program under the name `ugly` runs a **script**
+(`build/examples/repl/ugly words.ugly`, or `#!/path/to/ugly` as the
+script's first line; nothing to set up, it knows where the build's parts
+are). A script is blocks of code, each opened by a language's marker on a
+line of its own, and prints only what its code prints:
+
+```
+#!/usr/bin/ugly
+
+pl>
+our $str = "Caf&#233; &#945;&#955;&#966;&#945; Tokyo" ;
+$str =~ s/&#(\d+);/chr $1/ge ;
+
+js>
+var words = [...pl.str.matchAll(/\p{L}+/gu)].map(([w]) => w) ;
+
+py>
+print(len(js.words), args)
+```
+
+Each language keeps its state from one block to its next and sees the
+others' globals by name, as in the REPL; `args` is the script's arguments.
+`py> x = 1` on one line is a block too. The first error ends the script
+with status 1 and `file:line: lang> message`; Ctrl-C ends the process.
+[words.ugly](examples/repl/words.ugly) and
+[seven.ugly](examples/repl/seven.ugly) are run as a test. It is an example
+for now: not installed.
+
 Variables cross by name too: each language's globals are `py`, `lua`, `js`
 and `pl` in the others (`$py`, `$lua`, `$js` in Perl), so `pl.clean` is
 Perl's `$clean` (`our`, not `my`), `js.words` a JS global (`let` and
