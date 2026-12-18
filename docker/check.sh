@@ -79,9 +79,12 @@ check relay 'Python caught its own exception object: True' \
 # The REPL: a JS array, a line of Haskell compiled and run on it, then Java.
 check repl '120' sh -c "printf 'js> [1, 2, 3]\nhs> sum (map (* 10) it)\njava> it * 2\n' | ugly-repl | tail -n 1"
 
-# A script: Perl, JS, Python and Haskell blocks, run by the installed `ugly`.
+# A script: blocks in all seven languages, run by the installed `ugly`.
 check script "[('Latin', 2), ('Greek', 2)]
-[(\"Latin\",2),(\"Greek\",2)]" ugly ../../examples/repl/words.ugly
+[(\"Latin\",2),(\"Greek\",2)]
+Latin=2, Greek=2
+[Latin=2, Greek=2]
+Latin=2, Greek=2" ugly ../../examples/repl/words.ugly
 
 # A C host: the example, compiled against the installed headers and library.
 cc -o "$tmp/polyglot" ../../examples/polyglot.c $(pkg-config --cflags --libs ugly)
