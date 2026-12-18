@@ -36,6 +36,14 @@ created on demand (§7), resizing and deleting (§2), call options (§11),
 and iteration and stringification (§2).
 The rest of the list is still open ([TODO.md](../TODO.md)).
 
+**Tools built on the contract aren't part of it.** `ugly-repl` and the
+script interpreter `ugly` (examples/repl/) take lines and blocks in
+Python, Lua, JS and Perl only, and use Java, C# and Haskell as libraries:
+that is those tools' choice (2026-12-18), about which languages one
+writes a line at a time. It limits no plugin: every language is a module
+provider and a host by this contract, and a capability (`UGLY_CAP_EVAL`),
+not a language's kind, says which evaluate source.
+
 ## What changes from v1
 
 | | v1 (`v0.02`) | v2 |
