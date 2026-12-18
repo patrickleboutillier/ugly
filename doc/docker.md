@@ -83,6 +83,10 @@ Or run the tour, a session through all seven:
 `ugly-repl examples/repl/tour.txt`. (Before 2.11 it was
 `build/examples/repl/ugly-repl`.)
 
+`ugly` runs a script of blocks, each in its own language
+(`ugly examples/repl/words.ugly`; a script of yours can start with
+`#!/usr/local/bin/ugly` or `#!/usr/bin/env ugly`).
+
 ## Your own programs
 
 Mount your directory and work there:

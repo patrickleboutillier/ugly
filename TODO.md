@@ -61,8 +61,9 @@ In this order:
    running a script of blocks headed `pl>`, `js>`, `py>`...
    (`examples/repl/words.ugly`; README has the rules). Decided with the
    author: the REPL's markers, no value passing from block to block,
-   sharing by each language's globals, a Python host first. Open: installing
-   it (`/usr/bin/ugly`, the Docker image, a guide), a C host that loads
+   sharing by each language's globals, a Python host first. Installed as
+   `<prefix>/bin/ugly`, a link to `ugly-repl` (2026-12-18), and checked in
+   the Docker image. Open: a guide, a C host that loads
    only the languages a script uses (C# and Haskell blocks need an eval
    the core hasn't got), and `hs.name` (below). A Haskell block is a
    module's body with an optional `main`, compiled whole. The author is
