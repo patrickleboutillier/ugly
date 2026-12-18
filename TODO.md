@@ -46,7 +46,12 @@ In this order:
    then fails, a sparse array's two lengths, `-n` past 64 bits), `-L`
    building the language's own list, installing it, the Docker image, a
    user guide. `@name`, `-H` and handles through bash wait for someone to
-   ask.
+   ask. To settle first: **the builtin and the script interpreter are both
+   named `ugly`** (found 2026-12-18). In a shell with the builtin enabled,
+   `ugly script.ugly` is the builtin, not `<prefix>/bin/ugly`; a script
+   run by its `#!` line isn't affected. One is renamed, or the builtin
+   runs a script when its first argument is a file: for the author to
+   choose.
 4. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
    again, for OpenResty and Neovim. Ruby is the cheaper alternative.
 
@@ -138,6 +143,8 @@ already written in Python. HAProxy works, in both of its Lua modes
     which no binding asks for; `bash.f(...)` raises on 1.
   - Installing it (Debian's loadables live in `/usr/lib/bash`), in the
     Docker image too, a user guide, and whether it becomes `plugins/bash/`.
+    Not before its name is settled: `ugly` is the script interpreter's
+    too (Next steps, 3).
   - `-L` makes a core list, which Python sees as a proxy:
     `seq 1 10 | ugly -lnL py print` prints `<ugly.Proxy list>` (it iterates,
     sums and sorts, but has no text). Build the target language's own list
