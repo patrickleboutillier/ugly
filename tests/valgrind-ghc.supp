@@ -1,0 +1,32 @@
+# Valgrind suppressions for the GHC setup only (meson test --setup
+# valgrindghc), on top of tests/valgrind.supp.
+#
+# A thread that ended and was joined leaves its stack, with its thread-local
+# storage, in glibc's cache, which is freed at exit when the process has no
+# other thread. GHC's RTS is never stopped (plugins/haskell), so its threads
+# are still there and the cache stays: memcheck then reports the joined
+# thread's storage as "possibly lost", or doesn't, when an RTS thread made
+# since took that stack. Seen for the interrupt tests' own thread and for the
+# Python plugin's waker after its runtime was deleted (about one run in
+# three, here and in CI). Only that kind, only these two allocations, and
+# only where the RTS runs: under the plain valgrind setup a thread nobody
+# joined is still reported.
+{
+   joined-thread-tls-in-the-stack-cache
+   Memcheck:Leak
+   match-leak-kinds: possible
+   fun:calloc
+   ...
+   fun:_dl_allocate_tls
+   ...
+   fun:pthread_create*
+}
+{
+   joined-thread-dynamic-tls-in-the-stack-cache
+   Memcheck:Leak
+   match-leak-kinds: possible
+   fun:malloc
+   ...
+   fun:tls_get_addr_tail
+   fun:__tls_get_addr
+}
