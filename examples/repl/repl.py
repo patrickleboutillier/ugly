@@ -1,57 +1,52 @@
 #!/usr/bin/env python3
-"""ugly-repl: one prompt, seven languages, and the last result shared by all.
+"""ugly-repl: one prompt, four languages, and the last result shared by all.
 
     js> [3, 1, 2].map(x => x * 10)
     pl> [sort { $a <=> $b } @$_]      # the JS array, sorted in Perl
-    hs> sum it                        -- the Perl array, summed in Haskell
-    py> _ / 4                         # and Haskell's sum, divided in Python
+    lua> #_                           -- the Perl array, measured in Lua
+    py> _ * 14                        # and Lua's count, multiplied in Python
 
 Each line runs in the current language (:js switches to JS), or in the one
 it names (js> ..., or :js ...), and its value becomes the last result, which
-every language sees under its own name: _ in Python, Lua, JS and C#,
-$_ in Perl, it in Java and Haskell. It's the same value everywhere, not a copy: a
-Python list stays a Python list, a proxy in each language it visits.
+every language sees under its own name: _ in Python, Lua and JS, $_ in
+Perl. It's the same value everywhere, not a copy: a Python list stays a
+Python list, a proxy in each language it visits.
 
 Variables cross by name too: each language's globals (ugly.globals) are
 py, lua, js and pl in the others ($py, $lua, $js in Perl), so pl.clean is
 Perl's $clean, js.words a JS global (let and const too), py.counts a
 Python variable. ugly is defined in Lua and JS as well.
 
-How a line runs depends on what the language can do at run time:
+The prompt's languages are the interpreted ones, which run code at run
+time: Lua, JS and Perl through ugly.eval, with _ (or $_) set first, Python
+in the session's __main__ (the REPL is the host). The compiled languages
+aren't written here but used, as libraries, from any line:
 
-  Lua, JS, Perl   ugly.eval, with _ (or $_) set first
-  Java            ugly.eval too (JShell), with it declared first, typed
-                  by its value's class
-  Python          the session's __main__ (the REPL is the host)
-  C#              no eval: Python syntax, with names resolved by reflection
-                  (System.Math.Sqrt(2), IO.Path.Combine("a", "b"))
-  Haskell         no eval and no reflection: each line is compiled by ghc
-                  into a module library and loaded, as GHCi would if it
-                  could; `it` gets a Haskell type from the value it holds
+    py> ugly.module("java", "java.util.UUID").randomUUID()
+    lua> ugly.module("dotnet", "System.Math").Sqrt(2)
+    py> ugly.module("haskell", "Primes").primes     # an export module: this one comes with the REPL
 
 Run build/examples/repl/ugly-repl: Meson writes it from this script with the
-build tree's paths in it (the plugins, the Python binding, ghc and the
-package 'ugly'). This script itself takes them from the environment
-(UGLY_PLUGIN_PATH, PYTHONPATH, UGLY_REPL_GHC, UGLY_REPL_HS_PACKAGE_DB).
+build tree's paths in it (the plugins, the Python binding, Primes.so's
+directory). This script itself takes them from the environment
+(UGLY_PLUGIN_PATH, PYTHONPATH, UGLY_REPL_HS_MODULES).
 A file of lines (or a pipe) is run as a session, a line naming its own
 language as js> ... does. Each line is shown before its result, as on
 screen; --quiet shows only the results (and errors), and --strict stops at
 the first error, with status 1. tour.txt is one.
 
 A call into another language can't be interrupted: Ctrl-C reaches Python
-when the call returns, so hs> sum [1..] runs until the process is killed.
+when the call returns, so lua> while true do end runs until the process is
+killed.
 
 A script (a file named *.ugly, or any file when this program is run as
 `ugly`: #!/usr/bin/ugly) is run without a word from the REPL: nothing is
 shown but what its code prints, and there is no last result. A line that is
 only a language's marker (pl>) opens a block of that language's code, which
 goes on to the next marker; code after the marker on its line (py> x = 1)
-is the block's first line. A Haskell block is a module's body (imports,
-then declarations, as in a .hs file), compiled whole: its declarations
-stay for later blocks, and its main, if it has one, is run; hs> expr on
-one line is a line of the REPL's. Each language keeps its state from one block to
+is the block's first line. Each language keeps its state from one block to
 its next, and sees the others' globals by name (pl.str, js.words). `args`
-is the list of the script's arguments, in every language but Haskell. A
+is the list of the script's arguments, in every language. A
 line that is # or starts with '# ' is a comment in any block, as are the
 lines before the first marker. The first error ends the script, with
 status 1 and the line it came from. Ctrl-C ends the process. words.ugly
@@ -63,23 +58,16 @@ import ctypes
 import itertools
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import traceback
 
 # Set by Meson in the build tree's copy; the environment otherwise.
 PLUGIN_PATH = "@PLUGIN_PATH@"
 PYTHON_BINDING = "@PYTHON_BINDING@"
-GHC = "@GHC@"
-HS_PACKAGE_DB = "@HS_PACKAGE_DB@"
+HS_MODULES = "@HS_MODULES@"     # where Primes.so is, the Haskell library that comes with this
 if not PLUGIN_PATH.startswith("@"):
     os.environ["UGLY_PLUGIN_PATH"] = ":".join(filter(None, [PLUGIN_PATH, os.environ.get("UGLY_PLUGIN_PATH")]))
     sys.path.insert(0, PYTHON_BINDING)
-if GHC.startswith("@"):
-    GHC = os.environ.get("UGLY_REPL_GHC", "ghc")
-    HS_PACKAGE_DB = os.environ.get("UGLY_REPL_HS_PACKAGE_DB", "")
 
 # Python lines run in a module of their own, made the process's __main__
 # before the binding attaches, so it is what ugly.globals("python") gives
@@ -92,6 +80,14 @@ sys.modules["__main__"] = _session
 import ugly  # noqa: E402 (after the paths and __main__)
 
 libc = ctypes.CDLL(None)
+
+if HS_MODULES.startswith("@"):
+    HS_MODULES = os.environ.get("UGLY_REPL_HS_MODULES", "")
+if HS_MODULES:
+    try:
+        ugly.configure("haskell", path=[HS_MODULES])      # UGLY_HASKELL_PATH's come after
+    except ugly.Error:
+        pass            # no Haskell plugin
 
 PREVIEW = 20            # elements shown of a collection
 DEPTH = 3               # levels shown of nested collections
@@ -351,343 +347,47 @@ def run_python(line, ns, filename):
     return None
 
 
-class Names(dict):
-    """The globals of a Java or C# line: what Python lacks is a class (or
-    type) in one of the default packages (namespaces), else a package or a
-    class by that name: java.util.UUID is java's util's UUID."""
+class Compiled(Lang):
+    """Java, C# and Haskell: not written here, line by line or in blocks,
+    but used as libraries, from any line (ugly.module)."""
 
-    def __init__(self, lang, defaults, **kw):
-        super().__init__(**kw)
-        self.lang, self.defaults = lang, defaults
-
-    def __missing__(self, name):
-        for full in [f"{p}.{name}" for p in self.defaults] + [name]:
-            try:
-                return ugly.module(self.lang, full)
-            except ugly.Error:
-                pass
-        raise NameError(f"name {name!r} is not defined in Python or {self.lang}")
-
-
-class Reflective(Lang):
-    """C#: no eval, so the line is Python, and names are types."""
-    defaults = ()
-    filename = None
-
-    def __init__(self):
-        self.ns = Names(self.ugly, self.defaults, ugly=ugly)
-        self.shared = False
+    def __init__(self, name, lang, example, aliases=()):
+        self.name, self.ugly, self.example, self.aliases = name, lang, example, aliases
 
     def run(self, line, last):
-        if not self.shared:
-            self.ns.update(shared_names(self.ugly))
-            self.shared = True
-        self.ns["_"] = last
-        return run_python(line, self.ns, self.filename or f"<{self.name}>")
+        raise ReplError(f"{self.name}> isn't a language of the prompt or of a script (Python, Lua, JS and Perl are): "
+                        f"use it as a library, ugly.module(\"{self.ugly}\", \"{self.example}\")")
 
 
-class Java(Lang):
-    """Java's eval is JShell's: a line is Java, and its declarations stay.
-    The last result is it (_ is a keyword), declared before each line: as
-    JShell typed it if a Java line gave it (ArrayList<String>, generics and
-    all), else with its value's class if that's public (Long, ugly.Foreign
-    for another language's value), else its public supertype with the most
-    methods (List for List.of's, the interface of a lambda), so it.size()
-    compiles; Object if those declarations fail."""
-    name, ugly, it, aliases = "java", "java", "it", ()
-    SETTER = """(java.util.function.Function<Object, String>) v -> {
-  uglyLast[0] = v;
-  if (v == null) return "Object";
-  Class<?> c = v.getClass();
-  if (! c.isHidden() && c.getName().startsWith("REPL.")) return c.getSimpleName();
-  java.util.function.Predicate<Class<?>> open = k -> java.lang.reflect.Modifier.isPublic(k.getModifiers())
-    && (k.getCanonicalName() != null) && k.getModule().isExported(k.getPackageName());
-  if (open.test(c) && ! c.isHidden()) return c.getCanonicalName();
-  Class<?> best = null;
-  java.util.ArrayDeque<Class<?>> todo = new java.util.ArrayDeque<>(java.util.List.of(c));
-  while (! todo.isEmpty()) {
-    Class<?> k = todo.poll();
-    if ((k != Object.class) && open.test(k) && ! k.isHidden()
-        && ((best == null) || (k.getMethods().length > best.getMethods().length))) best = k;
-    if (k.getSuperclass() != null) todo.add(k.getSuperclass());
-    todo.addAll(java.util.List.of(k.getInterfaces()));
-  }
-  return (best == null ? "Object" : best.getCanonicalName());
-}"""
-
-    PRIMITIVES = {"boolean", "byte", "char", "short", "int", "long", "float", "double"}
-
-    def __init__(self):
-        self.setter = None
-        self.mine = self.typed = None      # Java's last value, and its static type
-
-    def run(self, line, last):
-        if self.setter is None:
-            ugly.eval("java", "Object[] uglyLast = new Object[1];")
-            self.setter = ugly.eval("java", self.SETTER)
-            self.eval_class = ugly.module("java", "ugly.Eval")
-            for name, lang in SHARED.items():
-                try:
-                    ugly.eval("java", f'ugly.Foreign {name} = (ugly.Foreign) ugly.Ugly.globals("{lang}");')
-                except ugly.Error:
-                    pass        # not built
-            if ARGS is not None:
-                ugly.eval("java", "(java.util.function.Consumer<Object>) v -> { uglyLast[0] = v; }")(ARGS)
-                ugly.eval("java", "ugly.Foreign args = (ugly.Foreign) uglyLast[0];")
-        kinds = [self.setter(last), "Object"]
-        if (last is self.mine) and self.typed and (self.typed not in self.PRIMITIVES):
-            kinds.insert(0, self.typed)
-        for kind in kinds:
-            try:
-                ugly.eval("java", f"{kind} it = ({kind}) uglyLast[0];")
-                break
-            except ugly.Error:
-                pass
-        self.mine = self.typed = None
-        self.mine = ugly.eval("java", line)
-        self.typed = self.eval_class.lastType()
-        return self.mine
-
-
-class CSharp(Reflective):
-    name, ugly, aliases = "cs", "dotnet", ("c#", "csharp", "dotnet")
-    defaults = ("System", "System.Text", "System.IO")
-
-
-class Haskell(Lang):
-    """Each line, a module library: compiled by ghc, loaded, run on it."""
-    name, ugly, it, aliases = "hs", "haskell", "it", ("haskell",)
-    IMPORTS = ["Data.List", "Data.Char", "Data.Maybe", "Data.Ratio",
-               "qualified Data.Map as Map", "Data.Map (Map)",
-               "Ugly (Foreign, Value)", "qualified Ugly"]
-
-    def __init__(self):
-        self.dir = tempfile.mkdtemp(prefix="ugly-repl-hs-")
-        self.count = 0
-        self.imports = []       # the user's, kept for later lines
-        # What later lines see, in order, each a module importing those
-        # before it: ("defs", [declarations]) for let ... and f x = ...
-        # (consecutive ones share a module), and ("block", text, file,
-        # line, has main) for a script's block.
-        self.units = []
-        try:
-            ugly.configure("haskell", path=[self.dir])
-        except ugly.Error:
-            pass                # no Haskell plugin: the first line will say so
-
-    def close(self):
-        shutil.rmtree(self.dir, ignore_errors=True)
-
-    # Looks like a binding (f x = ..., not ==): its error is the one shown.
-    BINDING = re.compile(r"^[a-z_][\w']*[^=]*=(?![=>])")
-
-    def run(self, line, last):
-        stripped = line.strip()
-        if stripped.startswith("import "):
-            self.compile("()", "()", imports=[stripped[7:].strip()])
-            self.imports.append(stripped[7:].strip())
-            return None
-        if stripped.startswith("let ") and not re.search(r"\bin\b", stripped):
-            return self.define(stripped[4:])
-        try:
-            mod = self.compile(hs_type(last), stripped)
-        except ReplError:
-            if "=" not in stripped and "::" not in stripped:
-                raise
-            try:
-                return self.define(stripped)
-            except ReplError:
-                if self.BINDING.match(stripped):
-                    raise
-            raise
-        try:
-            v = mod.run(last)
-            if isinstance(v, ugly.Proxy) and type_name(v).startswith("IO "):
-                v = v()         # an action is run, as GHCi does
-            return v
-        finally:
-            mod.flush()         # its stdout is a pipe's: block-buffered
-
-    def define(self, text):
-        """Declarations (f x = ..., f :: ...; several with ;), kept."""
-        new = [d.strip() for d in text.split(";")]
-        units = list(self.units)
-        if units and units[-1][0] == "defs":
-            units[-1] = ("defs", units[-1][1] + new)
-        else:
-            units.append(("defs", new))
-        self.compile("()", "()", units=units)
-        self.units = units
-
-    MAIN = re.compile(r"^main\b", re.M)
-    IMPORT = re.compile(r"^import[ \t]+(.*(?:\n[ \t]+\S.*)*)", re.M)
-
-    def block(self, text, filename, line):
-        """A script's block: a module's body (imports, then declarations,
-        as in a .hs file), kept for later blocks and lines; its main, if it
-        has one, is run. text's first line is the file's line `line`."""
-        imports = [" ".join(m.group(1).split()) for m in self.IMPORT.finditer(text)]
-        body = self.IMPORT.sub(lambda m: "\n" * m.group(0).count("\n"), text)     # the lines keep their numbers
-        has_main = bool(self.MAIN.search(body))
-        units = [*self.units, ("block", body, filename, line, has_main)]
-        mod = self.compile("()", "{main}" if has_main else "()", imports=imports, units=units)
-        self.imports.extend(imports)
-        self.units = units
-        if has_main:
-            try:
-                v = mod.run(None)
-                if isinstance(v, ugly.Proxy):
-                    v()
-            finally:
-                mod.flush()
-
-    def compile(self, it_type, expr, imports=(), units=None):
-        self.count += 1
-        mod = f"Repl{self.count}"
-        imports = [*self.IMPORTS, *self.imports, *imports]
-        units = self.units if units is None else units
-        names = [f"{mod}U{k}" for k in range(len(units))]
-        sources = []
-        for k, unit in enumerate(units):
-            if unit[0] == "defs":
-                body = unit[1]
-            else:
-                body = [f'{{-# LINE {unit[3]} "{unit[2]}" #-}}', unit[1]]
-            sources.append((names[k], "\n".join([
-                "{-# OPTIONS_GHC -Wno-missing-signatures -Wno-type-defaults -Wno-dodgy-imports #-}",
-                f"module {names[k]} where",
-                *(f"import {i}" for i in imports),
-                *(f"import {n} hiding (main)" for n in names[:k]),
-                *body,
-                ""])))
-        if "{main}" in expr:        # the last unit's, a block's
-            expr = expr.replace("{main}", f"{names[-1]}.main")
-            imports = [*imports, f"qualified {names[-1]}"]
-        line = "\n".join([
-            "{-# LANGUAGE ScopedTypeVariables #-}",
-            "{-# OPTIONS_GHC -Wno-missing-signatures -Wno-type-defaults -Wno-dodgy-imports #-}",
-            f"module {mod}Line (run, flush) where",
-            "import qualified System.IO",
-            *(f"import {i}" for i in imports),
-            *(f"import {n} hiding (main)" for n in names),
-            "flush :: IO ()",
-            "flush = System.IO.hFlush System.IO.stdout",
-            f"run = \\(it :: {it_type}) -> (",
-            f"  {expr}",
-            "  )",
-            ""])
-        export = "\n".join([
-            "{-# LANGUAGE TemplateHaskell #-}",
-            f"module {mod} (run, flush) where",
-            "import Ugly.Export (uglyModule)",
-            f"import {mod}Line (run, flush)",
-            f"uglyModule \"{mod}\" ['run, 'flush]",
-            ""])
-        src = os.path.join(self.dir, "src")
-        os.makedirs(src, exist_ok=True)
-        for name, text in ((f"{mod}Line.hs", line), (f"{mod}.hs", export), *((n + ".hs", t) for n, t in sources)):
-            with open(os.path.join(src, name), "w") as f:
-                f.write(text)
-        cmd = [GHC, "-v0", "-dynamic", "-shared", "-fPIC", "-fno-diagnostics-show-caret",
-               "-i" + src, "-outputdir", os.path.join(self.dir, "obj"),
-               "-package", "ugly", "-package", "containers",
-               "-this-unit-id", mod.lower(), "-o", os.path.join(self.dir, mod + ".so"),
-               os.path.join(src, mod + ".hs"), os.path.join(src, mod + "Line.hs"),
-               *(os.path.join(src, n + ".hs") for n, _ in sources)]
-        if HS_PACKAGE_DB:
-            cmd[1:1] = ["-package-db", HS_PACKAGE_DB]
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True)
-        except FileNotFoundError:
-            raise ReplError(f"no ghc ({GHC}): Haskell lines are compiled")
-        if r.returncode != 0:
-            raise ReplError(tidy_ghc(r.stderr + r.stdout, src))
-        return ugly.module("haskell", mod)
-
-
-def tidy_ghc(text, src):
-    """ghc's messages without the generated files' names and positions."""
-    text = re.sub(re.escape(src) + r"/\w+\.hs:\d+:\d+(?:-\d+)?: ", "", text)
-    text = re.sub(r"\s*\(bound at [^)]*\)", "", text)
-    return "\n".join(l for l in text.strip().splitlines() if l.strip())
-
-
-def hs_type(v, depth=0):
-    """A Haskell type for the last result, from what it holds. A Haskell
-    value keeps its own; one Haskell can't take as a type it names (an
-    object of another language, a mixed list) is a Value."""
-    if v is None:
-        return "()"
-    if isinstance(v, bool):
-        return "Bool"
-    if isinstance(v, int):
-        return "Integer"
-    if isinstance(v, float):
-        return "Double"
-    if isinstance(v, str):
-        return "String"
-    if isinstance(v, ugly.Proxy) and owner(v) == "haskell":
-        return type_name(v).replace("[Char]", "String")
-    if depth > 3:
-        return "Value"
-    if isinstance(v, (list, tuple)):
-        return f"[{unify([hs_type(x, depth + 1) for x in v[:200]])}]"
-    if isinstance(v, dict):
-        return hs_map(list(v.items()), depth)
-    if isinstance(v, ugly.Proxy):
-        k = kind(v)
-        if k == "seq" and len(v) <= 10000:
-            return f"[{unify([hs_type(v[i], depth + 1) for i in range(min(len(v), 200))])}]"
-        if k == "map":
-            return hs_map(entries(v)[:200], depth)
-    return "Value"
-
-
-def hs_map(items, depth):
-    k = unify([hs_type(key, depth + 1) for key, _ in items])
-    if k == "Value":
-        return "Value"
-    return f"(Map {k} {unify([hs_type(x, depth + 1) for _, x in items])})"
-
-
-def unify(types):
-    ts = set(types)
-    if not ts:
-        return "Integer"
-    if ts == {"Integer", "Double"}:
-        return "Double"
-    if len(ts) == 1:
-        return ts.pop()
-    return "Value"
+COMPILED = (Compiled("java", "java", "java.util.UUID"),
+            Compiled("cs", "dotnet", "System.Guid", ("c#", "csharp", "dotnet")),
+            Compiled("hs", "haskell", "Primes", ("haskell",)))
 
 
 langs = {}
-for cls in (Python, Lua, JS, Perl, Java, CSharp, Haskell):
-    lang = cls()
+for lang in (Python(), Lua(), JS(), Perl(), *COMPILED):
     for n in (lang.name, *lang.aliases):
         langs[n] = lang
 
 
 # --- The prompt ------------------------------------------------------------
 
-BANNER = """ugly-repl: Python, Lua, JS, Perl, Java, C# and Haskell, one process.
-:js (and :py :lua :pl :java :cs :hs) switches language; js> line, or :js line,
-runs one line in it. The last result is _ ($_ in Perl, it in Haskell), the same
-value in every language; py.x, lua.x, js.x and pl.x are each one's variables.
+BANNER = """ugly-repl: Python, Lua, JS and Perl, one process.
+:js (and :py :lua :pl) switches language; js> line, or :js line, runs one
+line in it. The last result is _ ($_ in Perl), the same value in every
+language; py.x, lua.x, js.x and pl.x are each one's variables.
 :help for more, :quit (or Ctrl-D) to leave."""
 
-HELP = """Languages: py, lua, js, pl, java, cs, hs.
+HELP = """Languages: py, lua, js, pl.
   :LANG            switch to it                 LANG> line   run one line in it
   :LANG line       the same                     :help :quit
-The last result:   _ in py lua js java cs,  $_ in pl,  it in hs
+The last result:   _ in py lua js,  $_ in pl
 Variables by name: py.x, lua.x, js.x, pl.x ($py->{x}... in Perl; pl.x is $x,
-                   pl["@x"] @x); in Java and C# lines too
+                   pl["@x"] @x)
 Lua, JS, Perl      a line is eval'd (Lua tries 'return line' first)
 Python             the session's __main__; a block continues until a blank line
-Java, C#           Python syntax; names are classes by reflection: java.util.UUID,
-                   System.Math, and the short names of java.lang, java.util, System
-Haskell            a line is compiled with ghc (a second or so); `f x = ...`,
-                   `let ...` and `import M` are kept for later lines; an IO action runs
+Java, C#, Haskell  used as libraries, from any line: ugly.module("java", "java.util.UUID"),
+                   ugly.module("dotnet", "System.Math"), a Haskell export module
 A line ending in \\ goes on to the next. Collections print by their elements,
 anything else as its language prints it, with ‹language type› after it.
 A call into another language can't be interrupted (Ctrl-C waits for it)."""
@@ -739,7 +439,7 @@ class Session:
             lang, line = self.target(text)
             if lang is None:
                 self.error(f"unknown command {cmd.split()[0]} (:help)")
-            elif not line.strip():
+            elif not line.strip() and not isinstance(lang, Compiled):
                 self.lang = lang        # :js, or js>, alone: switch
             else:
                 self.eval(lang, line)
@@ -823,42 +523,26 @@ def run_script(path, args):
     name = path or "<stdin>"
     with (open(path) if path else sys.stdin) as src:
         lines = src.read().splitlines()
-    langs["py"].filename = langs["cs"].filename = name
-    try:
-        for lang, n, code in script_blocks(lines):
-            if not code.strip():
-                continue
-            where, msg = n, None
-            try:
-                if isinstance(lang, Haskell):
-                    # hs> expr, all on the marker's line, is a line of the REPL's;
-                    # anything longer is a module's body, compiled whole.
-                    rows = code.split("\n")
-                    if not any(r.strip() for r in rows[n:]):
-                        lang.run(rows[n - 1], None)
-                    else:
-                        first = next(i for i, r in enumerate(rows) if r.strip())
-                        lang.block("\n".join(rows[first:]), name, first + 1)
-                else:
-                    lang.run(code, None)
-            except ugly.Error as e:
-                msg = f"[{e.language}] {e.type}: {str(e.message).rstrip()}"
-            except ReplError as e:
-                msg = str(e)
-                m = re.match(re.escape(name) + r":(\d+):\d+(?:-\d+)?: (?:error:\s*)?", msg)
-                if m:               # ghc's own position in a block
-                    where, msg = int(m.group(1)), msg[m.end():]
-            except Exception as e:
-                where = script_line(e, name) or where
-                msg = "".join(traceback.format_exception_only(type(e), e)).rstrip()
-            finally:
-                sys.stdout.flush()
-                libc.fflush(None)
-            if msg is not None:
-                print(f"{name}:{where}: {lang.name}> {msg}", file=sys.stderr)
-                return 1
-    finally:
-        langs["hs"].close()
+    langs["py"].filename = name
+    for lang, n, code in script_blocks(lines):
+        if not code.strip():
+            continue
+        where, msg = n, None
+        try:
+            lang.run(code, None)
+        except ugly.Error as e:
+            msg = f"[{e.language}] {e.type}: {str(e.message).rstrip()}"
+        except ReplError as e:
+            msg = str(e)
+        except Exception as e:
+            where = script_line(e, name) or where
+            msg = "".join(traceback.format_exception_only(type(e), e)).rstrip()
+        finally:
+            sys.stdout.flush()
+            libc.fflush(None)
+        if msg is not None:
+            print(f"{name}:{where}: {lang.name}> {msg}", file=sys.stderr)
+            return 1
     return 0
 
 
@@ -913,7 +597,6 @@ def main(argv):
             if strict and session.failed:
                 return 1
     finally:
-        langs["hs"].close()
         if interactive:
             print()
     return 0

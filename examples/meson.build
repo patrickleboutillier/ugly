@@ -31,7 +31,7 @@ if relay_ok
   subdir('relay')
 endif
 
-# The REPL: a prompt for all seven languages (examples/repl/), when the
+# The REPL: a prompt for the four interpreted languages (examples/repl/), when the
 # Python binding is built; its test, when every language is.
 if binding_dirs.has_key('python')
   subdir('repl')

@@ -70,16 +70,18 @@ docker run --rm ghcr.io/patrickleboutillier/ugly python3 build/examples/relay/re
 
 ## The REPL
 
-One prompt for all seven languages, with the last result shared by all
-of them ([examples/repl/](../examples/repl/), shown in the
-[README](../README.md#one-prompt-for-all-seven-the-repl)). Run it with a
+One prompt for the four interpreted languages (Python, Lua, JS, Perl),
+with the last result shared by all of them, and Java, .NET and Haskell
+libraries a call away (`ugly.module("haskell", "Primes").primes` is a
+lazy list that comes with it) ([examples/repl/](../examples/repl/), shown in the
+[README](../README.md#one-prompt-for-the-scripting-languages-the-repl)). Run it with a
 terminal:
 
 ```sh
 docker run --rm -it ghcr.io/patrickleboutillier/ugly ugly-repl
 ```
 
-Or run the tour, a session through all seven:
+Or run the tour, a session:
 `ugly-repl examples/repl/tour.txt`. (Before 2.11 it was
 `build/examples/repl/ugly-repl`.)
 

@@ -100,12 +100,12 @@ rethrows it, and Python catches its own exception object. Run it from a
 build, or in the [Docker image](#trying-it-the-docker-image):
 `python3 build/examples/relay/relay.py`.
 
-### One prompt for all seven: the REPL
+### One prompt for the scripting languages: the REPL
 
 [examples/repl/](examples/repl/) is a REPL where each line is in the
 language you pick, and the last result is shared by all of them: `_` in
-Python, Lua, JS and C#, `$_` in Perl, `it` in Java and Haskell. It's the same
-value everywhere, not a copy.
+Python, Lua and JS, `$_` in Perl. It's the same value everywhere, not a
+copy.
 
 `:pl` switches to Perl, and its prompt is `pl>`. You can also type that
 prefix yourself: `pl> code` runs one line in Perl at any prompt, without
@@ -119,34 +119,49 @@ js> _.map(x => x * 10)
 [30, 10, 20]  ‹js Array›
 pl> [sort { $b <=> $a } @$_]
 [30, 20, 10]  ‹perl5 ARRAY›
-hs> sum it
-60
-hs> [n | n <- [2..], all (\d -> n `mod` d /= 0) [2..n-1]]
-[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, …]  ‹haskell [Integer]›
-py> import itertools; list(itertools.islice(_, 10))
-[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
-java> var l = new java.util.ArrayList<String>(); l.add("pear"); l.add("apple"); l
-['pear', 'apple']  ‹java ArrayList›
-java> it.stream().map(String::toUpperCase).toList()
-['PEAR', 'APPLE']  ‹java ListN›
-cs> System.String.Join(" & ", _)
-'PEAR & APPLE'
+lua> #_
+3
 ```
 
-Lua, JS, Perl and Java have `eval`, so their lines go through `ugly.eval`.
-Java's is JShell's, in the plugin's JVM: its declarations stay, and `it`
-is declared before each line with the type JShell gave it
-(`ArrayList<String>`), so generic code compiles. C# has no `eval`, but
-it has reflection, so a line is written in Python syntax and its names
-are types and namespaces (`System.Math.Sqrt(2)`), which the plugin
-imports as modules. Haskell has
-neither, so each line is compiled by `ghc` into a module library and
-loaded, which takes about a second. Its `it` gets a Haskell type from the
-value it holds, and `f x = ...`, `let` and `import` are kept for later
-lines. The prompt is a Python program using the Python binding. Run
+The prompt's languages are the four interpreted ones, which run code at
+run time: Lua, JS and Perl lines go through `ugly.eval`, and Python's run
+in the session itself (the prompt is a Python program using the Python
+binding). The compiled languages aren't written at the prompt, or in a
+script: they are used, as libraries, from any line. Any Java class or
+.NET type is a module by its name:
+
+```
+py> ugly.module("java", "java.util.List").of("pear", "apple")
+['pear', 'apple']  ‹java List12›
+js> ugly.module("java", "java.util.Collections").max(_)
+'pear'
+lua> ugly.module("dotnet", "System.String").Join(" & ", {_, "fig"})
+'pear & fig'
+pl> Ugly::module("dotnet", "System.Math")->Round(atan2(1, 1) * 4, 4)
+3.1416
+```
+
+Haskell's part is laziness. `Primes` is a small Haskell library that comes
+with the REPL ([Primes.hs](examples/repl/Primes.hs), thirty lines): its
+lists have no end, and each language takes what it needs.
+
+```
+py> hs = ugly.module("haskell", "Primes"); hs.primes
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, …]  ‹haskell [Integer]›
+py> import itertools; list(itertools.islice(hs.primes, 10))
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+js> (() => { for (const p of py.hs.primesFrom(1000)) return p })()
+1009
+lua> py.hs.isPrime(_)
+True
+pl> $py->{hs}{fibs}[90]
+2880067194370816120
+```
+
+Written in Java, C# or Haskell, a program uses that language's own
+binding ([doc/languages/](doc/languages/)). Run
 `build/examples/repl/ugly-repl`, which has the build tree's paths in it;
-[tour.txt](examples/repl/tour.txt) is a session through all seven, run as
-a test.
+[tour.txt](examples/repl/tour.txt) is a session, run as a test.
 
 A file of lines (`ugly-repl session.txt`, or `ugly-repl < session.txt`) runs
 as a session: each line is shown before its result, as on screen, and a
@@ -176,14 +191,11 @@ print(len(js.words), args)
 
 Each language keeps its state from one block to its next and sees the
 others' globals by name, as in the REPL; `args` is the script's arguments.
-`py> x = 1` on one line is a block too. A Haskell block is a module's
-body, compiled whole: imports, then declarations with their signatures,
-guards and `where`s, as in a `.hs` file. Its declarations stay for later
-Haskell blocks, and its `main`, if it has one, is run (each block may have
-its own); a later block can't define a name again. The first error ends the script
+`py> x = 1` on one line is a block too. The languages are the REPL's
+four; a block can use Java, .NET or a Haskell library through
+`ugly.module`. The first error ends the script
 with status 1 and `file:line: lang> message`; Ctrl-C ends the process.
-[words.ugly](examples/repl/words.ugly) and
-[seven.ugly](examples/repl/seven.ugly) are run as a test. `meson install` puts it in
+[words.ugly](examples/repl/words.ugly) is run as a test. `meson install` puts it in
 `<prefix>/bin/ugly` ([doc/install.md](doc/install.md)).
 
 Variables cross by name too: each language's globals are `py`, `lua`, `js`
@@ -635,7 +647,7 @@ laptop (i7-1365U):
 | `plugins/dotnet/` | C# and .NET, on the CLR through its hosting API (`hostfxr`). One CLR per process; types are imported by full name from loaded assemblies or the module path, overloads are chosen as in Java, and keyword arguments bind to parameters by name. Most of it is C# (`Ugly.dll`), which calls the core through P/Invoke; `Ugly.Foreign` is a `DynamicObject`. `Ugly.dll` is also the binding: a .NET program that references it uses the other languages through `Ugly.Interop`. |
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
-| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for all seven (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
+| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL and a script interpreter for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
 | `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
 
 ## Status
