@@ -128,3 +128,7 @@ export function make_table() { return new Map([["one", 1], ["two", 2], [3, "thre
 export function table_method() { return "keys"; }
 // A keyed collection's entry, JS's way: a Map's get(), a foreign collection's as a property.
 export function entry_of(t, k) { return t instanceof Map ? t.get(k) : t[k]; }
+
+// Interruption: loops of JS's own, which only an interrupt ends.
+export function spin() { for (;;) {} }
+export function spin_after(f) { f(); for (;;) {} }

@@ -64,6 +64,8 @@ typedef struct jsrt {
 	JSAtom to_string_tag ;       /* Symbol.toStringTag */
 	JSAtom iterator ;            /* Symbol.iterator */
 	pcache_entry *pcache[64] ;
+	int interrupt ;              /* set by js_interrupt, from any thread or a signal handler (atomic) */
+	int stopped ;                /* on_interrupt stopped the code: the exception pending is that */
 } jsrt ;
 
 typedef struct jsproxy {
@@ -235,6 +237,39 @@ static void run_later(void){
 }
 
 
+/*
+ * Interruption (rule 10). QuickJS calls its runtime's interrupt handler
+ * every few thousand branches and calls: js_interrupt only raises a flag
+ * (from any thread, or a signal handler), and on_interrupt, on the thread
+ * running the code, asks the core whether the interrupt is still to be
+ * taken. Returning 1 makes QuickJS throw its own interruption, an
+ * InternalError "interrupted" that JS can't catch (no catch and no finally
+ * runs: it is what qjs's Ctrl-C does), which js_failure turns into
+ * UGLY_ERR_INTERRUPTED at the boundary. A runtime has one handler and no
+ * way to read it: an attached context's is taken (enter), and cleared at
+ * the detach.
+ */
+static int on_interrupt(JSRuntime *rt, void *opaque){
+	(void)rt ;
+	jsrt *r = opaque ;
+	if (! __atomic_exchange_n(&r->interrupt, 0, __ATOMIC_SEQ_CST)){
+		return 0 ;
+	}
+	if (! ugly_interrupted(ugly_current_ctx())){
+		return 0 ;
+	}
+	r->stopped = 1 ;
+	return 1 ;
+}
+
+
+static void js_interrupt(ugly_rt *rt, void *native, ugly_ctx *target){
+	(void)rt ; (void)target ;
+	jsrt *r = native ;
+	__atomic_store_n(&r->interrupt, 1, __ATOMIC_SEQ_CST) ;
+}
+
+
 static void enter(jsrt *r){
 	will_run++ ;
 	/*
@@ -245,6 +280,9 @@ static void enter(jsrt *r){
 	 */
 	if (r->depth++ == 0){
 		JS_UpdateStackTop(JS_GetRuntime(r->c)) ;
+		if (! r->owns){
+			JS_SetInterruptHandler(r->rt, on_interrupt, r) ;     /* the host may have put its own in since */
+		}
 	}
 }
 
@@ -638,7 +676,13 @@ static JSValue throw_ugly(JSContext *c, ugly_ctx *ctx, ugly_status st){
 		ugly_release(ctx, payload) ;
 	}
 	JS_DefinePropertyValueStr(c, e, "payload", pv, JS_PROP_C_W_E) ;
-	return JS_Throw(c, e) ;
+	int interrupted = (ugly_error_status(err) == UGLY_ERR_INTERRUPTED) ;
+	JS_Throw(c, e) ;
+	if (interrupted){
+		/* As JS's own: code that called out and was interrupted there can't catch it either. */
+		JS_SetUncatchableException(c, 1) ;
+	}
+	return JS_EXCEPTION ;
 }
 
 
@@ -665,6 +709,18 @@ static void str_prop(JSContext *c, JSValueConst obj, const char *name, char *buf
 static ugly_status js_failure(ugly_ctx *ctx, jsrt *r){
 	JSContext *c = r->c ;
 	JSValue e = JS_GetException(c) ;
+
+	/* QuickJS's interruption, which on_interrupt asked for. */
+	if (r->stopped){
+		r->stopped = 0 ;
+		char name[32], message[32] ;
+		str_prop(c, e, "name", name, sizeof(name)) ;
+		str_prop(c, e, "message", message, sizeof(message)) ;
+		if ((strcmp(name, "InternalError") == 0)&&(strcmp(message, "interrupted") == 0)){
+			JS_FreeValue(c, e) ;
+			return ugly_fail(ctx, r->urt, UGLY_ERR_INTERRUPTED, "Interrupted", "interrupted") ;
+		}
+	}
 
 	/* Our own error object, not yet consumed: the original error, unchanged. */
 	errbox *b = JS_GetOpaque(e, error_class) ;
@@ -3040,6 +3096,7 @@ static ugly_status js_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
 		return ugly_fail(ctx, rt, UGLY_ERR_NOMEM, "InternalError", "can't create a QuickJS runtime") ;
 	}
 	JS_SetModuleLoaderFunc(r->rt, NULL, module_loader, r) ;
+	JS_SetInterruptHandler(r->rt, on_interrupt, r) ;
 	setup(r) ;
 	*native = r ;
 	return UGLY_OK ;
@@ -3100,6 +3157,9 @@ static ugly_status js_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 	JS_FreeValueRT(r->rt, r->map) ;
 	JS_FreeAtomRT(r->rt, r->to_string_tag) ;
 	JS_FreeAtomRT(r->rt, r->iterator) ;
+	if (! r->owns){
+		JS_SetInterruptHandler(r->rt, NULL, NULL) ;
+	}
 	if (r->owns){
 		JS_FreeContext(r->c) ;
 		JS_FreeRuntime(r->rt) ;     /* runs the remaining finalizers: proxies queue their handles */
@@ -3121,8 +3181,10 @@ static ugly_status js_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
-	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE | UGLY_CAP_EVAL | UGLY_CAP_ATTACH,
+	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_RESTARTABLE | UGLY_CAP_EVAL | UGLY_CAP_ATTACH
+		| UGLY_CAP_INTERRUPT | UGLY_CAP_INTERRUPT_ANY_THREAD,
 	.name = "js",
+	.interrupt = js_interrupt,
 	.init = js_init,
 	.rt_new = js_rt_new,
 	.options = (const char *const []){ "path", NULL },

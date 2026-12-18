@@ -183,6 +183,29 @@ try { json.loads("{oops"); }
 catch (e) { if (ugly.isError(e)) print(e.language, e.type); }   // python JSONDecodeError
 ```
 
+## Interrupting JS
+
+JS has `UGLY_CAP_INTERRUPT` and `UGLY_CAP_INTERRUPT_ANY_THREAD`: a host's
+`ugly_interrupt(ctx)`, from any thread or from a signal handler, stops JS
+code that is running, a `for (;;) {}` included, and the caller gets
+`UGLY_ERR_INTERRUPTED`. QuickJS looks every few thousand branches and
+calls, and stops the code its own way, as `qjs`'s Ctrl-C does: with an
+error JS can't catch. No `catch` sees it, and no `finally` runs:
+
+```js
+try { for (;;) {} }
+catch (e) { /* not reached */ }
+finally { /* not run */ }
+```
+
+An interruption that reaches JS from another language's code (a Python
+loop JS called, stopped) is thrown the same way, so a loop that catches
+what its calls throw is stopped too.
+
+A QuickJS runtime has one interrupt handler, and no way to read it: in a
+context the plugin is attached to (the binding in `qjs`), ours takes the
+place of the host's, and is removed when the plugin detaches.
+
 ## Threads
 
 A QuickJS runtime belongs to the thread that created it: calls from another

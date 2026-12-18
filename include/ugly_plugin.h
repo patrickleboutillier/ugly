@@ -78,7 +78,9 @@ extern "C" {
  *     interpreter to look, soon and on the thread running the call; what it
  *     runs there asks ugly_interrupted(), and only if that says yes stops the
  *     language's code as the language's own interruption would (its
- *     KeyboardInterrupt, an error out of a Lua hook), so cleanup code runs.
+ *     KeyboardInterrupt, an error out of a Lua hook), so cleanup code runs
+ *     where the language's own interruption runs it (QuickJS's is
+ *     uncatchable, and runs none).
  *     When that reaches the boundary the entry point fails with
  *     UGLY_ERR_INTERRUPTED (ugly_fail). An interruption the language's code
  *     caught is over: nothing is raised twice. An interpreter that can only

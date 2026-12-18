@@ -240,6 +240,45 @@ static void lua_catches(fixture *f){
 }
 
 
+/*
+ * JS's own: QuickJS's interruption can't be caught (no catch and no finally
+ * runs), in the loop's own code or in code whose call out was interrupted.
+ */
+static void js_cant_catch(fixture *f){
+	static const char loop[] =
+		"(() => { try { for (;;) {} } catch (e) { return 'caught' } finally { globalThis.ran_finally = true } })" ;
+	static const char caller[] =
+		"((f) => { try { f(1) ; return f(2) } catch (e) { return 'caught' } })" ;
+	ugly_val fn, out ;
+	if (is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, loop, sizeof(loop) - 1, UGLY_HANDLE, &fn), UGLY_OK,
+		"js: a function that catches what its loop throws")){
+		ugly_status st = interrupted_fn(f, fn.as.h, NULL, 0, 1, 1, NULL) ;
+		was_interrupted(f, st, "  ... interrupted, it doesn't catch that: UGLY_ERR_INTERRUPTED") ;
+		ugly_val_release(f->ctx, &fn) ;
+		static const char ran[] = "globalThis.ran_finally === true" ;
+		if (is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, ran, sizeof(ran) - 1, UGLY_BOOL, &out), UGLY_OK, "  ... its finally")){
+			ok(! out.as.b, "  ... didn't run either: the interruption is QuickJS's own") ;
+		}
+		still_works(f, "  ... and the runtime works afterwards") ;
+	}
+
+	ugly_handle once ;
+	if ((ugly_callable_new(f->ctx, cb_self_once, NULL, NULL, &once) != UGLY_OK)
+		||(! is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, caller, sizeof(caller) - 1, UGLY_HANDLE, &fn), UGLY_OK,
+			"js: a function that catches what its calls out throw"))){
+		return ;
+	}
+	self_calls = self_found = 0 ;
+	ugly_val arg = ugly_hval(once) ;
+	ugly_status st = ugly_call(f->ctx, fn.as.h, &arg, 1, UGLY_ANY, &out) ;
+	was_interrupted(f, st, "  ... f interrupting in its first call, the second is refused, which it doesn't catch") ;
+	is_int(self_calls, 1, "  ... and the second call didn't run") ;
+	ugly_val_release(f->ctx, &fn) ;
+	ugly_release(f->ctx, once) ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+}
+
+
 /* Echoes its argument: what bench(f, n) calls. */
 static ugly_status cb_echo(ugly_ctx *ctx, void *data, const ugly_val *args, size_t nargs, ugly_kind want, ugly_val *out){
 	(void)ctx ; (void)data ; (void)want ;
@@ -341,6 +380,9 @@ int main(void){
 		language(&f) ;
 		if (strcmp(plugin_name(), "lua") == 0){
 			lua_catches(&f) ;
+		}
+		if (strcmp(plugin_name(), "js") == 0){
+			js_cant_catch(&f) ;
 		}
 	}
 	else {

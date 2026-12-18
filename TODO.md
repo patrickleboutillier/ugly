@@ -20,7 +20,12 @@ In this order:
      `_ANY_THREAD`, which Lua lacks) and the core owns no signal: a host
      forwards its own (decision 33, the author's choice). Open: a loop
      inside a coroutine isn't stopped until it yields.
-   - JS (QuickJS's interrupt handler, a flag: any thread).
+   - JS: done (2026-12-18). QuickJS's interrupt handler and a flag, so
+     any thread. Its interruption is QuickJS's own, which JS can't catch
+     and which runs no `finally`; one that comes back from a call out is
+     thrown the same way. Open: an attached context's handler is taken
+     (QuickJS has no way to read the host's), and an interruption thrown
+     inside a job is dropped with the job's other errors.
    - Python (a pending call, then `KeyboardInterrupt` in the target
      thread, and the binding raises `KeyboardInterrupt` for the status
      too, not an `ugly.Error`: the author's choice, 2026-12-14, so
