@@ -18,7 +18,7 @@ module Ugly.Marshal
     -- * Refs
   , Ref (..), newRef, deref, export, liveRefs, liveForeign
     -- * Entry points
-  , guarded, failWith, put, setText, readArg, exceptionValue, rethrowValue
+  , guarded, startWaker, failWith, put, setText, readArg, exceptionValue, rethrowValue
     -- * Calling out
   , foreignCall, foreignInvoke, foreignGet, foreignIndex, foreignLength, foreignNames, foreignType
   , foreignTraits, foreignTraitNames, foreignLanguage, foreignIter, foreignNext, foreignList, foreignString
@@ -30,10 +30,11 @@ module Ugly.Marshal
 
 import Control.DeepSeq (force)
 import Control.Exception
-import Control.Concurrent (isCurrentThreadBound, rtsSupportsBoundThreads, runInBoundThread)
-import Control.Monad (forM, when)
+import Control.Concurrent
+import Control.Monad (forM, forever, void, when)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Unsafe as BU
+import qualified Data.Map.Strict as Map
 import Data.Bits (xor, testBit, shiftL)
 import Data.Char (ord)
 import Data.Int
@@ -54,6 +55,7 @@ import Foreign.StablePtr
 import Foreign.Storable
 import System.IO.Unsafe (unsafeInterleaveIO, unsafePerformIO)
 import System.Mem.StableName
+import System.Posix.Types (Fd (..))
 
 import Ugly.Native
 import Ugly.Types
@@ -162,7 +164,163 @@ failWith ctx rt st ty msg =
 guarded :: Ptr Ctx -> Ptr Rt -> IO Status -> IO Status
 guarded ctx rt act = do
   before <- c_enter rt
-  (act `catch` raise ctx rt) `finally` c_leave before
+  mask $ \unmasked -> do
+    entry <- enterCall ctx
+    -- An interrupt that came before the entry was there for the waker to
+    -- find: the thread asks for itself, as it does after a call out.
+    taken <- c_ugly_interrupted ctx
+    st <- if taken /= 0
+      then failWith ctx rt errInterrupted "UserInterrupt" "interrupted"
+      else unmasked act `catch` raise ctx rt
+    back <- leaveCall ctx entry
+    c_leave before
+    when back (void (c_ugly_interrupt ctx))
+    return st
+
+-- Interruption (contract section 6, plugin rule 10). The plugin's
+-- 'interrupt' writes the ctx to a pipe; the waker, a Haskell thread, reads
+-- it and throws UserInterrupt (what Ctrl-C is in a Haskell program) to the
+-- thread running that ctx's call, if it is running Haskell code and the
+-- core says the interrupt is still to be taken. GHC raises it at the
+-- thread's next allocation; code that masks it gets it when it unmasks.
+--
+-- The calls of a ctx are a stack: each entry is a Haskell thread of its own
+-- (a foreign export's), the ones below it waiting in a call out. An entry's
+-- state is 'Running' in Haskell code and 'Away' for the length of a call
+-- out, during which nothing is thrown: the interrupt is the callee's, or
+-- the core's to refuse the call with. The waker moves a running entry to
+-- 'Claimed' while it asks the core, then to 'Flying' with the throw under
+-- way (full once the thread has taken it), or back.
+--
+-- No lock: the stacks are one IORef changed atomically, and each entry's
+-- state another (a lock taken twice per entry cost 170 ns a call). The map
+-- is forced at each change: left lazy, every entry stacked an update that
+-- only the next call out evaluated (the benchmarks found both).
+data St = Running | Away | Claimed | Flying (MVar ()) | Gone
+
+data Slot = Slot ThreadId (IORef St)
+
+calls :: IORef (Map.Map (Ptr Ctx) [Slot])
+calls = unsafePerformIO (newIORef Map.empty)
+{-# NOINLINE calls #-}
+
+-- | Moves a running entry to another state, for its own thread: True if
+-- it did. A claim is waited out (the waker is a few instructions from
+-- deciding), and a throw under way is given to 'flight', which says whether
+-- to go on once it has landed. An entry that isn't running stays as it is.
+shift :: IORef St -> St -> (MVar () -> IO Bool) -> IO Bool
+shift ref new flight = go
+  where
+    go = do
+      r <- atomicModifyIORef' ref (\s -> case s of
+        Running -> (new, Nothing)
+        _ -> (s, Just s))
+      case r of
+        Nothing -> return True
+        Just Claimed -> yield >> go
+        Just (Flying d) -> do
+          on <- flight d
+          if not on then return False else do
+            atomicModifyIORef' ref (\s -> case s of
+              Flying d' | d' == d -> (Running, ())
+              _ -> (s, ()))
+            go
+        Just _ -> return False
+
+-- Masked (guarded).
+enterCall :: Ptr Ctx -> IO (IORef St)
+enterCall ctx = do
+  me <- myThreadId
+  st <- newIORef Running
+  atomicModifyIORef' calls (\m -> (Map.insertWith (++) ctx [Slot me st] m, ()))
+  return st
+
+-- | The entry is over (masked: guarded). A throw still under way can't be
+-- left to arrive later: it is waited for, and one that arrives here, after
+-- the code it was for, is caught and given back to the core (True), which
+-- passes it to the caller. Nothing here blocks but that wait: a throw that
+-- landed anywhere else would leave the foreign export, which ends the
+-- process (the RTS's top handler kills it with SIGINT).
+leaveCall :: Ptr Ctx -> IORef St -> IO Bool
+leaveCall ctx st = do
+  atomicModifyIORef' calls (\m -> (Map.update (rest . drop 1) ctx m, ()))
+  back <- newIORef False
+  _ <- shift st Gone (\d -> landed back d >> return True)
+  readIORef back
+  where
+    rest [] = Nothing
+    rest l = Just l
+    landed back d = do
+      arrived <- (readMVar d >> return False) `catch` \(_ :: SomeException) -> return True
+      when arrived (writeIORef back True >> landed back d)
+
+-- | Around a call out: the entry is away, once no throw is under way at it
+-- (one that is arrives here, in the code calling out). After the call, an
+-- interrupt the callee left is taken here, by the thread itself.
+away :: IO a -> IO a
+away act = do
+  ctx <- c_ugly_current_ctx
+  m <- readIORef calls
+  me <- myThreadId
+  case Map.lookup ctx m of
+    Just (Slot tid st : _) | tid == me -> do
+      gone <- shift st Away flight
+      if not gone then act else do
+        r <- act `finally` atomicModifyIORef' st (\s -> case s of
+          Away -> (Running, ())
+          _ -> (s, ()))
+        taken <- c_ugly_interrupted ctx
+        when (taken /= 0) (throwIO UserInterrupt)
+        return r
+    _ -> act
+  where
+    -- Code that can't be interrupted at all can't wait for the throw either.
+    flight d = do
+      masking <- getMaskingState
+      if masking == MaskedUninterruptible then return False else readMVar d >> return True
+
+-- | The waker's look at a ctx. The entry is claimed before the core is
+-- asked, so its thread can't leave or call out meanwhile; the throw itself
+-- (which waits for the thread to take it) is a thread of its own. With a
+-- throw already under way the interrupt stays the core's.
+wake :: Ptr Ctx -> IO ()
+wake ctx = mask_ $ do
+  m <- readIORef calls
+  case Map.lookup ctx m of
+    Just (Slot tid st : _) -> do
+      s <- readIORef st
+      ready <- case s of
+        Running -> return True
+        Flying d -> not <$> isEmptyMVar d
+        _ -> return False
+      claimed <- if not ready then return False else atomicModifyIORef' st (\s' -> case s' of
+        Running -> (Claimed, True)
+        Flying _ -> (Claimed, True)     -- the one just seen landed: only the waker makes them
+        _ -> (s', False))
+      when claimed $ do
+        taken <- c_ugly_interrupted ctx
+        if taken == 0 then writeIORef st Running else do
+          d <- newEmptyMVar
+          writeIORef st (Flying d)
+          void (forkIO (throwTo tid UserInterrupt >> putMVar d ()))
+    _ -> return ()
+
+wakerStarted :: MVar Bool
+wakerStarted = unsafePerformIO (newMVar False)
+{-# NOINLINE wakerStarted #-}
+
+-- | Starts the waker, once per process (a runtime is being made).
+startWaker :: IO ()
+startWaker = modifyMVar_ wakerStarted $ \started -> do
+  when (not started) $ do
+    fd <- c_wake_fd
+    when (fd >= 0) $ void $ forkIO $ forever $
+      (threadWaitRead (Fd fd) >> drain) `catch` \(_ :: IOException) -> threadDelay 100000
+  return True
+  where
+    drain = do
+      ctx <- c_wake_next
+      when (ctx /= nullPtr) (wake ctx >> drain)
 
 -- | An exception escaping to the core. A foreign error goes on unchanged
 -- (rule 7). Any other is UGLY_ERR_RAISED: its type's name, its message, and
@@ -176,9 +334,10 @@ raise ctx rt e = described `catch` \(_ :: SomeException) ->
   withCString "SomeException" $ \t -> withCString "an exception that can't be evaluated" $ \m ->
     c_ugly_raise_native ctx rt t m nullPtr 0
   where
-    described = case fromException e of
-      Just fe -> restore ctx rt fe
-      Nothing -> do
+    described = case (fromException e, fromException e) of
+      (Just UserInterrupt, _) -> failWith ctx rt errInterrupted "UserInterrupt" "interrupted"
+      (_, Just fe) -> restore ctx rt fe
+      _ -> do
         (b, ty, msg) <- exceptionBox e
         (sp, key) <- newRef b
         withUtf8 ty $ \t -> withUtf8 msg $ \m -> c_ugly_raise_native ctx rt t m sp key
@@ -363,6 +522,9 @@ handleValue ctx h = do
 failed :: Ptr Ctx -> Status -> IO a
 failed ctx st = do
   err <- c_ugly_take_error ctx
+  when (st == errInterrupted) $ do
+    when (err /= nullPtr) (c_ugly_error_free err)
+    throwIO UserInterrupt
   if err == nullPtr
     then newIORef nullPtr >>= throwIO . ForeignError st "core" "Error" "the operation failed" Nothing
     else do
@@ -407,7 +569,7 @@ currentCtx = do
 bound :: IO a -> IO a
 bound act = do
   here <- isCurrentThreadBound
-  if here || not rtsSupportsBoundThreads then act else runInBoundThread act
+  if here || not rtsSupportsBoundThreads then away act else runInBoundThread act
 
 -- | An operation on a foreign value, with a result.
 operation :: Foreign -> (Ptr Ctx -> Handle -> Ptr Val -> IO Status) -> IO Value

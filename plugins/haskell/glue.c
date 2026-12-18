@@ -4,13 +4,16 @@
  * and keep the Haskell runtime of the current entry. The status and kind
  * values Haskell mirrors (Ugly.Native) are pinned here.
  */
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "ugly_plugin.h"
 
 _Static_assert(UGLY_OK == 0 && UGLY_ERR_RAISED == 1 && UGLY_ERR_TYPE == 2 && UGLY_ERR_NOT_FOUND == 3
 	&& UGLY_ERR_NOT_CAPABLE == 4 && UGLY_ERR_STALE_HANDLE == 5 && UGLY_ERR_NOT_SUPPORTED == 9 && UGLY_ERR_NOT_IMPLEMENTED == 10
-	&& UGLY_ERR_NOMEM == 12 && UGLY_ERR_INTERNAL == 13, "Ugly.Native's statuses") ;
+	&& UGLY_ERR_NOMEM == 12 && UGLY_ERR_INTERNAL == 13 && UGLY_ERR_INTERRUPTED == 14, "Ugly.Native's statuses") ;
 _Static_assert(UGLY_ANY == 0 && UGLY_NULL == 1 && UGLY_BOOL == 2 && UGLY_INT == 3 && UGLY_DOUBLE == 4
 	&& UGLY_STRING == 5 && UGLY_BYTES == 6 && UGLY_HANDLE == 7, "Ugly.Native's kinds") ;
 _Static_assert(UGLY_TRAIT_MEMBERS == 1 && UGLY_TRAIT_ELEMENTS == 2 && UGLY_TRAIT_CALLABLE == 4
@@ -138,6 +141,50 @@ int ugly_hs_outside(void){
 
 void ugly_hs_drain(void){
 	ugly_rt_drain(attached_rt) ;
+}
+
+/*
+ * Interruption. The plugin's 'interrupt' (ugly_hs_wake: from any thread or a
+ * signal handler) writes the ctx to a pipe that a Haskell thread reads
+ * (Ugly.Marshal's waker), which throws to the thread running that ctx's
+ * call. Both ends don't block: a full pipe drops a wake, with thousands
+ * waiting to be read.
+ */
+static int wake_r = -1 ;
+static int wake_w = -1 ;
+
+/* The end to read, made at the first call (by one thread: startWaker). */
+int ugly_hs_wake_fd(void){
+	if (wake_r < 0){
+		int p[2] ;
+		if (pipe(p) != 0){
+			return -1 ;
+		}
+		int i ;
+		for (i = 0 ; i < 2 ; i++){
+			fcntl(p[i], F_SETFD, FD_CLOEXEC) ;
+			fcntl(p[i], F_SETFL, fcntl(p[i], F_GETFL) | O_NONBLOCK) ;
+		}
+		wake_r = p[0] ;
+		__atomic_store_n(&wake_w, p[1], __ATOMIC_SEQ_CST) ;
+	}
+	return wake_r ;
+}
+
+void ugly_hs_wake(ugly_ctx *ctx){
+	int fd = __atomic_load_n(&wake_w, __ATOMIC_SEQ_CST) ;
+	if (fd >= 0){
+		int e = errno ;
+		ssize_t n = write(fd, &ctx, sizeof(ctx)) ;
+		(void)n ;
+		errno = e ;
+	}
+}
+
+/* The next ctx to look at, or NULL when there is none yet. */
+ugly_ctx *ugly_hs_wake_next(void){
+	ugly_ctx *ctx ;
+	return read(wake_r, &ctx, sizeof(ctx)) == (ssize_t)sizeof(ctx) ? ctx : NULL ;
 }
 
 /* This thread's ctx: the caller's, inside an entry; otherwise one of the thread's own. */

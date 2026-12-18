@@ -41,7 +41,7 @@ import Ugly.Value
 
 -- | haskell.c's BRIDGE_ABI: the two sides must come from the same build.
 bridgeAbi :: CInt
-bridgeAbi = 9
+bridgeAbi = 10
 
 -- | A runtime. Modules are libraries, loaded once per process (haskell.c),
 -- so a runtime has no state yet.
@@ -53,7 +53,7 @@ hsAbi :: IO CInt
 hsAbi = return bridgeAbi
 
 rtNew :: IO (StablePtr Runtime)
-rtNew = newIORef () >>= newStablePtr . Runtime
+rtNew = startWaker >> newIORef () >>= newStablePtr . Runtime
 
 rtDelete :: StablePtr Runtime -> IO ()
 rtDelete = freeStablePtr

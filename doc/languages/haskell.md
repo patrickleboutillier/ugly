@@ -264,6 +264,37 @@ If it escapes Haskell, the original error goes on unchanged. A conversion
 that's refused inside Haskell code (`fromValue`, a callback's result) is a
 `TypeError`.
 
+## Interrupting Haskell
+
+Haskell has `UGLY_CAP_INTERRUPT` and `UGLY_CAP_INTERRUPT_ANY_THREAD`: a
+host's `ugly_interrupt(ctx)`, from any thread or from a signal handler,
+throws `UserInterrupt` (what Ctrl-C is in a Haskell program) to the Haskell
+thread running that ctx's call, `sum [1..]` included, and the caller gets
+`UGLY_ERR_INTERRUPTED`. Only that thread is stopped. It is an asynchronous
+exception like any other: `finally` and `bracket` run, `mask` holds it off
+until the code unmasks, and code that catches it carries on: the
+interruption is then over.
+
+An interruption that reaches Haskell from another language's code (a Lua
+loop Haskell called, stopped) is thrown as `UserInterrupt` too, not as a
+`ForeignError`. And any `UserInterrupt` that escapes Haskell, whoever
+threw it, goes out as `UGLY_ERR_INTERRUPTED`.
+
+```haskell
+r <- try (Ugly.call slow [x])       -- another language's, or Haskell's own
+case r of
+  Left UserInterrupt -> cleanup >> throwIO UserInterrupt
+  Left e -> throwIO e
+  Right v -> return v
+```
+
+Two limits, both GHC's. It raises an asynchronous exception in a thread
+at its next allocation, so a loop compiled down to one that allocates
+nothing isn't stopped (`-fno-omit-yields` on that module makes it
+stoppable). And a handler written as `catch` with `SomeException` catches
+`UserInterrupt` with everything else: such code swallows an interruption
+unless it throws it again.
+
 ## Threads
 
 Any thread can call into Haskell (`UGLY_CAP_ANY_THREAD`), and every call

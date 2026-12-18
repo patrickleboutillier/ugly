@@ -14,10 +14,11 @@ module Conformance
   , echo, kind_of, make_counter, apply, call_twice, raise_error, catch_and_return, rethrow, finalized
   , norm2, bench, bench_self
   , count_to, naturals, fail_after, produced, sum_iter, take_iter, stringify, make_table, table_method, entry_of
+  , spin, spin_after, spin_caught, call_caught
   ) where
 
 import Control.Exception
-import Control.Monad (filterM, forM_)
+import Control.Monad (filterM, forM_, forever)
 import Data.Int (Int64)
 import Data.IORef
 import qualified Data.Map as M
@@ -205,6 +206,29 @@ produced :: IO Int
 produced = readIORef producedRef
 
 -- | Haskell's own loop: a list, which a foreign iterable becomes lazily.
+-- | Interruption (tests/interrupt.c). The loop allocates: GHC raises an
+-- asynchronous exception in a thread at its next allocation.
+spin :: IO ()
+spin = forever (newIORef () >>= readIORef)
+
+spin_after :: Value -> IO ()
+spin_after f = Ugly.callValue_ f [] >> spin
+
+-- | What Haskell code sees: UserInterrupt, with its handlers run.
+spin_caught :: IO String
+spin_caught = do
+  fin <- newIORef False
+  r <- try (spin `finally` writeIORef fin True)
+  done <- readIORef fin
+  return (either (\e -> if e == UserInterrupt then "UserInterrupt" else show e) (const "returned") r
+    ++ (if done then ", finally ran" else ""))
+
+-- | f(1) then f(2): a call out the core refused is UserInterrupt too.
+call_caught :: Value -> IO String
+call_caught f = do
+  r <- try (Ugly.callValue_ f [VInt 1] >> Ugly.callValue_ f [VInt 2])
+  return (either (\e -> if e == UserInterrupt then "UserInterrupt" else show e) (const "returned") r)
+
 sum_iter :: [Int] -> Int
 sum_iter = sum
 
@@ -255,4 +279,5 @@ uglyModule "conformance"
   [ ''Counter, ''List, ''Point, ''ConformanceError
   , 'echo, 'kind_of, 'make_counter, 'apply, 'call_twice, 'raise_error, 'catch_and_return, 'rethrow
   , 'finalized, 'Point, 'norm2, 'bench, 'bench_self, 'over
-  , 'count_to, 'naturals, 'fail_after, 'produced, 'sum_iter, 'take_iter, 'stringify, 'make_table, 'table_method, 'entry_of ]
+  , 'count_to, 'naturals, 'fail_after, 'produced, 'sum_iter, 'take_iter, 'stringify, 'make_table, 'table_method, 'entry_of
+  , 'spin, 'spin_after, 'spin_caught, 'call_caught ]

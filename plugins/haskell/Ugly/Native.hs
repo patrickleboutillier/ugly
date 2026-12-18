@@ -10,6 +10,8 @@ module Ugly.Native
   ( Ctx, Rt, Val, Handle, Err
   , Status, Kind
   , ok, errRaised, errType, errNotFound, errNotCapable, errStale, errNotSupported, errNotImplemented, errNoMem
+  , errInterrupted
+  , c_ugly_interrupted, c_ugly_interrupt, c_ugly_current_ctx, c_wake_fd, c_wake_next
   , noHandle
   , kAny, kNull, kBool, kInt, kDouble, kString, kBytes, kHandle
   , traitMembers, traitElements, traitCallable, traitInstantiable, traitFixedSize, traitIterable, traitEntries
@@ -57,6 +59,9 @@ errStale = 5
 errNotSupported = 9
 errNotImplemented = 10
 errNoMem = 12
+
+errInterrupted :: Status
+errInterrupted = 14
 
 kAny, kNull, kBool, kInt, kDouble, kString, kBytes, kHandle :: Kind
 kAny = 0
@@ -114,6 +119,12 @@ foreign import ccall unsafe "ugly_hs_handle" c_handle :: Ptr Val -> IO Handle
 
 -- Calling out (Ugly.Marshal). The core's operations can call back into
 -- Haskell (a callback, a release), so they're all safe.
+-- Interruption: none of these enters Haskell ('interrupt' only writes to a pipe).
+foreign import ccall unsafe "ugly_interrupted" c_ugly_interrupted :: Ptr Ctx -> IO CBool
+foreign import ccall unsafe "ugly_interrupt" c_ugly_interrupt :: Ptr Ctx -> IO CBool
+foreign import ccall unsafe "ugly_current_ctx" c_ugly_current_ctx :: IO (Ptr Ctx)
+foreign import ccall unsafe "ugly_hs_wake_fd" c_wake_fd :: IO CInt
+foreign import ccall unsafe "ugly_hs_wake_next" c_wake_next :: IO (Ptr Ctx)
 foreign import ccall unsafe "ugly_hs_enter" c_enter :: Ptr Rt -> IO (Ptr Rt)
 foreign import ccall unsafe "ugly_hs_leave" c_leave :: Ptr Rt -> IO ()
 foreign import ccall unsafe "ugly_hs_current_rt" c_current_rt :: IO (Ptr Rt)
