@@ -41,14 +41,20 @@
  * tested by test.sh. Calling it in a loop costs microseconds, where
  * `python3 -c` costs milliseconds.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <float.h>
 #include <signal.h>
 #include <math.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 #include "loadables.h"
@@ -140,6 +146,131 @@ static int inherited_vm(void){
 		}
 	}
 	return 0 ;
+}
+
+
+/*
+ * The shell's signals are for its own thread: its handlers reap its children, and touch its
+ * jobs and its traps. The kernel gives a process's signal to the main thread unless that
+ * thread has blocked it, which bash does with SIGCHLD around each fork and wait: then the
+ * signal goes to any thread that hasn't, a VM's among them, bash's handler reaps the child
+ * there, and the shell's own wait finds no child and takes its status for 0. So no other
+ * thread may have them unblocked:
+ * - a runtime starts with them blocked, which the threads it makes then inherit;
+ * - a thread made later, from the shell's thread while it is in a language's code (a Java
+ *   thread, JShell's own), has that thread's mask, which can't have them blocked for the
+ *   length of a call: a process the language starts would inherit that too (dash, so
+ *   Python's shell=True, waits forever with SIGCHLD blocked). Before each fork, then, such
+ *   threads are found (/proc/self/task/TID/status, SigBlk) and sent mask_sig, whose handler
+ *   blocks the shell's signals in the mask its return restores.
+ * (Wrapping bash's SIGCHLD handler to pass the signal on doesn't hold: bash puts its own
+ * back after each fork.)
+ */
+static const int shell_sigs[] = { SIGCHLD, SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM, SIGWINCH,
+	SIGTSTP, SIGTTIN, SIGTTOU, SIGCONT, SIGUSR1 } ;
+#define NSHELL_SIGS (sizeof(shell_sigs) / sizeof(shell_sigs[0]))
+static int mask_sig ;       /* 0: not in place */
+static sem_t masked ;       /* posted by each thread that has done it */
+
+
+static void shell_signals(sigset_t *set){
+	sigemptyset(set) ;
+	for (size_t i = 0 ; i < NSHELL_SIGS ; i++){
+		sigaddset(set, shell_sigs[i]) ;
+	}
+}
+
+
+static void on_mask_sig(int sig, siginfo_t *info, void *ucv){
+	ucontext_t *uc = ucv ;
+	int e = errno ;
+	(void)sig ;
+	(void)info ;
+	for (size_t i = 0 ; i < NSHELL_SIGS ; i++){
+		sigaddset(&uc->uc_sigmask, shell_sigs[i]) ;
+	}
+	sem_post(&masked) ;
+	errno = e ;
+}
+
+
+/* Whether thread TID is to be sent mask_sig: SIGCHLD isn't blocked there, and mask_sig isn't either. */
+static int unmasked(pid_t tid){
+	char path[64], text[256] ;
+	unsigned long long blocked = ~0ULL ;
+	snprintf(path, sizeof(path), "/proc/self/task/%d/status", (int)tid) ;
+	FILE *f = fopen(path, "r") ;
+	if (f == NULL){
+		return 0 ;     /* gone since it was listed */
+	}
+	while (fgets(text, sizeof(text), f) != NULL){
+		if (sscanf(text, "SigBlk: %llx", &blocked) == 1){
+			break ;
+		}
+	}
+	fclose(f) ;
+	return (!(blocked & (1ULL << (SIGCHLD - 1))))&&(!(blocked & (1ULL << (mask_sig - 1)))) ;
+}
+
+
+/* Before a fork, the shell's or a language's (pthread_atfork): on the forking thread. */
+static void mask_threads(void){
+	pid_t shell_tid = getpid(), self = (pid_t)syscall(SYS_gettid) ;
+	if ((mask_sig == 0)||(ctx == NULL)){
+		return ;
+	}
+	DIR *d = opendir("/proc/self/task") ;
+	if (d == NULL){
+		return ;
+	}
+	while (sem_trywait(&masked) == 0){     /* one that answered after the last wait gave up */
+	}
+	int sent = 0 ;
+	struct dirent *e ;
+	while ((e = readdir(d)) != NULL){
+		pid_t tid = (pid_t)atoi(e->d_name) ;
+		if ((tid <= 0)||(tid == shell_tid)||(tid == self)){
+			continue ;
+		}
+		if (unmasked(tid)&&(syscall(SYS_tgkill, shell_tid, tid, mask_sig) == 0)){
+			sent++ ;
+		}
+	}
+	closedir(d) ;
+	/* Each one answers, unless it ended first: not for long, then. */
+	struct timespec until ;
+	clock_gettime(CLOCK_REALTIME, &until) ;
+	until.tv_nsec += 200 * 1000 * 1000 ;
+	if (until.tv_nsec >= 1000 * 1000 * 1000){
+		until.tv_sec++ ;
+		until.tv_nsec -= 1000 * 1000 * 1000 ;
+	}
+	while (sent > 0){
+		if (sem_timedwait(&masked, &until) == 0){
+			sent-- ;
+		}
+		else if (errno != EINTR){
+			break ;
+		}
+	}
+}
+
+
+/* Once, at the builtin's first use. A real-time signal nobody has taken, or none: then only the start is covered. */
+static void mask_setup(void){
+	struct sigaction now, ours ;
+	int sig = SIGRTMAX - 3 ;
+	if ((sigaction(sig, NULL, &now) != 0)||(now.sa_flags & SA_SIGINFO)||(now.sa_handler != SIG_DFL)){
+		return ;
+	}
+	sem_init(&masked, 0, 0) ;
+	memset(&ours, 0, sizeof(ours)) ;
+	ours.sa_sigaction = on_mask_sig ;
+	ours.sa_flags = SA_SIGINFO | SA_RESTART ;
+	sigfillset(&ours.sa_mask) ;
+	if ((sigaction(sig, &ours, NULL) == 0)&&(pthread_atfork(mask_threads, NULL, NULL) == 0)){
+		mask_sig = sig ;
+	}
 }
 
 
@@ -763,6 +894,7 @@ static int run_builtin(WORD_LIST *list, struct frame *frame){
 			return 2 ;
 		}
 		atexit(teardown) ;
+		mask_setup() ;
 		if ((bash_attach(ctx, &shell) != UGLY_OK)||(ugly_rt_globals(ctx, shell, &shell_globals) != UGLY_OK)){
 			return report("attaching the shell") ;
 		}
@@ -775,7 +907,12 @@ static int run_builtin(WORD_LIST *list, struct frame *frame){
 	}
 
 	ugly_rt *rt ;
-	if (ugly_rt_get(ctx, lang, &rt) != UGLY_OK){
+	sigset_t shells, before ;
+	shell_signals(&shells) ;
+	pthread_sigmask(SIG_BLOCK, &shells, &before) ;
+	ugly_status started = ugly_rt_get(ctx, lang, &rt) ;
+	pthread_sigmask(SIG_SETMASK, &before, NULL) ;
+	if (started != UGLY_OK){
 		return report(lang) ;
 	}
 	if ((vm >= 0)&&(started_in[vm] == 0)){

@@ -106,25 +106,26 @@ already written in Python. HAProxy works, in both of its Lua modes
     interactive shell (job control, readline) with a JVM or a CLR loaded,
     bash 5.2 or 5.3, or the plugin's splice, set-index, delete and member
     names (the conformance suite can't attach to a shell).
-  - **`bash-builtin` fails CI at random** (found 2026-12-14, not fixed;
-    it has failed two runs, on master after #145's merge and on #151). Two
-    symptoms, both in the part of `test.sh` that runs with a JVM, a CLR
-    and GHC loaded in the shell:
-    - In CI (Ubuntu 22.04), a hang: the test takes 4 s and was killed at
-      30 s, its last line `ok 68` (`ugly java 'bash.get("DEST")'`), so in
-      check 69 (`ugly -v up java '(Function<String, String>) ...'`) or
-      just before it. Not reproduced here.
-    - Here, under load (the test run 6 at a time: 8 failures in 86), the
-      last check, 73: the script's last line, `y=$(ugly java '3') || echo
-      refused`, prints nothing and the script still exits 0 (`2`, `4`,
-      then no `refused`). So either the subshell wasn't refused, or the
-      shell stopped reading its script after `ugly java '2 + 2'`. Run
-      alone it passed 3 times in 3.
-    Not yet known: whether the two are one bug, and which of the VMs'
-    signal handlers (the JVM's `-Xcheck:jni` reports the CLR's "handler
-    modified" at that point), the fork, or `started_in` is at fault. To
-    reproduce: the test's command and environment from `meson introspect
-    build --tests`, six copies at once, fifteen rounds.
+  - **`bash-builtin` failed CI at random** (found 2026-12-14, fixed
+    2026-12-18). The cause: the kernel gives a process's signal to the
+    main thread unless it has blocked it, and bash blocks SIGCHLD around
+    each fork and wait, so a subshell's SIGCHLD went to a VM's thread,
+    bash's handler reaped the child there, and the shell's own wait found
+    no child and took the status for 0 (`y=$(ugly java '3') || echo
+    refused` printed nothing: 6 runs in 90, six at a time). Now a runtime
+    starts with the shell's signals blocked, and before each fork the
+    threads made since (from the shell's thread, in a language's code)
+    are made to block them (`mask_threads`, in `ugly_builtin.c`, which
+    says why the simpler ways don't hold); the test checks no other
+    thread has SIGCHLD unblocked. 0 runs in 120 since. CI's other symptom,
+    a hang near check 69 on Ubuntu 22.04, was never reproduced here: bash's
+    handler on another thread, at work on its job table, would explain it,
+    but that's a guess until CI has stayed green. Left: only the VMs'
+    threads the builtin can see at a fork are covered, so a signal bash
+    has blocked between a thread's start and the next fork can still land
+    there; and a host other than bash has the same problem and no such
+    code (the core could hold a mask the host gives it while a runtime
+    starts: not decided).
   - Passing a foreign value through bash: it arrives as its text. A token
     the builtin would take back (`ugly py f "$obj"`) would make handles
     round-trip.
