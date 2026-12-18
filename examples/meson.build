@@ -31,11 +31,10 @@ if relay_ok
   subdir('relay')
 endif
 
-# The REPL: a prompt for the four interpreted languages (examples/repl/), when the
-# Python binding is built; its test, when every language is.
-if binding_dirs.has_key('python')
-  subdir('repl')
-endif
+# The script interpreter `ugly`, a C host, and the REPL, a prompt for the
+# four interpreted languages, when the Python binding is built
+# (examples/repl/); their tests, when every language is.
+subdir('repl')
 
 # HAProxy asks Python for a decision on each request (examples/haproxy/), when
 # haproxy is installed and its Lua has a binding here: lua-load on one and on

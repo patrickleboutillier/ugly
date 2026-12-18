@@ -182,10 +182,12 @@ line starting with `# ` is a comment, shown but not run. `--quiet` shows only
 the results and errors, and `--strict` stops at the first error, with
 status 1.
 
-The same program under the name `ugly` runs a **script**
-(`build/examples/repl/ugly words.ugly`, or `#!/path/to/ugly` as the
-script's first line; nothing to set up, it knows where the build's parts
-are). A script is blocks of code, each opened by a language's marker on a
+`ugly` runs a **script** (`build/examples/repl/ugly words.ugly`, or
+`#!/path/to/ugly` as the script's first line; nothing to set up, it
+knows where the build's parts are). It is a small C program
+([ugly.c](examples/repl/ugly.c)) that links libugly alone and loads only
+the languages a script has blocks in, so a script in Lua and Perl starts
+no Python. A script is blocks of code, each opened by a language's marker on a
 line of its own, and prints only what its code prints:
 
 ```
@@ -203,11 +205,13 @@ print(len(js.words), args)
 ```
 
 Each language keeps its state from one block to its next and sees the
-others' globals by name, as in the REPL; `args` is the script's arguments.
+others' globals by name, as in the REPL; `args` is the script's
+arguments, a list of its own in each language (`$args` in Perl).
 `py> x = 1` on one line is a block too. The languages are the REPL's
 four; a block can use Java, .NET or a Haskell library through
 `ugly.module`. The first error ends the script
-with status 1 and `file:line: lang> message`; Ctrl-C ends the process.
+with status 1 and `file:line: lang> [language] Type: message`; Ctrl-C
+ends the process.
 [words.ugly](examples/repl/words.ugly) is run as a test. `meson install` puts it in
 `<prefix>/bin/ugly` ([doc/install.md](doc/install.md)).
 

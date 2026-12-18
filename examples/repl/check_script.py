@@ -1,5 +1,5 @@
-"""Runs scripts with `ugly` (test repl-script): what they print, their
-arguments, and where an error is said to be."""
+"""Runs scripts with `ugly`, the C host (test repl-script): what they
+print, their arguments, and where an error is said to be."""
 import os
 import subprocess
 import sys
@@ -10,7 +10,7 @@ failed = []
 
 
 def run(script, *args):
-    return subprocess.run([sys.executable, ugly, script, *args], capture_output=True, text=True)
+    return subprocess.run([ugly, script, *args], capture_output=True, text=True)
 
 
 def check(what, out, status, stdout=None, stderr=None):
@@ -37,10 +37,10 @@ with tempfile.TemporaryDirectory() as d:
 
     p = script("#!/usr/bin/ugly\nlua> x = 1\npy>\ny = lua.x + 1\nraise ValueError(f'no {y}')\nprint('not reached')\n")
     check("a Python error: status 1, its own line, nothing after it runs",
-          run(p), 1, "", [f"{p}:5: py> ValueError: no 2"])
+          run(p), 1, "", [f"{p}:5: py> [python] ValueError: no 2"])
     p = script("py> print('before')\nlua>\n\nerror('bad')\n")
     check("a Lua error: the block's line, and Lua's own line in the message",
-          run(p), 1, "before\n", [f"{p}:2: lua> [lua]", "lua:4: bad"])
+          run(p), 1, "before\n", [f"{p}:2: lua> [lua]", ":4: bad"])
     p = script("py>\nx = (\n")
     check("a Python syntax error: its line", run(p), 1, "", [f"{p}:2: py> "])
     p = script("py> x = 1\nhs>\nmain = print 1\npy> print('not reached')\n")
@@ -51,7 +51,28 @@ with tempfile.TemporaryDirectory() as d:
     check("args and the others' globals in each of the four", run(p, "a"), 0, "2 x ['a']\na\t2\na x\na 2\n")
     p = script("py>\nhs = ugly.module('haskell', 'Primes')\nlua>\nfor p in ugly.iter(py.hs.primesFrom(100)) do print(p) break end\n"
                "js> print(py.hs.isPrime(101), py.hs.fibs[10]) ;\n")
-    check("the Haskell library that comes with it, lazily, from Lua and JS", run(p), 0, "101\nTrue 55\n")
+    check("the Haskell library that comes with it, lazily, from Lua and JS", run(p), 0, "101\ntrue 55\n")
+    p = script("py> print(args)\nlua> print(#args, args[2])\njs> print(args.length, args[1], [1.5, 'x'], null, 2) ;\n"
+               "pl> print scalar(@$args), ' ', $args->[1], \"\\n\" ;\n")
+    check("args is a list of the language's own, whatever is in an argument",
+          run(p, "a b", "it's \\ \"q\" \t é"), 0,
+          "['a b', 'it\\'s \\\\ \"q\" \\t é']\n2\tit's \\ \"q\" \t é\n2 it's \\ \"q\" \t é 1.5,x null 2\n2 it's \\ \"q\" \t é\n")
+    p = script("py> print(lua.string.upper('a'), js.JSON.stringify([1]))\nlua> x = 1\njs> var y = 2 ;\n")
+    check("a language's globals are there before its first block", run(p), 0, "A [1]\n")
+    p = script("py> print('one')\njs>\n\nnope() ;\n")
+    check("a JS error: after what was printed before it", run(p), 1, "one\n", [f"{p}:2: js> [js] ReferenceError"])
+    p = script("pl>\nprint \"ok\\n\" ;\ndie \"bad\\n\" ;\n")
+    check("a Perl error", run(p), 1, "ok\n", [f"{p}:1: pl> [perl5]", "bad"])
+    p = script("py>\ndef f():\n    raise KeyError('k')\n\nlua> py.f()\n")
+    check("a Python error raised through Lua: Python's own, at the line that raised it",
+          run(p), 1, "", [f"{p}:3: lua> [python] KeyError"])
+    p = script("#!" + ugly + "\nlua> print('by its first line', args[1])\r\n")
+    os.chmod(p, 0o755)
+    check("a script run by its first line; a CRLF line end",
+          subprocess.run([p, "x"], capture_output=True, text=True), 0, "by its first line\tx\n")
+    check("the script on standard input",
+          subprocess.run([ugly], input="lua> print(#args)\n", capture_output=True, text=True), 0, "0\n")
+    check("no such file", run(os.path.join(d, "none")), 2, "", ["No such file"])
     p = script("# nothing but comments\n\n")
     check("no block: nothing happens", run(p), 0, "")
 

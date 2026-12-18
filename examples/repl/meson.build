@@ -19,15 +19,21 @@ if test_plugins.contains('haskell')
     build_by_default: true,
     install: true, install_dir: get_option('libdir') / 'ugly' / 'haskell' / 'modules')
 endif
-repl_conf = configuration_data({
-  'PLUGIN_PATH': ':'.join(plugin_dirs),
-  'PYTHON_BINDING': binding_dirs['python'],
-  'HS_MODULES': hs_modules,
-})
-ugly_repl = configure_file(input: 'repl.py', output: 'ugly-repl', configuration: repl_conf)
-# The same program under the name `ugly` runs a script (words.ugly), any
-# file being one then: what #!/usr/bin/ugly names with prefix /usr.
-ugly_script = configure_file(input: 'repl.py', output: 'ugly', configuration: repl_conf)
+if binding_dirs.has_key('python')
+  ugly_repl = configure_file(input: 'repl.py', output: 'ugly-repl', configuration: {
+      'PLUGIN_PATH': ':'.join(plugin_dirs),
+      'PYTHON_BINDING': binding_dirs['python'],
+      'HS_MODULES': hs_modules,
+    })
+endif
+# ugly (ugly.c) runs a script of blocks (words.ugly): a C host, linking
+# libugly alone, what #!/usr/bin/ugly names with prefix /usr. In the build
+# tree it reads ugly.paths beside it for the plugins' directories.
+configure_file(output: 'ugly.paths', configuration: {'PLUGINS': ':'.join(plugin_dirs), 'HS': hs_modules},
+  input: 'ugly.paths.in')
+ugly_script = executable('ugly', 'ugly.c', dependencies: ugly_dep,
+  c_args: ['-DUGLY_HS_MODULES="' + hs_modules_installed + '"'],
+  install: true, install_rpath: ugly_install_rpath)
 
 # Installed (bin/ugly-repl) with the installed paths: the plugins from
 # libugly's own directory, the Python binding from its site directory.
@@ -38,8 +44,6 @@ if test_plugins.contains('python')
       'HS_MODULES': hs_modules_installed,
     })
   install_data(installed_repl, rename: 'ugly-repl', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
-  # bin/ugly, the name under which it runs a script: a link to it.
-  install_symlink('ugly', pointing_to: 'ugly-repl', install_dir: get_option('bindir'))
 endif
 
 if relay_ok

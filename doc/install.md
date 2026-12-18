@@ -32,7 +32,7 @@ architecture's). `--libdir=lib` gives shorter paths, which the
 | Haskell's package `ugly` | `<libdir>/ugly/haskell/package.db` | `-package-db` (or `GHC_PACKAGE_PATH`) |
 | `ugly-repl` | `<prefix>/bin` | `PATH` |
 | `Primes.so`, the Haskell library that comes with `ugly-repl` | `<libdir>/ugly/haskell/modules` | `ugly-repl` and `ugly` put it on Haskell's path |
-| `ugly` (a link to `ugly-repl`: runs a script) | `<prefix>/bin` | `PATH`, or a script's first line |
+| `ugly` (runs a script of blocks; a C program) | `<prefix>/bin` | `PATH`, or a script's first line |
 
 Notes on some of them:
 
@@ -61,8 +61,9 @@ Notes on some of them:
 - **ugly** runs a script of blocks (`ugly words.ugly`; README, the REPL's
   section), with nothing to set up. A script's first line names it:
   `#!/usr/bin/ugly` with `--prefix=/usr`, `#!/usr/local/bin/ugly` with the
-  default, or `#!/usr/bin/env ugly` for either. It is a Python script
-  itself, which Linux accepts as a script's interpreter.
+  default, or `#!/usr/bin/env ugly` for either. It is a C program that
+  links libugly alone: a language is loaded only when a script has a
+  block of it, so it needs no Python unless the script does.
 
 Meson warns at setup that "Python files installed by Meson might not be
 found by python interpreter": that's about its own default directory,
