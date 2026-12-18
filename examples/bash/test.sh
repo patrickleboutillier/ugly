@@ -233,7 +233,9 @@ EOF
 
 # Ctrl-C (SIGINT) stops Python's and Perl's code, then reaches the shell: here
 # its trap, after the command, whose status is 130. Code that catches the
-# interrupt goes on, and the shell still gets the signal.
+# interrupt goes on, and the shell still gets the signal. A loop in Lua or
+# JS, which have no SIGINT handler, is stopped through ugly_interrupt (if it
+# isn't, the test times out).
 exits 'trap
 python 130 stopped
 trap
@@ -241,7 +243,12 @@ perl 130 stopped
 caught
 trap
 caught 130
-4' 0 <<'EOF'
+4
+trap
+lua 130 stopped
+trap
+js 130 stopped
+6' 0 <<'EOF'
 trap 'echo trap' INT
 interrupt(){ ( sleep 0.3; kill -INT $$ ) & }
 stopped(){ (( SECONDS < 5 )) && echo stopped; }
@@ -254,6 +261,9 @@ except KeyboardInterrupt:
     print("caught")
 '; echo "caught $?"
 ugly py '2 + 2'
+SECONDS=0; interrupt; ugly lua 'while true do end'; echo "lua $? $(stopped)"
+SECONDS=0; interrupt; ugly js 'for (;;) {}'; echo "js $? $(stopped)"
+ugly lua '2 + 4'
 EOF
 
 # Every language calls back into the shell: Java, C# and Haskell, which have
