@@ -183,8 +183,8 @@ Haskell blocks, and its `main`, if it has one, is run (each block may have
 its own); a later block can't define a name again. The first error ends the script
 with status 1 and `file:line: lang> message`; Ctrl-C ends the process.
 [words.ugly](examples/repl/words.ugly) and
-[seven.ugly](examples/repl/seven.ugly) are run as a test. It is an example
-for now: not installed.
+[seven.ugly](examples/repl/seven.ugly) are run as a test. `meson install` puts it in
+`<prefix>/bin/ugly` ([doc/install.md](doc/install.md)).
 
 Variables cross by name too: each language's globals are `py`, `lua`, `js`
 and `pl` in the others (`$py`, `$lua`, `$js` in Perl), so `pl.clean` is

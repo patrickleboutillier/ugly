@@ -11,7 +11,7 @@ repl_conf = configuration_data({
 })
 ugly_repl = configure_file(input: 'repl.py', output: 'ugly-repl', configuration: repl_conf)
 # The same program under the name `ugly` runs a script (words.ugly), any
-# file being one then: what #!/usr/bin/ugly would name. Not installed yet.
+# file being one then: what #!/usr/bin/ugly names with prefix /usr.
 ugly_script = configure_file(input: 'repl.py', output: 'ugly', configuration: repl_conf)
 
 # Installed (bin/ugly-repl) with the installed paths: the plugins from
@@ -24,6 +24,8 @@ if test_plugins.contains('python')
       'HS_PACKAGE_DB': test_plugins.contains('haskell') ? get_option('prefix') / get_option('libdir') / 'ugly' / 'haskell' / 'package.db' : '',
     })
   install_data(installed_repl, rename: 'ugly-repl', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+  # bin/ugly, the name under which it runs a script: a link to it.
+  install_symlink('ugly', pointing_to: 'ugly-repl', install_dir: get_option('bindir'))
 endif
 
 if relay_ok

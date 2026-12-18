@@ -31,6 +31,7 @@ architecture's). `--libdir=lib` gives shorter paths, which the
 | `qjs` | `<prefix>/bin` | `PATH` |
 | Haskell's package `ugly` | `<libdir>/ugly/haskell/package.db` | `-package-db` (or `GHC_PACKAGE_PATH`) |
 | `ugly-repl` | `<prefix>/bin` | `PATH` |
+| `ugly` (a link to `ugly-repl`: runs a script) | `<prefix>/bin` | `PATH`, or a script's first line |
 
 Notes on some of them:
 
@@ -55,6 +56,11 @@ Notes on some of them:
 - **C**: `cc main.c $(pkg-config --cflags --libs ugly)`.
 - **ugly-repl** has the installed paths in it: the Python binding's
   directory, the Haskell package's and `ghc`'s.
+- **ugly** runs a script of blocks (`ugly words.ugly`; README, the REPL's
+  section), with nothing to set up. A script's first line names it:
+  `#!/usr/bin/ugly` with `--prefix=/usr`, `#!/usr/local/bin/ugly` with the
+  default, or `#!/usr/bin/env ugly` for either. It is a Python script
+  itself, which Linux accepts as a script's interpreter.
 
 Meson warns at setup that "Python files installed by Meson might not be
 found by python interpreter": that's about its own default directory,
