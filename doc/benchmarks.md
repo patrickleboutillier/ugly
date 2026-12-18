@@ -29,6 +29,11 @@ meson test -C build --benchmark --verbose
 crossing): Intel Core i7-1365U, 6 CPUs under WSL2 (Linux 6.6), GCC 11.4,
 a `debugoptimized` build (`-O2 -g`); Lua 5.4.4, CPython 3.10.12, QuickJS
 2026-06-04, Perl 5.34.0, OpenJDK 21.0.13, .NET 10.0.15, GHC 8.8.4.
+Python's row and column were measured again on 2026-12-18, with
+interruption in: about 30 ns more per call (each entry records which
+thread runs Python for the ctx, and asks the core whether it was
+interrupted). It was 130 ns more until the entry stopped calling
+`getpid()` to notice a fork: a system call, on every call.
 
 ### C calling each language (ns per call to `echo`)
 
@@ -36,7 +41,7 @@ a `debugoptimized` build (`-O2 -g`); Lua 5.4.4, CPython 3.10.12, QuickJS
 |---|---|---|---|---|
 | mock | 98.8 ns | 142 ns | 173 ns | 13.1 ns |
 | lua | 59.0 ns | 123 ns | 162 ns | 8.5 ns |
-| python | 114 ns | 153 ns | 198 ns | 47.5 ns |
+| python | 143 ns | 182 ns | 225 ns | 47.0 ns |
 | js | 84.3 ns | 119 ns | 179 ns | 19.2 ns |
 | perl5 | 178 ns | 282 ns | 290 ns | 28.0 ns |
 | java | 225 ns | 248 ns | 434 ns | 0.0 ns |
@@ -50,14 +55,14 @@ GHC, whose `echo` is `id`.
 
 | Caller \ callee | mock | lua | python | js | perl5 | java | dotnet | haskell |
 |---|---|---|---|---|---|---|---|---|
-| mock | 20.1 ns | 137 ns | 201 ns | 165 ns | 268 ns | 308 ns | 230 ns | 553 ns |
-| lua | 218 ns | 10.3 ns | 264 ns | 452 ns | 325 ns | 366 ns | 252 ns | 569 ns |
-| python | 258 ns | 246 ns | 45.0 ns | 252 ns | 425 ns | 440 ns | 318 ns | 665 ns |
-| js | 171 ns | 140 ns | 224 ns | 20.6 ns | 294 ns | 342 ns | 238 ns | 567 ns |
-| perl5 | 387 ns | 426 ns | 524 ns | 399 ns | 31.7 ns | 589 ns | 486 ns | 831 ns |
-| java | 131 ns | 99.3 ns | 184 ns | 131 ns | 239 ns | 70.1 ns | 188 ns | 533 ns |
-| dotnet | 308 ns | 281 ns | 401 ns | 310 ns | 473 ns | 493 ns | 77.8 ns | 707 ns |
-| haskell | 226 ns | 192 ns | 275 ns | 223 ns | 341 ns | 375 ns | 277 ns | 63.0 ns |
+| mock | 20.1 ns | 137 ns | 227 ns | 165 ns | 268 ns | 308 ns | 230 ns | 553 ns |
+| lua | 218 ns | 10.3 ns | 290 ns | 452 ns | 325 ns | 366 ns | 252 ns | 569 ns |
+| python | 294 ns | 280 ns | 45.7 ns | 274 ns | 439 ns | 443 ns | 358 ns | 659 ns |
+| js | 171 ns | 140 ns | 261 ns | 20.6 ns | 294 ns | 342 ns | 238 ns | 567 ns |
+| perl5 | 387 ns | 426 ns | 517 ns | 399 ns | 31.7 ns | 589 ns | 486 ns | 831 ns |
+| java | 131 ns | 99.3 ns | 215 ns | 131 ns | 239 ns | 70.1 ns | 188 ns | 533 ns |
+| dotnet | 308 ns | 281 ns | 420 ns | 310 ns | 473 ns | 493 ns | 77.8 ns | 707 ns |
+| haskell | 226 ns | 192 ns | 329 ns | 223 ns | 341 ns | 375 ns | 277 ns | 63.0 ns |
 
 ### Threads (total calls per second)
 

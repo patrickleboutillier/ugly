@@ -124,6 +124,11 @@ static void *waker_main(void *arg){
 
 
 static void waker_at_exit(void) ;
+/*
+ * Set in a fork's child (at_fork_child), whose waker stayed in the parent:
+ * read at each entry, where getpid() cost 100 ns, a system call.
+ */
+static int forked ;
 static pid_t home_pid ;          /* the process the first waker started in: not a fork's child */
 
 /* With the GIL. The waker takes no signal: the host's are for the host's threads. */
@@ -236,8 +241,11 @@ static void look(void){
 
 /* An entry begins, with the GIL: whether the thread was in Python's code. */
 static int region_enter(void){
-	if ((me.depth == 0)&&(waker_pid != 0)&&(waker_pid != getpid())){
-		waker_start() ;     /* a fork's child, at its first entry from outside Python */
+	if ((me.depth == 0)&&forked){
+		forked = 0 ;
+		if ((waker_pid != 0)&&(waker_pid != getpid())){
+			waker_start() ;     /* a fork's child, at its first entry from outside Python */
+		}
 	}
 	if (me.depth++ == 0){
 		me.ctx = ugly_current_ctx() ;
@@ -2799,6 +2807,7 @@ static void at_fork_child(void){
 		PyOS_AfterFork_Child() ;
 		PyGILState_Release(fork_gil) ;
 	}
+	forked = 1 ;
 }
 
 
