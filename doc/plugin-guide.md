@@ -269,6 +269,12 @@ lines of C, with no interpreter in the way: read it first.
   the interpreter forks itself (an `os.register_at_fork` callback marks
   it). The core already holds its own locks across a fork. Test it with a
   second thread busy in your interpreter: the deadlock only shows then.
+  And an `atexit` handler of yours runs in the child too, when it exits:
+  one that enters the interpreter, or ends a thread, does it in a process
+  that has neither the interpreter's threads nor yours. Remember the
+  process you registered it in (`getpid()`), and do nothing in another.
+  Haskell's flush hung there (the RTS's lock, held by a thread left in
+  the parent), and Python's waker crashed the CLR.
 - **Load your helper code where later code sees it.** The CLR's isolated
   load context (`load_assembly_and_get_function_pointer`) would have given
   fixture assemblies a second copy of the `Ugly` types; the default context

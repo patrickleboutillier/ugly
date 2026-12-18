@@ -24,6 +24,9 @@
 
 #include "ugly_plugin.h"
 
+static pid_t rts_pid ;          /* the process the plugin started the RTS in (flush) */
+static void flush(void) ;
+
 #define BRIDGE_ABI 9     /* Ugly.Plugin.bridgeAbi */
 
 #ifndef UGLY_BINDING
@@ -116,7 +119,8 @@ static ugly_status hs_init(ugly_ctx *ctx, const char *dir){
 	 * printed: block-buffered on a pipe or a file, it would be lost.
 	 * (The binding's RTS is the program's, which flushes at its exit.)
 	 */
-	atexit(ugly_hs_flush) ;
+	rts_pid = getpid() ;
+	atexit(flush) ;
 	return UGLY_OK ;
 }
 #else
@@ -143,6 +147,20 @@ static ugly_status hs_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void
 #endif
 
 
+/*
+ * What Haskell printed, flushed, in the process the RTS was started in. A
+ * fork's child has the RTS's memory but not its threads: entering it waits
+ * forever for a capability that a thread left in the parent held (the bash
+ * builtin's subshells hung there at exit, about one run in fifty). What the
+ * handles held at the fork is the parent's to flush.
+ */
+static void flush(void){
+	if ((rts_pid == 0)||(getpid() == rts_pid)){     /* 0: the binding, whose RTS is the program's */
+		ugly_hs_flush() ;
+	}
+}
+
+
 static ugly_status hs_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
 	(void)ctx ;
 	(void)rt ;
@@ -155,7 +173,7 @@ static ugly_status hs_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 	(void)ctx ;
 	(void)rt ;
 	ugly_hs_rt_delete(native) ;
-	ugly_hs_flush() ;
+	flush() ;
 	return UGLY_OK ;
 }
 

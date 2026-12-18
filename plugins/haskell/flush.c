@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "ugly.h"
@@ -47,6 +48,21 @@ static int child(const char *how){
 		}
 		ugly_ctx_delete(ctx) ;
 	}
+	if (strcmp(how, "fork") == 0){
+		/*
+		 * A fork's child that exits leaves the line to its parent: flushing
+		 * it there too would print it twice, and entering an RTS whose
+		 * threads stayed in the parent can wait forever.
+		 */
+		pid_t pid = fork() ;
+		if (pid == 0){
+			exit(0) ;
+		}
+		int status ;
+		if ((pid < 0)||(waitpid(pid, &status, 0) != pid)||(status != 0)){
+			return 2 ;
+		}
+	}
 	return 0 ;     /* "exit": nothing deleted, flushed at exit */
 }
 
@@ -78,6 +94,7 @@ int main(int argc, char **argv){
 	setvbuf(stdout, NULL, _IOLBF, 0) ;
 	ok(prints(argv[0], "delete", "said\ndeleted\n"), "a runtime deleted: what it printed comes out then") ;
 	ok(prints(argv[0], "exit", "said\n"), "the process exits with a runtime still there: flushed at exit") ;
+	ok(prints(argv[0], "fork", "said\n"), "a fork's child exits first: it flushes nothing, the parent does") ;
 	printf("1..%d\n", n) ;
 	return failed ;
 }
