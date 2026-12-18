@@ -32,6 +32,10 @@ sub bench { my ($f, $n) = @_ ; $f->($_) for 1 .. $n ; return $n }
 sub bench_self { my ($n) = @_ ; echo($_) for 1 .. $n ; return $n }
 sub apply { my ($f, $x) = @_ ; return $f->($x) }
 sub call_twice { my ($f, $x) = @_ ; return $f->($f->($x)) }
+
+# Interruption: loops of Perl's own, which only an interrupt ends.
+sub spin { while (1) { } }
+sub spin_after { my ($f) = @_ ; $f->() ; while (1) { } }
 sub raise_error { die ConformanceError->new($_[0]) }
 
 # Returns the exception object: ours as is, a foreign one through its payload.

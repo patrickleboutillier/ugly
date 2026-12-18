@@ -572,7 +572,7 @@ alive, which is the caller's part.
   (the error is the core's, type `Interrupted`).
 - **Some languages can only be told on their own thread.** Lua's hook may
   be set from a signal handler on the thread that runs the state, not
-  from another thread, and Perl's signals are the same. Such a language
+  from another thread. Such a language
   has `UGLY_CAP_INTERRUPT` without `UGLY_CAP_INTERRUPT_ANY_THREAD`: it
   stops when `ugly_interrupt` is called on the ctx's own thread, and an
   interrupt from elsewhere waits for its next call out. A host whose

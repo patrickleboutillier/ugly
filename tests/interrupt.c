@@ -350,6 +350,40 @@ static void python_catches(fixture *f){
 
 
 /*
+ * Perl's own: eval catches the interruption, which is then over, and reads
+ * it as an Ugly::Error; one it dies with again is still an interruption.
+ */
+static void perl_catches(fixture *f){
+	static const char catches[] =
+		"sub { my $ok = eval { while (1) { } ; 1 } ; my $e = $@ ; "
+		"join(' ', ($ok ? 'ok' : 'died'), (Ugly::is_error($e) ? 1 : 0), $e->interrupted, $e->type, $e->language) }" ;
+	static const char again[] =
+		"sub { eval { while (1) { } } ; my $e = $@ ; die $e }" ;
+	ugly_val fn, out ;
+	if (! is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, catches, sizeof(catches) - 1, UGLY_HANDLE, &fn), UGLY_OK,
+		"perl5: a sub that catches what stops its loop")){
+		return ;
+	}
+	ugly_status st = interrupted_fn(f, fn.as.h, NULL, 0, 1, 0, &out) ;
+	if (is_status(f->ctx, st, UGLY_OK, "  ... interrupted, it returns: a caught interruption is over")){
+		is_str(sval(&out), "died 1 1 Interrupted perl5", "  ... and it caught an Ugly::Error with ->interrupted, of type Interrupted") ;
+		ugly_val_release(f->ctx, &out) ;
+	}
+	ugly_val_release(f->ctx, &fn) ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+
+	if (! is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, again, sizeof(again) - 1, UGLY_HANDLE, &fn), UGLY_OK,
+		"perl5: a sub that dies again with what it caught")){
+		return ;
+	}
+	st = interrupted_fn(f, fn.as.h, NULL, 0, 1, 1, NULL) ;
+	was_interrupted(f, st, "  ... interrupted from another thread: still UGLY_ERR_INTERRUPTED") ;
+	ugly_val_release(f->ctx, &fn) ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+}
+
+
+/*
  * Two threads in one runtime (UGLY_CAP_ANY_THREAD), each in spin(): an
  * interrupt stops the thread whose ctx it names, and the other runs on.
  */
@@ -540,6 +574,9 @@ int main(void){
 		}
 		if (strcmp(plugin_name(), "js") == 0){
 			js_cant_catch(&f) ;
+		}
+		if (strcmp(plugin_name(), "perl5") == 0){
+			perl_catches(&f) ;
 		}
 		if (strcmp(plugin_name(), "python") == 0){
 			python_catches(&f) ;

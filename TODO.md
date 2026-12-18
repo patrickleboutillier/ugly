@@ -35,7 +35,11 @@ In this order:
      escapes is `UGLY_ERR_INTERRUPTED`. The first any-thread language:
      the test that only the interrupted thread stops is in. Open: code
      blocked in C (`time.sleep`) finishes that call first.
-   - Perl (its deferred signals: its own thread only, as Lua).
+   - Perl: done (2026-12-18). Its deferred signals: the slot sets the
+     interpreter's `sig_pending` and a flag, and our signal hook dies
+     with an `Ugly::Error` (`$e->interrupted`), perl's own hook kept.
+     From any thread after all: both are plain stores, unlike Lua's
+     hook.
    - Java and C# (a helper thread, `Thread.interrupt` and a cancellation:
      neither VM stops a loop that doesn't look) and Haskell (`throwTo`,
      which is what `sum [1..]` needs; frozen otherwise).

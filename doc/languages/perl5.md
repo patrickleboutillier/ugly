@@ -207,6 +207,30 @@ Tied hashes and arrays behave as Perl's own code sees them: another
 language's store runs `STORE`, a splice of a tied array calls `FETCH`,
 `STORESIZE` and `PUSH`, and its keys come from `FIRSTKEY` and `NEXTKEY`.
 
+## Interrupting Perl
+
+Perl has `UGLY_CAP_INTERRUPT` and `UGLY_CAP_INTERRUPT_ANY_THREAD`: a
+host's `ugly_interrupt(ctx)`, from any thread or from a signal handler,
+stops Perl code that is running, a `while (1) { }` included. The plugin
+uses Perl's own deferred signals: Perl looks between ops, and the code is
+stopped by a `die` with an `Ugly::Error` whose `interrupted` is true (type
+`Interrupted`), as a `%SIG` handler that dies would stop it. The caller
+gets `UGLY_ERR_INTERRUPTED`. `eval` catches it like any error, and it is
+then over; dying with it again is still an interruption. One that reaches
+Perl from another language's code is the same kind of error:
+
+```perl
+my $r = eval { slow::compute($data) } ;
+return if Ugly::is_error($@) && $@->interrupted ;
+```
+
+Code blocked in C (`sleep 60`, a read) is stopped when that call returns:
+at once if the host's signal landed on Perl's thread, which cuts the call
+short, and at its end otherwise.
+
+Perl's own signal hook (`PL_signalhook`) is kept and called: `%SIG`
+handlers work as before, in the plugin's perl and in an attached one.
+
 ## Threads
 
 Each Perl interpreter belongs to the thread that created it: calls from
