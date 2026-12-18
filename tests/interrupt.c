@@ -350,6 +350,45 @@ static void python_catches(fixture *f){
 
 
 /*
+ * Haskell's own: the interruption is UserInterrupt, an asynchronous
+ * exception: finally runs, try catches it, and it is then over. A call out
+ * the core refused is UserInterrupt too, not a ForeignError.
+ */
+static void haskell_catches(fixture *f){
+	ugly_val fn, out ;
+	if (! is_status(f->ctx, ugly_get_member(f->ctx, f->mod, "spin_caught", UGLY_HANDLE, &fn), UGLY_OK,
+			"haskell: a function that catches what stops it")){
+		return ;
+	}
+	ugly_status st = interrupted_fn(f, fn.as.h, NULL, 0, 1, 1, &out) ;
+	if (is_status(f->ctx, st, UGLY_OK, "  ... its loop interrupted, it returns: a caught interruption is over")){
+		is_str(sval(&out), "UserInterrupt, finally ran", "  ... and it was UserInterrupt, after its finally") ;
+		ugly_val_release(f->ctx, &out) ;
+	}
+	ugly_val_release(f->ctx, &fn) ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+
+	ugly_handle once ;
+	if ((ugly_callable_new(f->ctx, cb_self_once, NULL, NULL, &once) != UGLY_OK)
+		||(! is_status(f->ctx, ugly_get_member(f->ctx, f->mod, "call_caught", UGLY_HANDLE, &fn), UGLY_OK,
+			"  ... call_caught"))){
+		return ;
+	}
+	self_calls = self_found = 0 ;
+	ugly_val arg = ugly_hval(once) ;
+	st = ugly_call(f->ctx, fn.as.h, &arg, 1, UGLY_ANY, &out) ;
+	if (is_status(f->ctx, st, UGLY_OK, "  ... f interrupting in its first call, the second is refused, which it catches")){
+		is_str(sval(&out), "UserInterrupt", "  ... as UserInterrupt, not as a ForeignError") ;
+		ugly_val_release(f->ctx, &out) ;
+	}
+	is_int(self_calls, 1, "  ... and the second call didn't run") ;
+	ugly_val_release(f->ctx, &fn) ;
+	ugly_release(f->ctx, once) ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+}
+
+
+/*
  * Perl's own: eval catches the interruption, which is then over, and reads
  * it as an Ugly::Error; one it dies with again is still an interruption.
  */
@@ -577,6 +616,9 @@ int main(void){
 		}
 		if (strcmp(plugin_name(), "perl5") == 0){
 			perl_catches(&f) ;
+		}
+		if (strcmp(plugin_name(), "haskell") == 0){
+			haskell_catches(&f) ;
 		}
 		if (strcmp(plugin_name(), "python") == 0){
 			python_catches(&f) ;

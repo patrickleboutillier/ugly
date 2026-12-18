@@ -40,14 +40,25 @@ In this order:
      with an `Ugly::Error` (`$e->interrupted`), perl's own hook kept.
      From any thread after all: both are plain stores, unlike Lua's
      hook.
-   - Java and C# (a helper thread, `Thread.interrupt` and a cancellation:
-     neither VM stops a loop that doesn't look) and Haskell (`throwTo`,
-     which is what `sum [1..]` needs; frozen otherwise).
-   - Then the users: the bash builtin's and ugly-repl's Ctrl-C call
-     `ugly_interrupt` from their SIGINT handler.
+   - Haskell: done (2026-12-18). A waker thread throws `UserInterrupt`
+     (`throwTo`) to the Haskell thread running the ctx's call; a call out
+     that was interrupted throws it too. Open, GHC's: a loop that
+     allocates nothing isn't stopped.
+   - Java and C#: parked (2026-12-18, see Parked). The core already
+     stops them at their next call out.
+   - Then the one host that must outlive Ctrl-C, an interactive bash: the
+     builtin's SIGINT handler calls `ugly_interrupt`, in place of
+     forwarding the signal to Python's and Perl's own handlers. ugly-repl
+     stays as it is, and a script interpreter takes the default (the
+     process dies), which the author is fine with for both.
    - The pass over §6 as one state machine: the interrupt's own races were
      gone over (`interrupt-race`, ThreadSanitizer); the three thread modes
-     together weren't.
+     together weren't. A read-through, over the five languages that have
+     it.
+   Then, before the steps below: **an UGLY interpreter**, a program that
+   runs a file such as `examples/repl/t.ugly` (`#!/usr/bin/ugly`; blocks
+   headed `pl>`, `js>`, `py>`, each language's globals seen by the next).
+   To be designed with the author; not started.
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.
@@ -299,6 +310,21 @@ immutable values and overloads chosen at the call, but it gets no new
 features. Its audience for in-process embedding is too small to pay for
 them.
 
+- **Interruption in Java and C#** (parked 2026-12-18; the design was
+  agreed that day). Neither VM stops a loop from outside, so the
+  capability would mean "at the language's own interruption points"
+  (waits, sleeps, I/O, a check), said so in the contract, with a `spin`
+  fixture that waits or checks. Java: a call out that was interrupted
+  throws an unchecked `ugly.Interrupted` with the thread's interrupt flag
+  set again; `InterruptedException`, `ugly.Interrupted` and
+  `ClosedByInterruptException` leaving Java are `UGLY_ERR_INTERRUPTED`.
+  C#: an ambient `CancellationToken` cancelled and `Thread.Interrupt`
+  both; `OperationCanceledException` and `ThreadInterruptedException`
+  map to the status; never `ControlledExecution.Run`. Both need a helper
+  thread woken through a pipe (the slot runs in a signal handler), the
+  pattern that cost Python and Haskell several bugs each (hangs, a fork's
+  child, a process killed, two slowdowns): not worth it until someone
+  needs a sleep or a wait cut short.
 - **Haskell from the shell** (2026-12-12): `seq 1 10 | ugly -lnL hs sum` can't
   work, as Haskell has no eval, and `-m` reaches only a module library's
   functions (`-m Stats hs total` works, with the module built by hand).

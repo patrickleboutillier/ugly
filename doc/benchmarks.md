@@ -33,7 +33,9 @@ Python's row and column were measured again on 2026-12-18, with
 interruption in: about 30 ns more per call (each entry records which
 thread runs Python for the ctx, and asks the core whether it was
 interrupted). It was 130 ns more until the entry stopped calling
-`getpid()` to notice a fork: a system call, on every call.
+`getpid()` to notice a fork: a system call, on every call. Haskell's
+too: about 30 ns more per call in and 90 ns per call out (each entry and
+each call out is recorded for the thread that throws the interruption).
 
 ### C calling each language (ns per call to `echo`)
 
@@ -46,7 +48,7 @@ interrupted). It was 130 ns more until the entry stopped calling
 | perl5 | 178 ns | 282 ns | 290 ns | 28.0 ns |
 | java | 225 ns | 248 ns | 434 ns | 0.0 ns |
 | dotnet | 117 ns | 284 ns | 252 ns | 0.1 ns |
-| haskell | 412 ns | 557 ns | 887 ns | 0.2 ns |
+| haskell | 582 ns | 831 ns | 1082 ns | 0.2 ns |
 
 The JITs inline a native `echo` away entirely, hence the zeros; so does
 GHC, whose `echo` is `id`.
@@ -62,7 +64,7 @@ GHC, whose `echo` is `id`.
 | perl5 | 387 ns | 426 ns | 517 ns | 399 ns | 31.7 ns | 589 ns | 486 ns | 831 ns |
 | java | 131 ns | 99.3 ns | 215 ns | 131 ns | 239 ns | 70.1 ns | 188 ns | 533 ns |
 | dotnet | 308 ns | 281 ns | 420 ns | 310 ns | 473 ns | 493 ns | 77.8 ns | 707 ns |
-| haskell | 226 ns | 192 ns | 329 ns | 223 ns | 341 ns | 375 ns | 277 ns | 63.0 ns |
+| haskell | 317 ns | 305 ns | 431 ns | 323 ns | 451 ns | 507 ns | 389 ns | 60.5 ns |
 
 ### Threads (total calls per second)
 
@@ -84,8 +86,8 @@ GHC, whose `echo` is `id`.
   costs more (its identity, a global ref, and a release when the core
   already had a handle for it). Panama's upcalls (JDK 22+) would be
   cheaper still.
-- **Haskell is the slowest callee, at 400 to 900 ns**, and a fast
-  caller (about 200 ns to the interpreters). Each call in from C is an
+- **Haskell is the slowest callee, at 600 to 1100 ns**, and a fair
+  caller (about 300 ns to the interpreters). Each call in from C is an
   in-call to the RTS (a bound Haskell thread, run by the scheduler on the
   caller's OS thread), then the arguments are matched against the
   callee's type (`FromUgly`, the overload costs) and the result boxed; a

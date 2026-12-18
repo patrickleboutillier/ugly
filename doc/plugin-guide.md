@@ -246,6 +246,14 @@ lines of C, with no interpreter in the way: read it first.
   back an interruption the thread didn't raise before it left that code,
   and give the interrupt back to the core (`ugly_interrupt`), or it
   fires in a later call. Python taught this.
+  A language whose interruption is an asynchronous exception thrown by
+  another thread (GHC's `throwTo`) has one more window: the throw is under
+  way until the target takes it, and the target may by then be calling out
+  or returning. Keep a record of each throw under way, wait for it before
+  a call out, and at the end of the entry catch one that arrives late and
+  give the interrupt back. Do the bookkeeping where the exception can't
+  land: one that leaves a foreign export ends the process. Haskell taught
+  this.
 - **Test it under ThreadSanitizer** as well as helgrind: helgrind doesn't
   model atomics, TSan does. On recent kernels TSan needs address
   randomization off: `meson setup build-tsan -Db_sanitize=thread`, then

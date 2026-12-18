@@ -27,7 +27,7 @@
 static pid_t rts_pid ;          /* the process the plugin started the RTS in (flush) */
 static void flush(void) ;
 
-#define BRIDGE_ABI 9     /* Ugly.Plugin.bridgeAbi */
+#define BRIDGE_ABI 10    /* Ugly.Plugin.bridgeAbi */
 
 #ifndef UGLY_BINDING
 /* libugly_rts.so */
@@ -511,15 +511,27 @@ static ugly_status hs_delete_member(ugly_ctx *ctx, ugly_rt *rt, void *ref, const
 }
 
 
+/* Rule 10: only tells the Haskell side to look (glue.c's pipe). */
+extern void ugly_hs_wake(ugly_ctx *ctx) ;
+
+static void hs_interrupt(ugly_rt *rt, void *native, ugly_ctx *target){
+	(void)rt ;
+	(void)native ;
+	ugly_hs_wake(target) ;
+}
+
+
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
 #ifndef UGLY_BINDING
-	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_ANY_THREAD,
+	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_ANY_THREAD | UGLY_CAP_INTERRUPT | UGLY_CAP_INTERRUPT_ANY_THREAD,
 #else
-	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_ANY_THREAD | UGLY_CAP_ATTACH,
+	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_ANY_THREAD | UGLY_CAP_ATTACH | UGLY_CAP_INTERRUPT
+		| UGLY_CAP_INTERRUPT_ANY_THREAD,
 	.rt_attach = hs_rt_attach,
 #endif
 	.name = "haskell",
+	.interrupt = hs_interrupt,
 	.init = hs_init,
 	.rt_new = hs_rt_new,
 	.rt_delete = hs_rt_delete,
