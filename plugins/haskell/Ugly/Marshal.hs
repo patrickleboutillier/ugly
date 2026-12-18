@@ -169,12 +169,19 @@ guarded ctx rt act = do
     -- An interrupt that came before the entry was there for the waker to
     -- find: the thread asks for itself, as it does after a call out.
     taken <- c_ugly_interrupted ctx
+    -- A result is never thrown away (contract section 6): a throw that
+    -- lands after the entry's code has finished, before the mask is back,
+    -- finds the status here, and the interrupt is the caller's.
+    finished <- newIORef Nothing
+    late <- newIORef False
     st <- if taken /= 0
       then failWith ctx rt errInterrupted "UserInterrupt" "interrupted"
-      else unmasked act `catch` raise ctx rt
+      else unmasked (act >>= \s -> writeIORef finished (Just s) >> return s) `catch` \e ->
+        readIORef finished >>= maybe (raise ctx rt e) (\s -> writeIORef late True >> return s)
     back <- leaveCall ctx entry
+    was <- readIORef late
     c_leave before
-    when back (void (c_ugly_interrupt ctx))
+    when (back || was) (void (c_ugly_interrupt ctx))
     return st
 
 -- Interruption (contract section 6, plugin rule 10). The plugin's

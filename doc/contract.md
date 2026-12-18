@@ -589,14 +589,21 @@ alive, which is the caller's part.
   the core doesn't turn a success into `UGLY_ERR_INTERRUPTED`.
 - **From there it is an ordinary error.** It crosses the languages between
   as any error does (rule 7), keeping its status; code may catch it, and
-  then it is over, as a caught `KeyboardInterrupt` is. (A binding raises
-  what its language uses for an interruption: to be done with each
-  language, as is the capability itself; the mock has it.) A loop that swallows it takes a second interrupt
-  to stop. Every runtime stays usable.
+  then it is over, as a caught `KeyboardInterrupt` is. Each language
+  raises what it uses for an interruption, in its own code and for a call
+  out that was interrupted: Python `KeyboardInterrupt`, Haskell
+  `UserInterrupt`, Lua and Perl an error that says so (`e.interrupted`,
+  `$e->interrupted`); JS can't catch it at all. A loop that swallows it
+  takes a second interrupt to stop. Every runtime stays usable.
 - **What can't be stopped** is a language without the capability that
-  never calls out (`sum [1..]` in a plugin that hasn't got it), and C code
-  that never returns. The capability says which is which, and tests skip
-  by it.
+  never calls out (a loop in Java or C#, which have no way to stop one
+  from outside), and C code that never returns. The capability says which
+  is which, and tests skip by it. With the capability, "as soon as its
+  interpreter can" has an edge in two languages: Python finishes the C
+  call it is blocked in (`time.sleep`) first, and GHC doesn't stop a loop
+  that allocates nothing.
+- **Who has it** (2026-12-18): the mock, Lua (its own thread only), JS,
+  Python, Perl and Haskell. Java and C# don't (TODO.md, Parked).
 
 **The plugin's part** (rule 10 of `ugly_plugin.h`). `interrupt(rt, native,
 target)` is called from the signal handler or the foreign thread, at any
