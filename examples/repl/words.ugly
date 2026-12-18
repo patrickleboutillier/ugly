@@ -1,7 +1,8 @@
 #!/usr/bin/ugly
 
 # Each language for what it does best: Perl's s///e decodes the entities,
-# a JS \p{Script} regex names each word's script, Python's Counter counts them.
+# a JS \p{Script} regex names each word's script, Python's Counter counts them
+# (and Haskell counts them again, its own way).
 
 pl>
 our $str = "Caf&#233; &lt;&#945;&#955;&#966;&#945;&gt; &amp; &#946;&#942;&#964;&#945;, &#1087;&#1088;&#1080;&#1074;&#1077;&#1090; &#26481;&#20140; Tokyo &#1605;&#1585;&#1581;&#1576;&#1575;" ;
@@ -17,3 +18,15 @@ import collections
 
 col = collections.Counter(js.distribution)
 print(col.most_common(int(args[0]) if args else 2))
+
+# The same count in Haskell, which reads the others' globals through Ugly.globals.
+hs>
+main :: IO ()
+main = do
+  js <- Ugly.globals "js"
+  py <- Ugly.globals "python"
+  found <- Ugly.get js "distribution" :: IO [String]
+  args <- fromMaybe [] <$> Ugly.entry py (Ugly.toValue "args") :: IO [String]
+  let counts = Map.toList (Map.fromListWith (+) [(s, 1 :: Int) | s <- found])
+      most = sortOn (\(s, n) -> (negate n, elemIndex s found)) counts
+  print (take (maybe 2 read (listToMaybe args)) most)
