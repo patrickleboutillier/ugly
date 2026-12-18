@@ -2,7 +2,7 @@
 
 # Each language for what it does best: Perl's s///e decodes the entities,
 # a JS \p{Script} regex names each word's script, Python's Counter counts them
-# (and Haskell counts them again, its own way).
+# The four blocks after it count them again, each its own way.
 
 pl>
 our $str = "Caf&#233; &lt;&#945;&#955;&#966;&#945;&gt; &amp; &#946;&#942;&#964;&#945;, &#1087;&#1088;&#1080;&#1074;&#1077;&#1090; &#26481;&#20140; Tokyo &#1605;&#1585;&#1581;&#1576;&#1575;" ;
@@ -19,7 +19,7 @@ import collections
 col = collections.Counter(js.distribution)
 print(col.most_common(int(args[0]) if args else 2))
 
-# The same count in Haskell, which reads the others' globals through Ugly.globals.
+# In Haskell, which reads the others' globals through Ugly.globals.
 hs>
 main :: IO ()
 main = do
@@ -30,3 +30,42 @@ main = do
   let counts = Map.toList (Map.fromListWith (+) [(s, 1 :: Int) | s <- found])
       most = sortOn (\(s, n) -> (negate n, elemIndex s found)) counts
   print (take (maybe 2 read (listToMaybe args)) most)
+
+# In Lua: tables, and a sort with its own tie-break.
+lua>
+local counts, order = {}, {}
+for _, s in ipairs(js.distribution) do
+  if not counts[s] then counts[s] = 0 ; order[#order + 1] = s end
+  counts[s] = counts[s] + 1
+end
+local first = {}
+for i, s in ipairs(order) do first[s] = i end
+table.sort(order, function(a, b) return counts[a] > counts[b] or (counts[a] == counts[b] and first[a] < first[b]) end)
+local out = {}
+for i = 1, math.min(tonumber(args[1]) or 2, #order) do out[i] = order[i] .. "=" .. counts[order[i]] end
+print(table.concat(out, ", "))
+
+# In Java: a LinkedHashMap and a stream; js and args are ugly.Foreign.
+java>
+var counts = new java.util.LinkedHashMap<String, Integer>();
+for (Object s : (ugly.Foreign) js.get("distribution")) counts.merge((String) s, 1, Integer::sum);
+int n = args.length() > 0 ? Integer.parseInt((String) args.get(0)) : 2;
+System.out.println(counts.entrySet().stream().sorted(java.util.Map.Entry.<String, Integer>comparingByValue().reversed()).limit(n).toList());
+
+# In C#: Python syntax over .NET types, so no sorted() or print(): an
+# OrderedDictionary, and the largest taken out each turn.
+cs>
+counts = Collections.Specialized.OrderedDictionary()
+for s in js.distribution:
+    counts[s] = (counts[s] if counts.Contains(s) else 0) + 1
+left = Int32.Parse(args[0]) if args else 2
+out = ""
+while left > 0 and counts.Count > 0:
+    best = None
+    for k in counts.Keys:
+        if best is None or counts[k] > counts[best]:
+            best = k
+    out += f"{', ' if out else ''}{best}={counts[best]}"
+    counts.Remove(best)
+    left -= 1
+Console.WriteLine(out)

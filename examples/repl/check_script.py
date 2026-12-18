@@ -22,11 +22,13 @@ def check(what, out, status, stdout=None, stderr=None):
         print(f"# status {out.returncode}\n# stdout {out.stdout!r}\n# stderr {out.stderr!r}")
 
 
-check("words.ugly: Perl, JS, Python and Haskell, sharing by name",
-      run(os.path.join(here, "words.ugly")), 0, "[('Latin', 2), ('Greek', 2)]\n[(\"Latin\",2),(\"Greek\",2)]\n")
+check("words.ugly: Perl and JS, then the count in Python, Haskell, Lua, Java and C#, sharing by name",
+      run(os.path.join(here, "words.ugly")), 0,
+      "[('Latin', 2), ('Greek', 2)]\n[(\"Latin\",2),(\"Greek\",2)]\nLatin=2, Greek=2\n[Latin=2, Greek=2]\nLatin=2, Greek=2\n")
 check("  ... with an argument",
       run(os.path.join(here, "words.ugly"), "3"), 0,
-      "[('Latin', 2), ('Greek', 2), ('Cyrillic', 1)]\n[(\"Latin\",2),(\"Greek\",2),(\"Cyrillic\",1)]\n")
+      "[('Latin', 2), ('Greek', 2), ('Cyrillic', 1)]\n[(\"Latin\",2),(\"Greek\",2),(\"Cyrillic\",1)]\n"
+      "Latin=2, Greek=2, Cyrillic=1\n[Latin=2, Greek=2, Cyrillic=1]\nLatin=2, Greek=2, Cyrillic=1\n")
 check("seven.ugly: all seven, blocks and one-line blocks, comments, args",
       run(os.path.join(here, "seven.ugly"), "one", "two"), 0,
       "hs 42\none\nlua one\njs 42 2\npl hello 42 one\njava hello one\ncs a-b\n")
