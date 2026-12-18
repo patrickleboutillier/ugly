@@ -64,9 +64,16 @@ In this order:
    sharing by each language's globals, a Python host first. Open: installing
    it (`/usr/bin/ugly`, the Docker image, a guide), a C host that loads
    only the languages a script uses (C# and Haskell blocks need an eval
-   the core hasn't got), and Haskell's names for the other languages
-   (no `hs.x` yet). A Haskell block is a module's body with an optional
-   `main`, compiled whole.
+   the core hasn't got), and `hs.name` (below). A Haskell block is a
+   module's body with an optional `main`, compiled whole. The author is
+   trying it out first (2026-12-18): nothing more until they say.
+   - **`hs.name` in the other languages**: Haskell exposes nothing by
+     name today (the plugin has no globals, a compiled module having no
+     namespace object). For scripts the interpreter can do it without the
+     plugin: export each block's top-level names (`uglyModule`, the names
+     taken from the block's text) and give the others an `hs` object that
+     looks a name up across the blocks. Polymorphic functions come per
+     instance, and names whose types can't cross are left out.
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.
