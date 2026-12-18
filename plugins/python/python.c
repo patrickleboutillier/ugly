@@ -20,8 +20,12 @@
  */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "ugly_plugin.h"
 
@@ -51,8 +55,229 @@ typedef struct {
 	PyObject *owner, *name ;
 } proxy ;
 
-#define ENTER PyGILState_STATE gil_ = PyGILState_Ensure()
-#define LEAVE PyGILState_Release(gil_)
+/*
+ * Interruption (rule 10). Python raises an exception in a thread only when
+ * asked with the GIL held (PyThreadState_SetAsyncExc), and 'interrupt' runs
+ * in a signal handler or on any thread: it writes the ctx to a pipe, and a
+ * thread of ours (the waker) reads it, takes the GIL, and if that ctx's
+ * thread is in Python's code and the core says the interrupt is still to be
+ * taken, sets KeyboardInterrupt for that thread, which raises it at its
+ * next bytecode. Only that thread: the others run on.
+ *
+ * So the plugin knows which thread is in Python for which ctx: a region per
+ * thread, linked while the thread is inside an entry (ENTER to LEAVE), with
+ * 'inpy' false while it has called out (OUT). All of it under the GIL.
+ * A thread that is waiting for the GIL isn't in Python's code yet: it asks
+ * the core itself when it gets there (look).
+ *
+ * An exception set but not raised yet when the thread leaves Python's code
+ * (the call returns, or calls out) is taken back, and the interrupt given
+ * back to the core (ugly_interrupt), which passes it to the caller or
+ * refuses the call out: nothing is raised in a later, unrelated call.
+ *
+ * A KeyboardInterrupt that escapes is UGLY_ERR_INTERRUPTED (py_failure),
+ * whoever raised it, and that status is raised in Python as
+ * KeyboardInterrupt (raise_ugly). Code blocked in C (time.sleep) isn't
+ * stopped until it returns to the interpreter: no signal is sent.
+ */
+typedef struct region {
+	ugly_ctx *ctx ;
+	unsigned long ident ;        /* the thread's, for PyThreadState_SetAsyncExc */
+	int depth ;                  /* entries in progress on this thread */
+	int inpy ;                   /* in Python's code, not in a call out of it */
+	int pending ;                /* the waker set KeyboardInterrupt, which may not have been raised yet */
+	struct region *prev, *next ;
+} region ;
+
+static _Thread_local region me ;
+static region *regions ;         /* the threads inside an entry */
+static int wake_r = -1, wake_w = -1 ;
+static pthread_t waker ;
+static pid_t waker_pid ;         /* the process it runs in (0: none, no runtime): a fork's child starts its own */
+
+
+static void *waker_main(void *arg){
+	int fd = (int)(intptr_t)arg ;
+	for (;;){
+		ugly_ctx *target = NULL ;
+		ssize_t n = read(fd, &target, sizeof(target)) ;
+		if ((n < 0)&&(errno == EINTR)){
+			continue ;
+		}
+		if (n != (ssize_t)sizeof(target)){
+			break ;     /* closed: the runtime is being deleted */
+		}
+		PyGILState_STATE g = PyGILState_Ensure() ;
+		region *r ;
+		for (r = regions ; r != NULL ; r = r->next){
+			if ((r->ctx == target)&&r->inpy){
+				if (ugly_interrupted(target)&&(PyThreadState_SetAsyncExc(r->ident, PyExc_KeyboardInterrupt) == 1)){
+					r->pending = 1 ;
+				}
+				break ;
+			}
+		}
+		PyGILState_Release(g) ;
+	}
+	return NULL ;
+}
+
+
+/* With the GIL. The waker takes no signal: the host's are for the host's threads. */
+static void waker_start(void){
+	int fds[2] ;
+	if ((waker_pid == getpid())||(pipe(fds) != 0)){
+		return ;
+	}
+	if (waker_pid != 0){
+		/* A fork's child: the parent's pipe, and regions of threads that aren't here. */
+		close(wake_r) ;
+		close(wake_w) ;
+		regions = (me.depth > 0 ? &me : NULL) ;
+		me.prev = me.next = NULL ;
+	}
+	fcntl(fds[0], F_SETFD, FD_CLOEXEC) ;
+	fcntl(fds[1], F_SETFD, FD_CLOEXEC) ;
+	fcntl(fds[1], F_SETFL, O_NONBLOCK) ;
+	sigset_t all, before ;
+	sigfillset(&all) ;
+	pthread_sigmask(SIG_BLOCK, &all, &before) ;
+	int made = pthread_create(&waker, NULL, waker_main, (void *)(intptr_t)fds[0]) ;
+	pthread_sigmask(SIG_SETMASK, &before, NULL) ;
+	if (made != 0){
+		close(fds[0]) ;
+		close(fds[1]) ;
+		wake_r = -1 ;
+		__atomic_store_n(&wake_w, -1, __ATOMIC_SEQ_CST) ;
+		waker_pid = 0 ;
+		return ;
+	}
+	wake_r = fds[0] ;
+	__atomic_store_n(&wake_w, fds[1], __ATOMIC_SEQ_CST) ;
+	waker_pid = getpid() ;
+}
+
+
+/* Without the GIL, which the waker may be waiting for. */
+static void waker_stop(void){
+	if (waker_pid != getpid()){
+		return ;
+	}
+	close(__atomic_exchange_n(&wake_w, -1, __ATOMIC_SEQ_CST)) ;
+	pthread_join(waker, NULL) ;
+	close(wake_r) ;
+	wake_r = -1 ;
+	waker_pid = 0 ;
+}
+
+
+static void py_interrupt(ugly_rt *rt, void *native, ugly_ctx *target){
+	(void)rt ; (void)native ;
+	int e = errno, fd = __atomic_load_n(&wake_w, __ATOMIC_SEQ_CST) ;
+	if (fd >= 0){
+		ssize_t n = write(fd, &target, sizeof(target)) ;     /* full: enough are on their way */
+		(void)n ;
+	}
+	errno = e ;
+}
+
+
+/* Leaving Python's code: whether the waker's KeyboardInterrupt wasn't raised, taken back if so. */
+static int undelivered(void){
+	if (! me.pending){
+		return 0 ;
+	}
+	me.pending = 0 ;
+	if (PyThreadState_Get()->async_exc == NULL){
+		return 0 ;
+	}
+	PyThreadState_SetAsyncExc(me.ident, NULL) ;
+	return 1 ;
+}
+
+
+/*
+ * Coming into Python's code (an entry begins, a call out returns), with the
+ * GIL: an interrupt that came while this thread was waiting for it found no
+ * region in Python's code, and the waker let it be. It is taken here.
+ */
+static void look(void){
+	if (ugly_interrupted(me.ctx)&&(PyThreadState_SetAsyncExc(me.ident, PyExc_KeyboardInterrupt) == 1)){
+		me.pending = 1 ;
+	}
+}
+
+
+/* An entry begins, with the GIL: whether the thread was in Python's code. */
+static int region_enter(void){
+	if (me.depth++ == 0){
+		if ((waker_pid != 0)&&(waker_pid != getpid())){
+			waker_start() ;     /* a fork's child */
+		}
+		me.ctx = ugly_current_ctx() ;
+		me.ident = PyThread_get_thread_ident() ;
+		me.pending = 0 ;
+		me.inpy = 0 ;
+		me.prev = NULL ;
+		me.next = regions ;
+		if (regions != NULL){
+			regions->prev = &me ;
+		}
+		regions = &me ;
+	}
+	int was = me.inpy ;
+	me.inpy = 1 ;
+	look() ;
+	return was ;
+}
+
+
+/* A call out has returned (OUT), with the GIL again. */
+static void out_end(int was){
+	me.inpy = was ;
+	if (was&&(me.depth > 0)){
+		look() ;
+	}
+}
+
+
+static void region_leave(int was, PyGILState_STATE gil){
+	int again = undelivered() ;
+	ugly_ctx *ctx = me.ctx ;
+	me.inpy = was ;
+	if (--me.depth == 0){
+		if (me.prev != NULL){
+			me.prev->next = me.next ;
+		}
+		else {
+			regions = me.next ;
+		}
+		if (me.next != NULL){
+			me.next->prev = me.prev ;
+		}
+	}
+	PyGILState_Release(gil) ;
+	if (again){
+		ugly_interrupt(ctx) ;     /* the caller's now, or nobody's */
+	}
+}
+
+
+/* A call out begins (OUT), with the GIL. */
+static int out_begin(void){
+	int was = me.inpy ;
+	if (me.depth > 0){
+		me.inpy = 0 ;
+		if (undelivered()){
+			ugly_interrupt(me.ctx) ;     /* the core refuses the call out, which raises it here */
+		}
+	}
+	return was ;
+}
+
+
+#define ENTER PyGILState_STATE gil_ = PyGILState_Ensure() ; int was_ = region_enter()
+#define LEAVE region_leave(was_, gil_)
 #define ERR_CAPSULE "ugly.error"
 
 
@@ -83,6 +308,13 @@ static PyObject *raise_ugly(ugly_ctx *ctx, ugly_status st){
 	ugly_error *err = ugly_take_error(ctx) ;
 	if (err == NULL){
 		PyErr_SetString(PyExc_RuntimeError, "ugly: operation failed") ;
+		return NULL ;
+	}
+
+	/* An interruption is Python's own: except Exception doesn't catch it. */
+	if (ugly_error_status(err) == UGLY_ERR_INTERRUPTED){
+		PyErr_SetString(PyExc_KeyboardInterrupt, ugly_error_message(err)) ;
+		ugly_error_free(err) ;
 		return NULL ;
 	}
 
@@ -149,6 +381,12 @@ static ugly_status py_failure(ugly_ctx *ctx){
 	PyErr_Fetch(&t, &v, &tb) ;
 	PyErr_NormalizeException(&t, &v, &tb) ;
 	ugly_status st ;
+
+	/* Python's interruption: ours (the waker's), its own SIGINT handler's, or one its code raised. */
+	if ((t != NULL)&&PyErr_GivenExceptionMatches(t, PyExc_KeyboardInterrupt)){
+		Py_XDECREF(t) ; Py_XDECREF(v) ; Py_XDECREF(tb) ;
+		return ugly_fail(ctx, URT(), UGLY_ERR_INTERRUPTED, "KeyboardInterrupt", "interrupted") ;
+	}
 
 	if ((v != NULL)&&(PyErr_GivenExceptionMatches(v, ErrorType))){
 		/* Our own wrapper, not yet consumed: the original error, unchanged. */
@@ -430,7 +668,8 @@ static PyObject *args_tuple(ugly_ctx *ctx, const ugly_val *args, size_t n){
  * it (it takes the GIL back with PyGILState_Ensure). Arguments are converted
  * before, results after, with the GIL held.
  */
-#define OUT(call) ({ ugly_status out_st_ ; Py_BEGIN_ALLOW_THREADS out_st_ = (call) ; Py_END_ALLOW_THREADS out_st_ ; })
+#define OUT(call) ({ ugly_status out_st_ ; int out_was_ = out_begin() ; \
+	Py_BEGIN_ALLOW_THREADS out_st_ = (call) ; Py_END_ALLOW_THREADS out_end(out_was_) ; out_st_ ; })
 
 
 /*
@@ -2681,6 +2920,7 @@ static ugly_status py_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
 	}
 	r->urt = rt ;
 	ENTER ;
+	waker_start() ;
 	r->globals = PyDict_New() ;
 	PyDict_SetItemString(r->globals, "__builtins__", PyEval_GetBuiltins()) ;
 	PyObject *name = PyUnicode_FromString("__ugly__") ;
@@ -2702,6 +2942,7 @@ static ugly_status py_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void
 	}
 	r->urt = rt ;
 	ENTER ;
+	waker_start() ;
 	PyObject *main = PyImport_AddModule("__main__") ;     /* borrowed */
 	r->globals = (main != NULL ? PyModule_GetDict(main) : NULL) ;
 	Py_XINCREF(r->globals) ;
@@ -2723,6 +2964,14 @@ static ugly_status py_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 	if (we_started){
 		flush_output() ;
 	}
+	if (PyGILState_Check()){
+		Py_BEGIN_ALLOW_THREADS     /* Python is the host (the binding's teardown) */
+		waker_stop() ;
+		Py_END_ALLOW_THREADS
+	}
+	else {
+		waker_stop() ;
+	}
 	ENTER ;
 	Py_CLEAR(r->globals) ;
 	PyGC_Collect() ;          /* cycles holding proxies release their handles now */
@@ -2737,8 +2986,10 @@ static ugly_status py_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
-	.caps = UGLY_CAP_EVAL | UGLY_CAP_ATTACH | UGLY_CAP_ANY_THREAD,     /* the GIL serializes every entry */
+	.caps = UGLY_CAP_EVAL | UGLY_CAP_ATTACH | UGLY_CAP_ANY_THREAD     /* the GIL serializes every entry */
+		| UGLY_CAP_INTERRUPT | UGLY_CAP_INTERRUPT_ANY_THREAD,
 	.name = "python",
+	.interrupt = py_interrupt,
 	.init = py_init,
 	.rt_new = py_rt_new,
 	.options = (const char *const []){ "path", NULL },

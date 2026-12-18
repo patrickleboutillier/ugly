@@ -237,6 +237,15 @@ lines of C, with no interpreter in the way: read it first.
   that you asked (a flag the handler sets), so the boundary can tell it
   from an error of that name, and raise an interruption that comes back
   from a call out the same way (QuickJS: uncatchable). JS taught this.
+  An interpreter that must be told with its lock held (CPython's
+  `PyThreadState_SetAsyncExc` needs the GIL) gets a thread of the
+  plugin's own, which the slot wakes through a pipe; that thread must
+  know which thread runs the language for the ctx, and a thread still
+  waiting for the lock isn't one yet, so each thread also asks
+  `ugly_interrupted` itself when it gets into the language's code. Take
+  back an interruption the thread didn't raise before it left that code,
+  and give the interrupt back to the core (`ugly_interrupt`), or it
+  fires in a later call. Python taught this.
 - **Test it under ThreadSanitizer** as well as helgrind: helgrind doesn't
   model atomics, TSan does. On recent kernels TSan needs address
   randomization off: `meson setup build-tsan -Db_sanitize=thread`, then
