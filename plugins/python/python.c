@@ -124,6 +124,7 @@ static void *waker_main(void *arg){
 
 
 static void waker_at_exit(void) ;
+static pid_t exit_pid ;          /* the process waker_at_exit was registered in */
 
 /* With the GIL. The waker takes no signal: the host's are for the host's threads. */
 static void waker_start(void){
@@ -135,8 +136,7 @@ static void waker_start(void){
 		/* A fork's child: the parent's pipe, and regions of threads that aren't here. */
 		close(wake_r) ;
 		close(wake_w) ;
-		regions = (me.depth > 0 ? &me : NULL) ;
-		me.prev = me.next = NULL ;
+		regions = NULL ;
 	}
 	fcntl(fds[0], F_SETFD, FD_CLOEXEC) ;
 	fcntl(fds[1], F_SETFD, FD_CLOEXEC) ;
@@ -160,6 +160,7 @@ static void waker_start(void){
 	static int at_exit ;
 	if (! at_exit){
 		at_exit = 1 ;
+		exit_pid = getpid() ;
 		atexit(waker_at_exit) ;
 	}
 }
@@ -178,8 +179,17 @@ static void waker_stop(void){
 }
 
 
-/* A runtime nobody deleted (a ctx's, with shares left): the waker ends with the process, not after it. */
+/*
+ * A runtime nobody deleted (a ctx's, with shares left): the waker ends with
+ * the process, not after it. Not in a fork's child, whose waker is left to
+ * die with it: a thread that ends there runs the thread-exit code of every
+ * library in the process, and the CLR's crashes in a child (it lost its
+ * threads at the fork).
+ */
 static void waker_at_exit(void){
+	if (getpid() != exit_pid){
+		return ;
+	}
 	if (Py_IsInitialized()&&PyGILState_Check()){
 		Py_BEGIN_ALLOW_THREADS
 		waker_stop() ;
@@ -230,10 +240,10 @@ static void look(void){
 
 /* An entry begins, with the GIL: whether the thread was in Python's code. */
 static int region_enter(void){
+	if ((me.depth == 0)&&(waker_pid != 0)&&(waker_pid != getpid())){
+		waker_start() ;     /* a fork's child, at its first entry from outside Python */
+	}
 	if (me.depth++ == 0){
-		if ((waker_pid != 0)&&(waker_pid != getpid())){
-			waker_start() ;     /* a fork's child */
-		}
 		me.ctx = ugly_current_ctx() ;
 		me.ident = PyThread_get_thread_ident() ;
 		me.pending = 0 ;
