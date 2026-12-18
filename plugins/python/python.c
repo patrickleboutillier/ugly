@@ -123,6 +123,8 @@ static void *waker_main(void *arg){
 }
 
 
+static void waker_at_exit(void) ;
+
 /* With the GIL. The waker takes no signal: the host's are for the host's threads. */
 static void waker_start(void){
 	int fds[2] ;
@@ -155,6 +157,11 @@ static void waker_start(void){
 	wake_r = fds[0] ;
 	__atomic_store_n(&wake_w, fds[1], __ATOMIC_SEQ_CST) ;
 	waker_pid = getpid() ;
+	static int at_exit ;
+	if (! at_exit){
+		at_exit = 1 ;
+		atexit(waker_at_exit) ;
+	}
 }
 
 
@@ -168,6 +175,19 @@ static void waker_stop(void){
 	close(wake_r) ;
 	wake_r = -1 ;
 	waker_pid = 0 ;
+}
+
+
+/* A runtime nobody deleted (a ctx's, with shares left): the waker ends with the process, not after it. */
+static void waker_at_exit(void){
+	if (Py_IsInitialized()&&PyGILState_Check()){
+		Py_BEGIN_ALLOW_THREADS
+		waker_stop() ;
+		Py_END_ALLOW_THREADS
+	}
+	else {
+		waker_stop() ;
+	}
 }
 
 
