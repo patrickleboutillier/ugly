@@ -148,6 +148,34 @@ the payload. When it comes back to Python it is raised as the same object.
 To raise a foreign exception object again (one you got as a payload),
 use `ugly.rethrow(e)`.
 
+## Interrupting Python
+
+Python has `UGLY_CAP_INTERRUPT` and `UGLY_CAP_INTERRUPT_ANY_THREAD`: a
+host's `ugly_interrupt(ctx)`, from any thread or from a signal handler,
+raises `KeyboardInterrupt` in the Python code that ctx's thread is
+running, a `while True: pass` included, and the caller gets
+`UGLY_ERR_INTERRUPTED`. Only that thread is stopped: other threads in
+Python run on. `finally` blocks run, `except Exception` doesn't catch it,
+and code that does catch `KeyboardInterrupt` carries on: the interruption
+is then over.
+
+An interruption that reaches Python from another language's code (a Lua
+loop Python called, stopped) is raised as `KeyboardInterrupt` too, not as
+an `ugly.Error`. And any `KeyboardInterrupt` that escapes Python, whoever
+raised it, goes out as `UGLY_ERR_INTERRUPTED`.
+
+```python
+try:
+    slow.compute(data)          # another language's, or Python's own
+except KeyboardInterrupt:
+    cleanup()
+    raise
+```
+
+One limit: Python raises it at its next bytecode, so code blocked in C
+(`time.sleep(60)`, a read) finishes that call first. The plugin sends no
+signal to cut it short, since signals are the host's.
+
 ## Threads
 
 Python serves every thread (`UGLY_CAP_ANY_THREAD`): there is one Python per
@@ -171,7 +199,8 @@ Python starts.
   or a file arrives, after the host's own if the host flushed first.
 - **No signal handlers.** The plugin starts Python with
   `Py_InitializeEx(0)`, so Ctrl-C doesn't raise `KeyboardInterrupt` in
-  embedded Python: signals belong to the host.
+  embedded Python: signals belong to the host, which calls
+  `ugly_interrupt` from its own handler ("Interrupting Python").
 - **Forking after Python started works**, even from C: the plugin tells
   CPython about every `fork()` in the process (`pthread_atfork`), the way
   `os.fork()` does, so each child has a working interpreter (HAProxy's

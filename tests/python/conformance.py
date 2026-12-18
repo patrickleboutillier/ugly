@@ -189,3 +189,15 @@ def table_method():
 # A keyed collection's entry, Python's way: a dict's, or a foreign collection's through the same syntax.
 def entry_of(t, k):
     return t[k]
+
+
+# Interruption: loops of Python's own, which only an interrupt ends.
+def spin():
+    while True:
+        pass
+
+
+def spin_after(f):
+    f()
+    while True:
+        pass

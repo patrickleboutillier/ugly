@@ -26,12 +26,16 @@ In this order:
      thrown the same way. Open: an attached context's handler is taken
      (QuickJS has no way to read the host's), and an interruption thrown
      inside a job is dropped with the job's other errors.
-   - Python (a pending call, then `KeyboardInterrupt` in the target
-     thread, and the binding raises `KeyboardInterrupt` for the status
-     too, not an `ugly.Error`: the author's choice, 2026-12-14, so
-     `except Exception` doesn't swallow it; the first any-thread language, so also the test that only
-     the interrupted thread stops) and Perl (its deferred signals: its own thread only,
-     as Lua).
+   - Python: done (2026-12-18). A thread of the plugin's own sets
+     `KeyboardInterrupt` in the target thread
+     (`PyThreadState_SetAsyncExc`: a pending call only runs on Python's
+     main thread), and the binding raises `KeyboardInterrupt` for the
+     status too, not an `ugly.Error` (the author's choice, 2026-12-14, so
+     `except Exception` doesn't swallow it). Any `KeyboardInterrupt` that
+     escapes is `UGLY_ERR_INTERRUPTED`. The first any-thread language:
+     the test that only the interrupted thread stops is in. Open: code
+     blocked in C (`time.sleep`) finishes that call first.
+   - Perl (its deferred signals: its own thread only, as Lua).
    - Java and C# (a helper thread, `Thread.interrupt` and a cancellation:
      neither VM stops a loop that doesn't look) and Haskell (`throwTo`,
      which is what `sum [1..]` needs; frozen otherwise).

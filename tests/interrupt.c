@@ -279,6 +279,155 @@ static void js_cant_catch(fixture *f){
 }
 
 
+/*
+ * Python's own: the interruption is KeyboardInterrupt, which except
+ * Exception doesn't catch and except KeyboardInterrupt does (it is then
+ * over), with finally run; a call out that was interrupted raises it too.
+ */
+static void python_catches(fixture *f){
+	static const char defs[] =
+		"def _catch():\n"
+		"    global _fin\n"
+		"    try:\n"
+		"        while True:\n"
+		"            pass\n"
+		"    except Exception:\n"
+		"        return 'exception'\n"
+		"    except KeyboardInterrupt:\n"
+		"        return 'keyboard'\n"
+		"    finally:\n"
+		"        _fin = True\n"
+		"def _caller(f):\n"
+		"    try:\n"
+		"        f(1)\n"
+		"        return f(2)\n"
+		"    except Exception:\n"
+		"        return 'exception'\n"
+		"    except KeyboardInterrupt:\n"
+		"        return 'keyboard'\n" ;
+	ugly_val fn, out ;
+	if ((! is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, defs, sizeof(defs) - 1, UGLY_ANY, &out), UGLY_OK,
+			"python: functions that catch what stops them"))
+		||(! is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, "_catch", 6, UGLY_HANDLE, &fn), UGLY_OK, "  ... _catch"))){
+		return ;
+	}
+	ugly_status st = interrupted_fn(f, fn.as.h, NULL, 0, 1, 1, &out) ;
+	if (is_status(f->ctx, st, UGLY_OK, "  ... its loop interrupted, it returns: a caught interruption is over")){
+		is_str(sval(&out), "keyboard", "  ... and it was KeyboardInterrupt, which except Exception doesn't catch") ;
+		ugly_val_release(f->ctx, &out) ;
+	}
+	ugly_val_release(f->ctx, &fn) ;
+	if (is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, "_fin", 4, UGLY_BOOL, &out), UGLY_OK, "  ... its finally")){
+		ok(out.as.b, "  ... ran") ;
+	}
+	still_works(f, "  ... and the runtime works afterwards") ;
+
+	ugly_handle once ;
+	if ((ugly_callable_new(f->ctx, cb_self_once, NULL, NULL, &once) != UGLY_OK)
+		||(! is_status(f->ctx, ugly_rt_eval(f->ctx, f->rt, "_caller", 7, UGLY_HANDLE, &fn), UGLY_OK, "  ... _caller"))){
+		return ;
+	}
+	self_calls = self_found = 0 ;
+	ugly_val arg = ugly_hval(once) ;
+	st = ugly_call(f->ctx, fn.as.h, &arg, 1, UGLY_ANY, &out) ;
+	if (is_status(f->ctx, st, UGLY_OK, "  ... f interrupting in its first call, the second is refused, which it catches")){
+		is_str(sval(&out), "keyboard", "  ... as KeyboardInterrupt, not as an ugly.Error") ;
+		ugly_val_release(f->ctx, &out) ;
+	}
+	is_int(self_calls, 1, "  ... and the second call didn't run") ;
+	ugly_val_release(f->ctx, &fn) ;
+	ugly_release(f->ctx, once) ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+}
+
+
+/*
+ * Two threads in one runtime (UGLY_CAP_ANY_THREAD), each in spin(): an
+ * interrupt stops the thread whose ctx it names, and the other runs on.
+ */
+typedef struct {
+	fixture *f ;
+	ugly_ctx *ctx ;          /* the thread's own (atomic) */
+	int started, done ;      /* in spin_after's f(); returned (atomic) */
+	int release ;            /* the main thread has stopped interrupting it: it may delete its ctx (atomic) */
+	ugly_status st, err_st ;
+} other ;
+
+
+static ugly_status cb_started(ugly_ctx *ctx, void *data, const ugly_val *args, size_t nargs, ugly_kind want, ugly_val *out){
+	(void)ctx ; (void)args ; (void)nargs ; (void)want ;
+	other *o = data ;
+	__atomic_store_n(&o->started, 1, __ATOMIC_SEQ_CST) ;
+	*out = ugly_null() ;
+	return UGLY_OK ;
+}
+
+
+static void *other_spins(void *p){
+	other *o = p ;
+	ugly_ctx *ctx = NULL ;
+	ugly_handle started ;
+	ugly_val fn, arg, out ;
+	o->st = ugly_ctx_new(&ctx) ;
+	if (o->st == UGLY_OK){
+		__atomic_store_n(&o->ctx, ctx, __ATOMIC_SEQ_CST) ;
+		o->st = ugly_callable_new(ctx, cb_started, o, NULL, &started) ;
+		if (o->st == UGLY_OK){
+			o->st = ugly_get_member(ctx, o->f->mod, "spin_after", UGLY_HANDLE, &fn) ;
+			if (o->st == UGLY_OK){
+				arg = ugly_hval(started) ;
+				o->st = ugly_call(ctx, fn.as.h, &arg, 1, UGLY_ANY, &out) ;
+				const ugly_error *e = ugly_last_error(ctx) ;
+				o->err_st = (e != NULL ? ugly_error_status(e) : UGLY_OK) ;
+				ugly_release(NULL, fn.as.h) ;
+			}
+			ugly_release(NULL, started) ;
+		}
+	}
+	__atomic_store_n(&o->done, 1, __ATOMIC_SEQ_CST) ;
+	while (! __atomic_load_n(&o->release, __ATOMIC_SEQ_CST)){
+		nap(1) ;
+	}
+	if (ctx != NULL){
+		ugly_ctx_delete(ctx) ;
+	}
+	return NULL ;
+}
+
+
+static void two_threads(fixture *f){
+	other o ;
+	pthread_t t ;
+	memset(&o, 0, sizeof(o)) ;
+	o.f = f ;
+	pthread_create(&t, NULL, other_spins, &o) ;
+	int i ;
+	for (i = 0 ; (i < 5000)&&(! __atomic_load_n(&o.started, __ATOMIC_SEQ_CST))&&(! __atomic_load_n(&o.done, __ATOMIC_SEQ_CST)) ; i++){
+		nap(1) ;
+	}
+	if (! ok(__atomic_load_n(&o.started, __ATOMIC_SEQ_CST), "another thread, with its own ctx, is in spin() in the same runtime")){
+		__atomic_store_n(&o.release, 1, __ATOMIC_SEQ_CST) ;
+		pthread_join(t, NULL) ;
+		return ;
+	}
+	ugly_status st = interrupted_call(f, "spin", NULL, 0, 1, 1) ;
+	was_interrupted(f, st, "  ... this thread's spin(), interrupted: stopped") ;
+	nap(50) ;
+	ok(! __atomic_load_n(&o.done, __ATOMIC_SEQ_CST), "  ... and the other thread's runs on") ;
+	still_works(f, "  ... this thread calls into the runtime meanwhile") ;
+	int found = 0 ;
+	for (i = 0 ; (i < 5000)&&(! __atomic_load_n(&o.done, __ATOMIC_SEQ_CST)) ; i++){
+		found += ugly_interrupt(__atomic_load_n(&o.ctx, __ATOMIC_SEQ_CST)) ;
+		nap(1) ;
+	}
+	__atomic_store_n(&o.release, 1, __ATOMIC_SEQ_CST) ;
+	pthread_join(t, NULL) ;
+	ok(found >= 1, "  ... until its own ctx is interrupted") ;
+	ok((o.st == UGLY_ERR_INTERRUPTED)&&(o.err_st == UGLY_ERR_INTERRUPTED), "  ... which stops it: UGLY_ERR_INTERRUPTED there") ;
+	still_works(f, "  ... and the runtime works afterwards") ;
+}
+
+
 /* Echoes its argument: what bench(f, n) calls. */
 static ugly_status cb_echo(ugly_ctx *ctx, void *data, const ugly_val *args, size_t nargs, ugly_kind want, ugly_val *out){
 	(void)ctx ; (void)data ; (void)want ;
@@ -383,6 +532,16 @@ int main(void){
 		}
 		if (strcmp(plugin_name(), "js") == 0){
 			js_cant_catch(&f) ;
+		}
+		if (strcmp(plugin_name(), "python") == 0){
+			python_catches(&f) ;
+		}
+		uint32_t caps = ugly_lang_caps(f.lang) ;
+		if ((caps & UGLY_CAP_ANY_THREAD)&&(caps & UGLY_CAP_INTERRUPT_ANY_THREAD)){
+			two_threads(&f) ;
+		}
+		else {
+			skip("two threads in one runtime, one interrupted: plugin lacks UGLY_CAP_ANY_THREAD or UGLY_CAP_INTERRUPT_ANY_THREAD") ;
 		}
 	}
 	else {
