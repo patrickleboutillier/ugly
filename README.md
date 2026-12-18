@@ -176,7 +176,11 @@ print(len(js.words), args)
 
 Each language keeps its state from one block to its next and sees the
 others' globals by name, as in the REPL; `args` is the script's arguments.
-`py> x = 1` on one line is a block too. The first error ends the script
+`py> x = 1` on one line is a block too. A Haskell block is a module's
+body, compiled whole: imports, then declarations with their signatures,
+guards and `where`s, as in a `.hs` file. Its declarations stay for later
+Haskell blocks, and its `main`, if it has one, is run (each block may have
+its own); a later block can't define a name again. The first error ends the script
 with status 1 and `file:line: lang> message`; Ctrl-C ends the process.
 [words.ugly](examples/repl/words.ugly) and
 [seven.ugly](examples/repl/seven.ugly) are run as a test. It is an example

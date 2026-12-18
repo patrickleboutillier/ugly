@@ -64,8 +64,9 @@ In this order:
    sharing by each language's globals, a Python host first. Open: installing
    it (`/usr/bin/ugly`, the Docker image, a guide), a C host that loads
    only the languages a script uses (C# and Haskell blocks need an eval
-   the core hasn't got), and Haskell blocks, which are a line at a time
-   today.
+   the core hasn't got), and Haskell's names for the other languages
+   (no `hs.x` yet). A Haskell block is a module's body with an optional
+   `main`, compiled whole.
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.

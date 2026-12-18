@@ -45,6 +45,15 @@ with tempfile.TemporaryDirectory() as d:
           run(p), 1, "before\n", [f"{p}:2: lua> [lua]", "lua:4: bad"])
     p = script("py>\nx = (\n")
     check("a Python syntax error: its line", run(p), 1, "", [f"{p}:2: py> "])
+    p = script("hs> let three = 3 :: Int\nhs>\nimport Data.List (sortOn,\n                  nub)\n\n"
+               "sign :: Int -> String\nsign x\n  | x > 0     = \"pos\"\n  | x == 0    = \"zero\"\n  | otherwise = \"neg\"\n\n"
+               "main = putStrLn (unwords (map sign (sortOn negate (nub [three, 0, -2, 0]))))\n\n"
+               "py> print('between')\nhs> fact 0 = 1; fact n = n * fact (n - 1)\nhs>\ntwice :: Int -> Int\ntwice = (* 2)\n\n"
+               "main :: IO ()\nmain = do\n  putStrLn (sign (twice (-1)))\n  print (fact (twice three) :: Int)\nhs> print (twice 50)\n")
+    check("Haskell blocks: a module's body each, two mains, earlier declarations and one-line ones in scope",
+          run(p), 0, "pos zero neg\nbetween\nneg\n720\n100\n")
+    p = script("py> x = 1\nhs>\nok :: Int\nok = 1\n\nbad :: Int\nbad = \"no\"\n")
+    check("a Haskell block's compile error: ghc's own line", run(p), 1, "", [f"{p}:7: hs> "])
     p = script("# nothing but comments\n\n")
     check("no block: nothing happens", run(p), 0, "")
 
