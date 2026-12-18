@@ -20,6 +20,19 @@ how the idea compares with GraalVM and the Wasm Component Model. The current
 version implements the contract in [doc/contract.md](doc/contract.md), which
 answers those open questions.
 
+There are two ways to use it, by the kind of language:
+
+- **Script in Python, Lua, JS or Perl**, and call anything. These
+  languages run code at run time, so one script, or one prompt, can mix
+  them and share their variables ([the REPL and `ugly`
+  scripts](#one-prompt-for-the-scripting-languages-the-repl)), and a
+  plain script in any of them reaches every other language's libraries,
+  the compiled ones' too.
+- **Write in Java, C# or Haskell**, and pair the program with another
+  language through that language's binding: its libraries used from a
+  script, or the program itself calling into Python, Lua, JS or Perl.
+  It's mostly one language to one other.
+
 ## What it looks like
 
 A plain Lua script using Python's standard library. This is
