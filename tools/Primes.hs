@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskell #-}
 
--- | A small Haskell library bundled with ugly-repl and `ugly`, to show
+-- | A small Haskell library that comes with `ugly` and ugly-repl, to show
 -- what Haskell brings to the others as a library: laziness. Its lists
 -- have no end, and the language using them takes what it needs. Module
 -- "Primes", in Primes.so.

@@ -50,6 +50,7 @@ subdir('plugins/java')
 subdir('plugins/dotnet')
 subdir('plugins/haskell')
 subdir('tests')
+subdir('tools')
 subdir('examples')
 
 

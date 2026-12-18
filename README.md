@@ -155,7 +155,7 @@ pl> Ugly::module("dotnet", "System.Math")->Round(atan2(1, 1) * 4, 4)
 ```
 
 Haskell's part is laziness. `Primes` is a small Haskell library that comes
-with the REPL ([Primes.hs](examples/repl/Primes.hs), thirty lines): its
+with the REPL ([Primes.hs](tools/Primes.hs), thirty lines): its
 lists have no end, and each language takes what it needs.
 
 ```
@@ -182,10 +182,10 @@ line starting with `# ` is a comment, shown but not run. `--quiet` shows only
 the results and errors, and `--strict` stops at the first error, with
 status 1.
 
-`ugly` runs a **script** (`build/examples/repl/ugly words.ugly`, or
+`ugly` runs a **script** (`build/tools/ugly tools/words.ugly`, or
 `#!/path/to/ugly` as the script's first line; nothing to set up, it
 knows where the build's parts are). It is a small C program
-([ugly.c](examples/repl/ugly.c)) that links libugly alone and loads only
+([tools/ugly.c](tools/ugly.c)) that links libugly alone and loads only
 the languages a script has blocks in, so a script in Lua and Perl starts
 no Python. A script is blocks of code, each opened by a language's marker on a
 line of its own, and prints only what its code prints:
@@ -212,7 +212,7 @@ four; a block can use Java, .NET or a Haskell library through
 `ugly.module`. The first error ends the script
 with status 1 and `file:line: lang> [language] Type: message`; Ctrl-C
 ends the process.
-[words.ugly](examples/repl/words.ugly) is run as a test. `meson install` puts it in
+[words.ugly](tools/words.ugly) is run as a test. `meson install` puts it in
 `<prefix>/bin/ugly` ([doc/install.md](doc/install.md)).
 
 Variables cross by name too: each language's globals are `py`, `lua`, `js`
@@ -664,7 +664,8 @@ laptop (i7-1365U):
 | `plugins/dotnet/` | C# and .NET, on the CLR through its hosting API (`hostfxr`). One CLR per process; types are imported by full name from loaded assemblies or the module path, overloads are chosen as in Java, and keyword arguments bind to parameters by name. Most of it is C# (`Ugly.dll`), which calls the core through P/Invoke; `Ugly.Foreign` is a `DynamicObject`. `Ugly.dll` is also the binding: a .NET program that references it uses the other languages through `Ugly.Interop`. |
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
-| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL and a script interpreter for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
+| `tools/` | `ugly`, which runs a script of blocks in Python, Lua, JS and Perl (a C host), and `Primes`, a lazy Haskell library that comes with it. |
+| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
 | `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
 
 ## Status
