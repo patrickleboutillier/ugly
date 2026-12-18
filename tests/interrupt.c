@@ -54,9 +54,16 @@ static void *interrupter(void *p){
 }
 
 
+/*
+ * The handler stays in place once set, and does nothing unless 'armed': a
+ * SIGALRM made just before the timer was stopped may be delivered after it
+ * (under valgrind, long after), when the default action would end the test.
+ */
+static int armed ;                  /* (atomic) */
+
 static void on_alarm(int sig){
 	(void)sig ;
-	if (__atomic_load_n(&go, __ATOMIC_SEQ_CST)&&ugly_interrupt(the_ctx)){
+	if (__atomic_load_n(&armed, __ATOMIC_SEQ_CST)&&__atomic_load_n(&go, __ATOMIC_SEQ_CST)&&ugly_interrupt(the_ctx)){
 		__atomic_add_fetch(&asked, 1, __ATOMIC_SEQ_CST) ;
 	}
 }
@@ -172,7 +179,7 @@ static ugly_status interrupted_fn(fixture *f, ugly_handle fn, const ugly_val *ar
 
 	pthread_t t ;
 	ugly_val out = ugly_null() ;
-	struct sigaction sa, old ;
+	struct sigaction sa ;
 	struct itimerval every = { { 0, 20000 }, { 0, 20000 } }, never = { { 0, 0 }, { 0, 0 } } ;
 	__atomic_store_n(&go, start, __ATOMIC_SEQ_CST) ;
 	__atomic_store_n(&asked, 0, __ATOMIC_SEQ_CST) ;
@@ -184,7 +191,8 @@ static ugly_status interrupted_fn(fixture *f, ugly_handle fn, const ugly_val *ar
 		sa.sa_handler = on_alarm ;
 		sigemptyset(&sa.sa_mask) ;
 		sa.sa_flags = SA_RESTART ;
-		sigaction(SIGALRM, &sa, &old) ;
+		sigaction(SIGALRM, &sa, NULL) ;
+		__atomic_store_n(&armed, 1, __ATOMIC_SEQ_CST) ;
 		setitimer(ITIMER_REAL, &every, NULL) ;
 	}
 	ugly_status st = ugly_call(f->ctx, fn, args, n, UGLY_ANY, &out) ;
@@ -194,8 +202,8 @@ static ugly_status interrupted_fn(fixture *f, ugly_handle fn, const ugly_val *ar
 		pthread_join(t, NULL) ;
 	}
 	else {
+		__atomic_store_n(&armed, 0, __ATOMIC_SEQ_CST) ;
 		setitimer(ITIMER_REAL, &never, NULL) ;
-		sigaction(SIGALRM, &old, NULL) ;
 	}
 	if (result != NULL){
 		*result = out ;
