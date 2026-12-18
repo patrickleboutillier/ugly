@@ -63,18 +63,25 @@ In this order:
    author: the REPL's markers, no value passing from block to block,
    sharing by each language's globals, a Python host first. Installed as
    `<prefix>/bin/ugly`, a link to `ugly-repl` (2026-12-18), and checked in
-   the Docker image. Open: a guide, a C host that loads
-   only the languages a script uses (C# and Haskell blocks need an eval
-   the core hasn't got), and `hs.name` (below). A Haskell block is a
-   module's body with an optional `main`, compiled whole. The author is
-   trying it out first (2026-12-18): nothing more until they say.
-   - **`hs.name` in the other languages**: Haskell exposes nothing by
-     name today (the plugin has no globals, a compiled module having no
-     namespace object). For scripts the interpreter can do it without the
-     plugin: export each block's top-level names (`uglyModule`, the names
-     taken from the block's text) and give the others an `hs` object that
-     looks a name up across the blocks. Polymorphic functions come per
-     instance, and names whose types can't cross are left out.
+   the Docker image. A Haskell block is a module's body with an optional
+   `main`, compiled whole.
+   - **The direction** (the author, 2026-12-18): scripts and the REPL are
+     for the interpreted languages (Python, Lua, JS, Perl), which eval
+     through the core and share their globals by name; a compiled
+     language (Java, C#, Haskell) is used from a script as a library
+     (`ugly.module("java", "java.util.UUID")`, `("dotnet",
+     "System.Guid")`, a Haskell export module on the `path`), and written
+     as a program of its own with its binding, mostly one to one. The
+     `java>`, `cs>` and `hs>` blocks stay as they are, tested, and get
+     nothing more.
+   - So, not planned: `hs.name` in the other languages (each block's
+     top-level names exported, an `hs` object looking them up), `cs>`
+     blocks as real C# (the SDK's compiler per block, or the scripting
+     package), a Prelude export module for Haskell.
+   - Open: a guide, and a C host: all four interpreted languages eval
+     through the core, so a small `ugly` binary that loads only the
+     languages a script uses, with no Python host, is within reach (it
+     wouldn't run the compiled languages' blocks).
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.
