@@ -56,10 +56,16 @@ In this order:
      gone over (`interrupt-race`, ThreadSanitizer); the three thread modes
      together weren't. A read-through, over the five languages that have
      it.
-   Then, before the steps below: **an UGLY interpreter**, a program that
-   runs a file such as `examples/repl/t.ugly` (`#!/usr/bin/ugly`; blocks
-   headed `pl>`, `js>`, `py>`, each language's globals seen by the next).
-   To be designed with the author; not started.
+   Then **an UGLY interpreter**: a first version is done (2026-12-18), as
+   an example. `build/examples/repl/ugly` is ugly-repl under another name,
+   running a script of blocks headed `pl>`, `js>`, `py>`...
+   (`examples/repl/words.ugly`; README has the rules). Decided with the
+   author: the REPL's markers, no value passing from block to block,
+   sharing by each language's globals, a Python host first. Open: installing
+   it (`/usr/bin/ugly`, the Docker image, a guide), a C host that loads
+   only the languages a script uses (C# and Haskell blocks need an eval
+   the core hasn't got), and Haskell blocks, which are a line at a time
+   today.
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.
