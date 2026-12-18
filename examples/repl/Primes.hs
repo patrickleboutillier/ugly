@@ -21,10 +21,10 @@ primesFrom n = dropWhile (< n) primes
 
 -- | Pairs of primes two apart: nobody knows whether this list ends.
 twins :: [(Integer, Integer)]
-twins = [(p, q) | (p, q) <- zip primes (tail primes), q - p == 2]
+twins = [(p, q) | (p, q) <- zip primes (drop 1 primes), q - p == 2]
 
 -- | The Fibonacci numbers, each defined by the list itself.
 fibs :: [Integer]
-fibs = 0 : 1 : zipWith (+) fibs (tail fibs)
+fibs = 0 : 1 : zipWith (+) fibs (drop 1 fibs)
 
 uglyModule "Primes" ['primes, 'isPrime, 'primesFrom, 'twins, 'fibs]
