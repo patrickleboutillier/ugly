@@ -46,7 +46,10 @@ A script (a file named *.ugly, or any file when this program is run as
 shown but what its code prints, and there is no last result. A line that is
 only a language's marker (pl>) opens a block of that language's code, which
 goes on to the next marker; code after the marker on its line (py> x = 1)
-is the block's first line. Each language keeps its state from one block to
+is the block's first line. A Haskell block is a module's body (imports,
+then declarations, as in a .hs file), compiled whole: its declarations
+stay for later blocks, and its main, if it has one, is run; hs> expr on
+one line is a line of the REPL's. Each language keeps its state from one block to
 its next, and sees the others' globals by name (pl.str, js.words). `args`
 is the list of the script's arguments, in every language but Haskell. A
 line that is # or starts with '# ' is a comment in any block, as are the
@@ -462,7 +465,11 @@ class Haskell(Lang):
         self.dir = tempfile.mkdtemp(prefix="ugly-repl-hs-")
         self.count = 0
         self.imports = []       # the user's, kept for later lines
-        self.defs = []          # let ... and f x = ..., kept for later lines
+        # What later lines see, in order, each a module importing those
+        # before it: ("defs", [declarations]) for let ... and f x = ...
+        # (consecutive ones share a module), and ("block", text, file,
+        # line, has main) for a script's block.
+        self.units = []
         try:
             ugly.configure("haskell", path=[self.dir])
         except ugly.Error:
@@ -504,21 +511,65 @@ class Haskell(Lang):
     def define(self, text):
         """Declarations (f x = ..., f :: ...; several with ;), kept."""
         new = [d.strip() for d in text.split(";")]
-        self.compile("()", "()", defs=new)
-        self.defs.extend(new)
+        units = list(self.units)
+        if units and units[-1][0] == "defs":
+            units[-1] = ("defs", units[-1][1] + new)
+        else:
+            units.append(("defs", new))
+        self.compile("()", "()", units=units)
+        self.units = units
 
-    def compile(self, it_type, expr, imports=(), defs=()):
+    MAIN = re.compile(r"^main\b", re.M)
+    IMPORT = re.compile(r"^import[ \t]+(.*(?:\n[ \t]+\S.*)*)", re.M)
+
+    def block(self, text, filename, line):
+        """A script's block: a module's body (imports, then declarations,
+        as in a .hs file), kept for later blocks and lines; its main, if it
+        has one, is run. text's first line is the file's line `line`."""
+        imports = [" ".join(m.group(1).split()) for m in self.IMPORT.finditer(text)]
+        body = self.IMPORT.sub(lambda m: "\n" * m.group(0).count("\n"), text)     # the lines keep their numbers
+        has_main = bool(self.MAIN.search(body))
+        units = [*self.units, ("block", body, filename, line, has_main)]
+        mod = self.compile("()", "{main}" if has_main else "()", imports=imports, units=units)
+        self.imports.extend(imports)
+        self.units = units
+        if has_main:
+            try:
+                v = mod.run(None)
+                if isinstance(v, ugly.Proxy):
+                    v()
+            finally:
+                mod.flush()
+
+    def compile(self, it_type, expr, imports=(), units=None):
         self.count += 1
         mod = f"Repl{self.count}"
         imports = [*self.IMPORTS, *self.imports, *imports]
-        defs = [*self.defs, *defs]
+        units = self.units if units is None else units
+        names = [f"{mod}U{k}" for k in range(len(units))]
+        sources = []
+        for k, unit in enumerate(units):
+            if unit[0] == "defs":
+                body = unit[1]
+            else:
+                body = [f'{{-# LINE {unit[3]} "{unit[2]}" #-}}', unit[1]]
+            sources.append((names[k], "\n".join([
+                "{-# OPTIONS_GHC -Wno-missing-signatures -Wno-type-defaults -Wno-dodgy-imports #-}",
+                f"module {names[k]} where",
+                *(f"import {i}" for i in imports),
+                *(f"import {n} hiding (main)" for n in names[:k]),
+                *body,
+                ""])))
+        if "{main}" in expr:        # the last unit's, a block's
+            expr = expr.replace("{main}", f"{names[-1]}.main")
+            imports = [*imports, f"qualified {names[-1]}"]
         line = "\n".join([
             "{-# LANGUAGE ScopedTypeVariables #-}",
-            "{-# OPTIONS_GHC -Wno-missing-signatures -Wno-type-defaults #-}",
+            "{-# OPTIONS_GHC -Wno-missing-signatures -Wno-type-defaults -Wno-dodgy-imports #-}",
             f"module {mod}Line (run, flush) where",
             "import qualified System.IO",
             *(f"import {i}" for i in imports),
-            *defs,
+            *(f"import {n} hiding (main)" for n in names),
             "flush :: IO ()",
             "flush = System.IO.hFlush System.IO.stdout",
             f"run = \\(it :: {it_type}) -> (",
@@ -534,14 +585,15 @@ class Haskell(Lang):
             ""])
         src = os.path.join(self.dir, "src")
         os.makedirs(src, exist_ok=True)
-        for name, text in ((f"{mod}Line.hs", line), (f"{mod}.hs", export)):
+        for name, text in ((f"{mod}Line.hs", line), (f"{mod}.hs", export), *((n + ".hs", t) for n, t in sources)):
             with open(os.path.join(src, name), "w") as f:
                 f.write(text)
         cmd = [GHC, "-v0", "-dynamic", "-shared", "-fPIC", "-fno-diagnostics-show-caret",
                "-i" + src, "-outputdir", os.path.join(self.dir, "obj"),
                "-package", "ugly", "-package", "containers",
                "-this-unit-id", mod.lower(), "-o", os.path.join(self.dir, mod + ".so"),
-               os.path.join(src, mod + ".hs"), os.path.join(src, mod + "Line.hs")]
+               os.path.join(src, mod + ".hs"), os.path.join(src, mod + "Line.hs"),
+               *(os.path.join(src, n + ".hs") for n, _ in sources)]
         if HS_PACKAGE_DB:
             cmd[1:1] = ["-package-db", HS_PACKAGE_DB]
         try:
@@ -779,17 +831,23 @@ def run_script(path, args):
             where, msg = n, None
             try:
                 if isinstance(lang, Haskell):
-                    # No eval: ghc compiles a line at a time, an indented line going on the one before.
-                    for at, line in enumerate(code.split("\n"), 1):
-                        if line.strip():
-                            where = at
-                            lang.run(line, None)
+                    # hs> expr, all on the marker's line, is a line of the REPL's;
+                    # anything longer is a module's body, compiled whole.
+                    rows = code.split("\n")
+                    if not any(r.strip() for r in rows[n:]):
+                        lang.run(rows[n - 1], None)
+                    else:
+                        first = next(i for i, r in enumerate(rows) if r.strip())
+                        lang.block("\n".join(rows[first:]), name, first + 1)
                 else:
                     lang.run(code, None)
             except ugly.Error as e:
                 msg = f"[{e.language}] {e.type}: {str(e.message).rstrip()}"
             except ReplError as e:
                 msg = str(e)
+                m = re.match(re.escape(name) + r":(\d+):\d+(?:-\d+)?: (?:error:\s*)?", msg)
+                if m:               # ghc's own position in a block
+                    where, msg = int(m.group(1)), msg[m.end():]
             except Exception as e:
                 where = script_line(e, name) or where
                 msg = "".join(traceback.format_exception_only(type(e), e)).rstrip()

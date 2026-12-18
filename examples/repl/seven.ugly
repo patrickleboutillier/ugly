@@ -17,8 +17,13 @@ java>
 String g = (String) pl.get("greeting");
 ((ugly.Foreign) py.getEntry("seen")).invoke("append", "java " + g + " " + args.get(0));
 cs> py["seen"].append("cs " + System.String.Join("-", ["a", "b"]))
-hs> let twice = (* 2) :: Int -> Int
-hs> putStrLn ("hs " ++ show (twice 21))
+hs>
+twice :: Int -> Int
+twice n
+  | n < 0     = 0
+  | otherwise = n * 2
+
+main = putStrLn ("hs " ++ show (twice 21))
 py>
 for s in seen:
     print(s)
