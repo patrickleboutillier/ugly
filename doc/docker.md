@@ -86,7 +86,7 @@ Or run the tour, a session:
 `build/examples/repl/ugly-repl`.)
 
 `ugly` runs a script of blocks, each in its own language
-(`ugly tools/words.ugly`; a script of yours can start with
+([scripts.md](scripts.md); `ugly tools/words.ugly`; a script of yours can start with
 `#!/usr/local/bin/ugly` or `#!/usr/bin/env ugly`).
 
 ## Your own programs

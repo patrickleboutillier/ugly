@@ -34,9 +34,10 @@ In this order:
      top-level names exported, an `hs` object looking them up), `cs>`
      blocks as real C# (the SDK's compiler per block, or the scripting
      package), a Prelude export module for Haskell.
-   - Open: a guide; a Perl string with bytes over 127
-     and no character over 255 crosses as bytes (the plugin's rule), which
-     surprises in a script (`chr 233`).
+   - Its guide is `doc/scripts.md` (2026-12-18). Open: a Perl string of
+     characters 128 to 255 held as bytes (`chr 233`) crosses as bytes, not
+     text (the plugin's rule for what isn't UTF-8), which surprises in a
+     script; the guide says so.
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.

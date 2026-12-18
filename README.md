@@ -212,6 +212,7 @@ four; a block can use Java, .NET or a Haskell library through
 `ugly.module`. The first error ends the script
 with status 1 and `file:line: lang> [language] Type: message`; Ctrl-C
 ends the process.
+[doc/scripts.md](doc/scripts.md) is its guide, and
 [words.ugly](tools/words.ugly) is run as a test. `meson install` puts it in
 `<prefix>/bin/ugly` ([doc/install.md](doc/install.md)).
 
@@ -666,7 +667,7 @@ laptop (i7-1365U):
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
 | `tools/` | `ugly`, which runs a script of blocks in Python, Lua, JS and Perl (a C host), and `Primes`, a lazy Haskell library that comes with it. |
 | `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
-| `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
+| `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the guide to `ugly` scripts (`scripts.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
 
 ## Status
 
