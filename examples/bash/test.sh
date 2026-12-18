@@ -285,6 +285,19 @@ if [[ ",$UGLY_TEST_LANGS," == *,java,* ]]; then
 status 2' 0 echo "$y"
 	y=$(ugly py '"python still is"')
 	check 'python still is' 0 echo "$y"
+	# The shell's signals are for its own thread: after a fork (the one above), no
+	# thread of the JVM's has SIGCHLD unblocked, the ones made since it started
+	# included, or bash's handler would reap the shell's children there.
+	unmasked(){
+		local t blocked n=0
+		for t in /proc/$$/task/*; do
+			[[ "${t##*/}" == "$$" ]] && continue
+			blocked=$(sed -n 's/^SigBlk:[[:space:]]*//p' "$t/status" 2>/dev/null)
+			[[ -n "$blocked" ]] && (( (0x$blocked & 0x10000) == 0 )) && n=$((n + 1))
+		done
+		echo "$n"
+	}
+	check '0' 0 unmasked
 	# A JVM a subshell starts is its own: the shell's starts after, and only a later subshell is refused.
 	exits '2
 4

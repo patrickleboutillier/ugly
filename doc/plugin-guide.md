@@ -171,6 +171,15 @@ lines of C, with no interpreter in the way: read it first.
   only if they pass faults outside its own code to the handler before it;
   its handlers for the host's signals (SIGINT, SIGTERM, SIGPIPE...) go back
   (the .NET plugin restores five after starting the CLR).
+- **A VM's threads take the host's signals.** The kernel gives a process's
+  signal to the main thread unless it has blocked it, and then to any
+  thread that hasn't. bash blocks SIGCHLD around each fork: a JVM's thread
+  got it, ran bash's handler, and reaped the shell's child (the builtin's
+  subshells exited 0 at random). A host whose handlers are for its own
+  thread starts each runtime with its signals blocked (threads inherit the
+  mask), and deals with the threads made later, during calls; blocking for
+  the length of a call isn't the way, as processes the language starts
+  inherit the mask too (`examples/bash/ugly_builtin.c`, `mask_threads`).
 - **stdout belongs to the host.** Send the interpreter's own diagnostics to
   stderr (the JVM's `vfprintf` hook). Leave the language's buffering as it
   is, but flush what it holds when the runtime is deleted and at exit
