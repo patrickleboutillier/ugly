@@ -63,25 +63,25 @@ In this order:
    author: the REPL's markers, no value passing from block to block,
    sharing by each language's globals, a Python host first. Installed as
    `<prefix>/bin/ugly`, a link to `ugly-repl` (2026-12-18), and checked in
-   the Docker image. A Haskell block is a module's body with an optional
-   `main`, compiled whole.
+   the Docker image.
    - **The direction** (the author, 2026-12-18): scripts and the REPL are
      for the interpreted languages (Python, Lua, JS, Perl), which eval
      through the core and share their globals by name; a compiled
      language (Java, C#, Haskell) is used from a script as a library
      (`ugly.module("java", "java.util.UUID")`, `("dotnet",
      "System.Guid")`, a Haskell export module on the `path`), and written
-     as a program of its own with its binding, mostly one to one. The
-     `java>`, `cs>` and `hs>` blocks stay as they are, tested, and get
-     nothing more.
+     as a program of its own with its binding, mostly one to one. So the
+     `java>`, `cs>` and `hs>` lines and blocks were removed from the REPL
+     and the interpreter (2026-12-18): their markers are refused with the
+     way to use the language. `Primes`, a small lazy Haskell library,
+     comes with the REPL to show Haskell as a library.
    - So, not planned: `hs.name` in the other languages (each block's
      top-level names exported, an `hs` object looking them up), `cs>`
      blocks as real C# (the SDK's compiler per block, or the scripting
      package), a Prelude export module for Haskell.
    - Open: a guide, and a C host: all four interpreted languages eval
      through the core, so a small `ugly` binary that loads only the
-     languages a script uses, with no Python host, is within reach (it
-     wouldn't run the compiled languages' blocks).
+     languages a script uses, with no Python host, is within reach.
 2. **The plugin ABI out of tree** (Design questions), decided in the same
    bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.

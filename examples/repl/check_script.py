@@ -22,16 +22,11 @@ def check(what, out, status, stdout=None, stderr=None):
         print(f"# status {out.returncode}\n# stdout {out.stdout!r}\n# stderr {out.stderr!r}")
 
 
-check("words.ugly: Perl and JS, then the count in Python, Haskell, Lua, Java and C#, sharing by name",
-      run(os.path.join(here, "words.ugly")), 0,
-      "[('Latin', 2), ('Greek', 2)]\n[(\"Latin\",2),(\"Greek\",2)]\nLatin=2, Greek=2\n[Latin=2, Greek=2]\nLatin=2, Greek=2\n")
+check("words.ugly: Perl and JS, the count in Python and Lua, sharing by name; Java and .NET as libraries",
+      run(os.path.join(here, "words.ugly")), 0, "[('Latin', 2), ('Greek', 2)]\nLatin=2, Greek=2\n36 4.0\n")
 check("  ... with an argument",
       run(os.path.join(here, "words.ugly"), "3"), 0,
-      "[('Latin', 2), ('Greek', 2), ('Cyrillic', 1)]\n[(\"Latin\",2),(\"Greek\",2),(\"Cyrillic\",1)]\n"
-      "Latin=2, Greek=2, Cyrillic=1\n[Latin=2, Greek=2, Cyrillic=1]\nLatin=2, Greek=2, Cyrillic=1\n")
-check("seven.ugly: all seven, blocks and one-line blocks, comments, args",
-      run(os.path.join(here, "seven.ugly"), "one", "two"), 0,
-      "hs 42\none\nlua one\njs 42 2\npl hello 42 one\njava hello one\ncs a-b\n")
+      "[('Latin', 2), ('Greek', 2), ('Cyrillic', 1)]\nLatin=2, Greek=2, Cyrillic=1\n36 4.0\n")
 
 with tempfile.TemporaryDirectory() as d:
     def script(text):
@@ -48,15 +43,15 @@ with tempfile.TemporaryDirectory() as d:
           run(p), 1, "before\n", [f"{p}:2: lua> [lua]", "lua:4: bad"])
     p = script("py>\nx = (\n")
     check("a Python syntax error: its line", run(p), 1, "", [f"{p}:2: py> "])
-    p = script("hs> let three = 3 :: Int\nhs>\nimport Data.List (sortOn,\n                  nub)\n\n"
-               "sign :: Int -> String\nsign x\n  | x > 0     = \"pos\"\n  | x == 0    = \"zero\"\n  | otherwise = \"neg\"\n\n"
-               "main = putStrLn (unwords (map sign (sortOn negate (nub [three, 0, -2, 0]))))\n\n"
-               "py> print('between')\nhs> fact 0 = 1; fact n = n * fact (n - 1)\nhs>\ntwice :: Int -> Int\ntwice = (* 2)\n\n"
-               "main :: IO ()\nmain = do\n  putStrLn (sign (twice (-1)))\n  print (fact (twice three) :: Int)\nhs> print (twice 50)\n")
-    check("Haskell blocks: a module's body each, two mains, earlier declarations and one-line ones in scope",
-          run(p), 0, "pos zero neg\nbetween\nneg\n720\n100\n")
-    p = script("py> x = 1\nhs>\nok :: Int\nok = 1\n\nbad :: Int\nbad = \"no\"\n")
-    check("a Haskell block's compile error: ghc's own line", run(p), 1, "", [f"{p}:7: hs> "])
+    p = script("py> x = 1\nhs>\nmain = print 1\npy> print('not reached')\n")
+    check("a compiled language's block: refused at its marker, with the way to use it",
+          run(p), 1, "", [f"{p}:2: hs> ", 'ugly.module("haskell"'])
+    p = script("lua> t = {}\njs> var n = 2 ;\npl> our $s = 'x' ;\npy>\nprint(js.n, pl.s, args)\n"
+               "lua> print(args[1], js.n)\njs> print(args[0], pl.s) ;\npl> print \"$args->[0] $js->{n}\\n\" ;\n")
+    check("args and the others' globals in each of the four", run(p, "a"), 0, "2 x ['a']\na\t2\na x\na 2\n")
+    p = script("py>\nhs = ugly.module('haskell', 'Primes')\nlua>\nfor p in ugly.iter(py.hs.primesFrom(100)) do print(p) break end\n"
+               "js> print(py.hs.isPrime(101), py.hs.fibs[10]) ;\n")
+    check("the Haskell library that comes with it, lazily, from Lua and JS", run(p), 0, "101\nTrue 55\n")
     p = script("# nothing but comments\n\n")
     check("no block: nothing happens", run(p), 0, "")
 

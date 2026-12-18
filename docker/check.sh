@@ -76,15 +76,17 @@ js greets lua' sh -c "cd '$tmp/own' && lua5.4 main.lua"
 check relay 'Python caught its own exception object: True' \
     sh -c 'out=$(python3 ../../build/examples/relay/relay.py) && printf "%s\n" "$out" | tail -n 1'
 
-# The REPL: a JS array, a line of Haskell compiled and run on it, then Java.
-check repl '120' sh -c "printf 'js> [1, 2, 3]\nhs> sum (map (* 10) it)\njava> it * 2\n' | ugly-repl | tail -n 1"
+# The REPL: a JS array, sorted in Perl, its ends compared by a Java class;
+# then the Haskell library installed with it, a lazy list taken from JS.
+check repl '30' sh -c 'printf "%s\n" "js> [3, 1, 2].map(x => x * 10)" "pl> [sort { \$a <=> \$b } @\$_]" "py> ugly.module(\"java\", \"java.lang.Math\").max(_[0], _[2])" | ugly-repl | tail -n 1'
 
-# A script: blocks in all seven languages, run by the installed `ugly`.
+# A script: blocks in Perl, JS, Python and Lua, with Java and .NET as
+# libraries, run by the installed `ugly`.
+check repl-haskell '1009' sh -c 'printf "%s\n" "py> hs = ugly.module(\"haskell\", \"Primes\")" "js> (() => { for (const p of py.hs.primesFrom(1000)) return p })()" | ugly-repl | tail -n 1'
+
 check script "[('Latin', 2), ('Greek', 2)]
-[(\"Latin\",2),(\"Greek\",2)]
 Latin=2, Greek=2
-[Latin=2, Greek=2]
-Latin=2, Greek=2" ugly ../../examples/repl/words.ugly
+36 4.0" ugly ../../examples/repl/words.ugly
 
 # A C host: the example, compiled against the installed headers and library.
 cc -o "$tmp/polyglot" ../../examples/polyglot.c $(pkg-config --cflags --libs ugly)

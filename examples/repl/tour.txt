@@ -7,33 +7,29 @@ js> _.length
 py> [3, 1, 2]
 js> _.map(x => x * 10)
 pl> [sort { $b <=> $a } @$_]
-
-# Haskell compiles each line; it calls the last result `it`, with a type from what it holds.
-hs> sum it
-hs> [n | n <- [2..], all (\d -> n `mod` d /= 0) [2..n-1]]
-py> import itertools; list(itertools.islice(_, 10))
 lua> #_
-hs> map (* 2) [1..it]
-hs> let fibs = 0 : 1 : zipWith (+) fibs (tail fibs)
-hs> fibs !! 90
-hs> \s -> map toUpper s ++ "!"
-py> _("shouting from python")
 
-# Lua tables, Perl hashes and Haskell maps are keyed collections everywhere.
-lua> {name = "ugly", langs = 7}
+# Lua tables and Perl hashes are keyed collections everywhere.
+lua> {name = "ugly", langs = 4}
 py> _["langs"] * 6
 pl> { lua => 5.4, perl => 5 }
 pl> join ",", sort keys %$_
-hs> Map.fromList (zip "abc" [1..])
-py> dict(_.items())
 
-# Java's eval is JShell's: a line is Java, and it is the last result, typed
-# by its class. C# has no eval, so a line is Python, and names are types.
-java> var l = new java.util.ArrayList<String>(); l.add("pear"); l.add("apple"); l
-java> java.util.Collections.sort(it); it
-java> it.stream().map(String::toUpperCase).toList()
-cs> System.String.Join(" & ", _)
-cs> System.Math.Round(Math.PI, 4)
+# The compiled languages are libraries: any Java class or .NET type, by its
+# name, from any line.
+py> ugly.module("java", "java.util.List").of("pear", "apple")
+js> ugly.module("java", "java.util.Collections").max(_)
+lua> ugly.module("dotnet", "System.String").Join(" & ", {_, "fig"})
+pl> Ugly::module("dotnet", "System.Math")->Round(atan2(1, 1) * 4, 4)
+
+# A Haskell library is one too, once it has an export module. Primes comes
+# with the REPL: its lists have no end, and each language takes what it needs.
+py> hs = ugly.module("haskell", "Primes"); hs.primes
+py> import itertools; list(itertools.islice(hs.primes, 10))
+js> (() => { for (const p of py.hs.primesFrom(1000)) return p })()
+lua> py.hs.isPrime(_)
+py> next(iter(hs.twins))
+pl> $py->{hs}{fibs}[90]
 
 # A value keeps its identity: a Python dict, through JS and back.
 py> d = {"k": [1, 2]}; d
@@ -43,7 +39,7 @@ py> _ is d["k"]
 # A function crosses as a function.
 js> (x) => x * x
 lua> _(7)
-hs> \x -> x * 3
+pl> sub { $_[0] * 3 }
 py> _(14)
 lua> function(f) return f(3) end
 py> _(lambda x: x + 0.5)
