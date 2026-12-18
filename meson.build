@@ -102,7 +102,7 @@ if valgrind.found()
     env: valgrind_env,
   )
   add_test_setup('valgrindghc',
-    exe_wrapper: memcheck,
+    exe_wrapper: memcheck + ['--suppressions=' + (meson.project_source_root() / 'tests' / 'valgrind-ghc.supp')],
     exclude_suites: ['jvm', 'clr', 'haproxy', 'bash'],
     timeout_multiplier: 10,
     env: valgrind_env,
