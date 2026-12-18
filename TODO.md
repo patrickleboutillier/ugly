@@ -131,9 +131,11 @@ already written in Python. HAProxy works, in both of its Lua modes
     are made to block them (`mask_threads`, in `ugly_builtin.c`, which
     says why the simpler ways don't hold); the test checks no other
     thread has SIGCHLD unblocked. 0 runs in 120 since. CI's other symptom,
-    a hang near check 69 on Ubuntu 22.04, was seen here once since the fix
-    (2026-12-18, last line `ok 68`, in 73 runs, none of the next 70): so
-    it is another bug, still open, and too rare here to catch in gdb yet. Left: only the VMs'
+    a hang near check 69 on Ubuntu 22.04, was another bug, found on
+    2026-12-18 in two processes left hung here: a subshell (a fork's
+    child) ran the Haskell plugin's flush at its exit, which waits for a
+    capability of an RTS whose threads stayed in the parent. The flush
+    now runs only in the process the RTS started in. Left: only the VMs'
     threads the builtin can see at a fork are covered, so a signal bash
     has blocked between a thread's start and the next fork can still land
     there; and a host other than bash has the same problem and no such
