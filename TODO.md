@@ -46,11 +46,12 @@ In this order:
      allocates nothing isn't stopped.
    - Java and C#: parked (2026-12-18, see Parked). The core already
      stops them at their next call out.
-   - Then the one host that must outlive Ctrl-C, an interactive bash: the
-     builtin's SIGINT handler calls `ugly_interrupt`, in place of
-     forwarding the signal to Python's and Perl's own handlers. ugly-repl
-     stays as it is, and a script interpreter takes the default (the
-     process dies), which the author is fine with for both.
+   - The one host that must outlive Ctrl-C, an interactive bash: done
+     (2026-12-18). The builtin's SIGINT handler calls `ugly_interrupt`
+     for Lua, JS and Haskell; Python and Perl keep their own handlers,
+     which the builtin already forwarded to and which end a sleep too.
+     ugly-repl stays as it is, and a script interpreter takes the default
+     (the process dies), which the author is fine with for both.
    - The pass over §6 as one state machine: the interrupt's own races were
      gone over (`interrupt-race`, ThreadSanitizer); the three thread modes
      together weren't. A read-through, over the five languages that have

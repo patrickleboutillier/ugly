@@ -33,7 +33,9 @@
  * Ctrl-C interrupts Python's and Perl's code (KeyboardInterrupt, a die),
  * then reaches the shell as it would have: each language's own SIGINT
  * handler is in place while the builtin is in its code, and the shell's the
- * rest of the time. The other languages have no handler to put in: the
+ * rest of the time. A language with no handler of its own that can be
+ * interrupted (UGLY_CAP_INTERRUPT: Lua, JS, Haskell) is told through
+ * ugly_interrupt, which stops a loop but not a wait. For the others the
  * shell gets the signal as before, and acts on it once the call returns.
  *
  * A prototype (TODO.md, "The bash builtin"). Built when bash's headers for
@@ -95,7 +97,13 @@ static struct cached *cache ;
  * handler goes in, which notes the signal and passes it to the language's.
  * The shell's goes back in after, and gets the signal then (raise). Code
  * the language calls in the shell runs with the shell's (bash_sigint).
+ *
+ * The languages' own handlers stay, though ugly_interrupt would stop
+ * Python's and Perl's loops too: a signal handler of Python's ends a
+ * time.sleep, which an interrupt from outside doesn't. So ugly_interrupt
+ * is for the languages that have no handler: the_core stands for them.
  */
+static const struct sigaction the_core ;                 /* lang_sigint for those: on_sigint calls ugly_interrupt */
 static struct { const char *lang ; const char *code ; int have ; struct sigaction act ; } interruptible[] = {
 	{ .lang = "python", .code = "__import__('signal').signal(2, __import__('signal').default_int_handler) and None" },
 	{ .lang = "perl5", .code = "$SIG{INT} = sub { die \"Interrupted\\n\" }; undef" },
@@ -307,6 +315,10 @@ static void on_sigint(int sig, siginfo_t *info, void *uc){
 	if (a == NULL){
 		return ;
 	}
+	if (a == &the_core){
+		ugly_interrupt(ctx) ;     /* async-signal-safe; the innermost call fails with UGLY_ERR_INTERRUPTED */
+		return ;
+	}
 	if (a->sa_flags & SA_SIGINFO){
 		a->sa_sigaction(sig, info, uc) ;
 	}
@@ -339,28 +351,39 @@ static void sigint_of(const char *lang, ugly_rt *rt){
 }
 
 
-/* Into lang's code: its SIGINT, unless the shell ignores the signal or the language has none. */
-static void enter_language(struct frame *f, const char *lang){
+/*
+ * Into lang's code (rt's): its SIGINT, or the core's interrupt for a
+ * language that takes one, unless the shell ignores the signal or the
+ * language has neither.
+ */
+static void enter_language(struct frame *f, const char *lang, ugly_rt *rt){
+	const struct sigaction *theirs = NULL ;
 	for (int i = 0 ; interruptible[i].lang != NULL ; i++){
-		if ((strcmp(lang, interruptible[i].lang) != 0)|| ! interruptible[i].have){
-			continue ;
+		if ((strcmp(lang, interruptible[i].lang) == 0)&&interruptible[i].have){
+			theirs = &interruptible[i].act ;
 		}
-		sigaction(SIGINT, NULL, &f->shell_act) ;
-		if (f->shell_act.sa_handler == SIG_IGN){
-			return ;
-		}
-		struct sigaction ours ;
-		memset(&ours, 0, sizeof(ours)) ;
-		ours.sa_sigaction = on_sigint ;
-		ours.sa_flags = SA_SIGINFO ;     /* no SA_RESTART: a sleep ends */
-		sigemptyset(&ours.sa_mask) ;
-		f->outer_lang = lang_sigint ;
-		f->outer_shell = bash_sigint ;
-		lang_sigint = &interruptible[i].act ;
-		bash_sigint = &f->shell_act ;
-		sigaction(SIGINT, &ours, NULL) ;
-		f->swapped = 1 ;
 	}
+	if ((theirs == NULL)&&(ugly_lang_caps(ugly_rt_lang(rt)) & UGLY_CAP_INTERRUPT)){
+		theirs = &the_core ;
+	}
+	if (theirs == NULL){
+		return ;
+	}
+	sigaction(SIGINT, NULL, &f->shell_act) ;
+	if (f->shell_act.sa_handler == SIG_IGN){
+		return ;
+	}
+	struct sigaction ours ;
+	memset(&ours, 0, sizeof(ours)) ;
+	ours.sa_sigaction = on_sigint ;
+	ours.sa_flags = SA_SIGINFO ;     /* no SA_RESTART: a sleep ends */
+	sigemptyset(&ours.sa_mask) ;
+	f->outer_lang = lang_sigint ;
+	f->outer_shell = bash_sigint ;
+	lang_sigint = theirs ;
+	bash_sigint = &f->shell_act ;
+	sigaction(SIGINT, &ours, NULL) ;
+	f->swapped = 1 ;
 }
 
 
@@ -952,7 +975,7 @@ static int run_builtin(WORD_LIST *list, struct frame *frame){
 
 	ugly_val out = ugly_null() ;
 	int rc = EXECUTION_SUCCESS ;
-	enter_language(frame, lang) ;     /* until the builtin returns: storing a result runs its code too */
+	enter_language(frame, lang, rt) ;     /* until the builtin returns: storing a result runs its code too */
 	ugly_status st = value_of(rt, lang, module, code, call, &out) ;
 	if (st != UGLY_OK){
 		rc = report(code) ;
