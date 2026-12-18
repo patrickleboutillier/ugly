@@ -60,6 +60,8 @@ typedef struct plrt {
 	pcache_entry *pcache[64] ;
 	struct guard *guard ;        /* the entry running under eval (protect), innermost */
 	CV *guard_cv ;               /* Ugly::_guard, which runs it */
+	int interrupt ;              /* set by pl_interrupt, from any thread or a signal handler (atomic) */
+	despatch_signals_proc_t hook ;     /* perl's signal hook, which ours took the place of */
 } plrt ;
 
 static plrt *runtimes ;
@@ -518,10 +520,53 @@ static void croak_ugly(pTHX_ ugly_ctx *ctx, plrt *r, ugly_status st){
 		ugly_release(ctx, payload) ;
 	}
 	hv_stores(hv, "payload", (pv != NULL ? pv : newSV(0))) ;
+	hv_stores(hv, "interrupted", newSViv(ugly_error_status(err) == UGLY_ERR_INTERRUPTED)) ;
 	hv_stores(hv, "_err", newSVuv((UV)(uintptr_t)err)) ;
 	SV *e = sv_2mortal(newRV_noinc((SV *)hv)) ;
 	sv_bless(e, gv_stashpv("Ugly::Error", GV_ADD)) ;
 	croak_sv(e) ;
+}
+
+
+/*
+ * Interruption (rule 10). Perl looks for signals between ops
+ * (PERL_ASYNC_CHECK, when PL_sig_pending is set) and calls its signal hook,
+ * which runs the %SIG handlers. pl_interrupt does what perl's own C handler
+ * does, on whichever thread the signal lands: it sets PL_sig_pending, which
+ * is the process's, and a flag of ours. Our hook, in perl's place, sees the
+ * flag, asks the core, and dies with an Ugly::Error whose status is
+ * UGLY_ERR_INTERRUPTED ($e->interrupted), as a %SIG handler that dies
+ * would: eval catches it, and it is then over. Every interpreter's next
+ * look calls its hook, and only the one with the flag stops.
+ */
+static void interrupt_hook(pTHX){
+	plrt *r = R(aTHX) ;
+	if (r == NULL){
+		Perl_despatch_signals(aTHX) ;     /* detached since */
+		return ;
+	}
+	if (__atomic_exchange_n(&r->interrupt, 0, __ATOMIC_SEQ_CST)){
+		ugly_ctx *ctx = ugly_current_ctx() ;
+		if (ugly_interrupted(ctx)){
+			/* PL_sig_pending stays set: perl's own signals are seen at the next look. */
+			croak_ugly(aTHX_ ctx, r, ugly_fail(ctx, r->urt, UGLY_ERR_INTERRUPTED, "Interrupted", "interrupted")) ;
+		}
+	}
+	r->hook(aTHX) ;
+}
+
+
+static void pl_interrupt(ugly_rt *rt, void *native, ugly_ctx *target){
+	(void)rt ; (void)target ;
+	plrt *r = native ;
+	__atomic_store_n(&r->interrupt, 1, __ATOMIC_SEQ_CST) ;
+	r->perl->Isig_pending = 1 ;     /* a store into a live interpreter: the core keeps it alive meanwhile */
+}
+
+
+static void hook_in(plrt *r){
+	r->hook = r->perl->Isignalhook ;
+	r->perl->Isignalhook = interrupt_hook ;
 }
 
 
@@ -593,6 +638,16 @@ static ugly_status perl_failure(pTHX_ ugly_ctx *ctx, plrt *r){
 		ugly_handle h ;
 		ugly_status st = ugly_dup(ctx, PROXY_HANDLE(e), &h) ;
 		return ugly_raise_handle(ctx, r->urt, "ForeignError", "rethrown foreign value", (st == UGLY_OK ? h : UGLY_NO_HANDLE)) ;
+	}
+
+	/* An interruption stays one, however often perl dies with it again. */
+	if (IS_ERROR(e)){
+		SV **i = hv_fetchs((HV *)SvRV(e), "interrupted", 0) ;
+		if ((i != NULL)&&SvTRUE(*i)){
+			SV **t = hv_fetchs((HV *)SvRV(e), "type", 0), **m = hv_fetchs((HV *)SvRV(e), "message", 0) ;
+			return ugly_fail(ctx, r->urt, UGLY_ERR_INTERRUPTED, ((t != NULL)&&SvOK(*t) ? SvPV_nolen(*t) : "Interrupted"),
+				((m != NULL)&&SvOK(*m) ? SvPV_nolen(*m) : "interrupted")) ;
+		}
 	}
 
 	/* An object: its class and its message field; a string: "die" and the string. */
@@ -2589,6 +2644,7 @@ static ugly_status pl_rt_new(ugly_ctx *ctx, ugly_rt *rt, void **native){
 		}
 		if (st == UGLY_OK){
 			add_runtime(r) ;
+			hook_in(r) ;
 			*native = r ;
 		}
 		else {
@@ -2631,6 +2687,9 @@ static ugly_status pl_rt_attach(ugly_ctx *ctx, ugly_rt *rt, void *existing, void
 		snprintf(msg, sizeof(msg), "can't define the helper packages: %s", SvPV_nolen(ERRSV)) ;
 		st = ugly_fail(ctx, rt, UGLY_ERR_INTERNAL, "Error", msg) ;
 	}
+	if (st == UGLY_OK){
+		hook_in(r) ;
+	}
 	LEAVE_PERL() ;
 	if (st != UGLY_OK){
 		free(r) ;
@@ -2646,6 +2705,11 @@ static ugly_status pl_rt_delete(ugly_ctx *ctx, ugly_rt *rt, void *native){
 	(void)ctx ; (void)rt ;
 	plrt *r = native ;
 	remove_runtime(r) ;
+	if (! r->owns){
+		if (r->perl->Isignalhook == interrupt_hook){
+			r->perl->Isignalhook = r->hook ;     /* the host's again */
+		}
+	}
 	if (r->owns){
 		PerlInterpreter *saved = PERL_GET_CONTEXT ;
 		PerlInterpreter *my_perl = r->perl ;
@@ -2941,7 +3005,9 @@ static ugly_status g_entry_keys(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_hand
 
 static const ugly_plugin plugin = {
 	.abi = UGLY_PLUGIN_ABI,
-	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_EVAL | UGLY_CAP_ATTACH,
+	.caps = UGLY_CAP_MULTI_RUNTIME | UGLY_CAP_EVAL | UGLY_CAP_ATTACH
+		| UGLY_CAP_INTERRUPT | UGLY_CAP_INTERRUPT_ANY_THREAD,
+	.interrupt = pl_interrupt,
 	.name = "perl5",
 	.init = pl_init,
 	.rt_new = pl_rt_new,

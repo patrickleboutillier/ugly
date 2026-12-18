@@ -160,6 +160,7 @@ sub type { $_[0]{type} }
 sub message { $_[0]{message} }
 sub language { $_[0]{language} }
 sub payload { $_[0]{payload} }
+sub interrupted { $_[0]{interrupted} ? 1 : 0 }
 sub DESTROY { Ugly::Error::_free($_[0]) }
 sub CLONE_SKIP { 1 }     # as for proxies: the error would be freed twice
 
