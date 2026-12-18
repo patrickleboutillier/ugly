@@ -566,7 +566,8 @@ alive, which is the caller's part.
 - **The innermost call in progress fails with `UGLY_ERR_INTERRUPTED`,
   once.** A language with `UGLY_CAP_INTERRUPT` stops its own code as soon
   as its interpreter can, the way its own interruption would (cleanup code
-  runs), and the error is that language's. Any other language, and C code,
+  runs, where the language's own runs it: QuickJS's interruption can't be
+  caught, and runs no `finally`), and the error is that language's. Any other language, and C code,
   runs on until it calls out through the core, which refuses that call
   (the error is the core's, type `Interrupted`).
 - **Some languages can only be told on their own thread.** Lua's hook may
@@ -1151,6 +1152,13 @@ ABI 7; §6):
     signals they are. So there are two capabilities, and a host forwards
     its own signal. Setting Lua's hook from another thread was the other
     way, and reads memory the running VM may free.
+34. **JS's interruption is QuickJS's own, uncatchable** (2026-12-18, with
+    JS). The handler can only ask QuickJS to throw its `InternalError:
+    interrupted`, which no `catch` sees and which runs no `finally`: "as
+    its own interruption would" is that. An interruption that comes back
+    to JS from a call out is thrown the same way, for the reason Python
+    raises `KeyboardInterrupt` for it: a loop that catches what its calls
+    throw must stop too.
 
 ## Clarifications from the first implementation
 

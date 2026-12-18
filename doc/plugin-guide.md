@@ -231,7 +231,12 @@ lines of C, with no interpreter in the way: read it first.
   on its own thread (Lua's `lua_sethook` is for a signal handler there,
   and walks frames the running state may free), have the slot do nothing
   elsewhere (`ugly_ctx_on_thread`) and leave out
-  `UGLY_CAP_INTERRUPT_ANY_THREAD`. Lua taught this.
+  `UGLY_CAP_INTERRUPT_ANY_THREAD`. Lua taught this. An interpreter that
+  polls on its own (QuickJS's interrupt handler) needs only the flag, and
+  any thread may set it; if it raises the interruption itself, remember
+  that you asked (a flag the handler sets), so the boundary can tell it
+  from an error of that name, and raise an interruption that comes back
+  from a call out the same way (QuickJS: uncatchable). JS taught this.
 - **Test it under ThreadSanitizer** as well as helgrind: helgrind doesn't
   model atomics, TSan does. On recent kernels TSan needs address
   randomization off: `meson setup build-tsan -Db_sanitize=thread`, then
