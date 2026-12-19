@@ -216,9 +216,10 @@ ugly_status ugly_raise(ugly_ctx *ctx, ugly_status status, const char *type, cons
 ugly_status ugly_lang_load(ugly_ctx *ctx, const char *name, ugly_lang **out) ;
 /*
  * Sets an option for language 'lang', read by its plugin when it starts:
- * "path" (where its modules are found) for every language, "cpath" for Lua,
- * "modules" for Perl (required when a runtime starts),
- * "classpath" and "options" (JVM options) for Java. Options are lists: each
+ * "path" (where its modules are found) for every language but Java,
+ * "cpath" for Lua, "modules" for Perl (required when a runtime starts),
+ * "classpath" and "options" (JVM options) for Java, "rts" (RTS options)
+ * for Haskell. Options are lists: each
  * call appends 'value', and a NULL value clears 'key'. They are
  * process-wide, and come before the environment variables that play the
  * same part (LUA_PATH, PYTHONPATH...). They must be set before the language

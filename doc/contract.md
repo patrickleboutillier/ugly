@@ -2,7 +2,7 @@
 
 *Approved 2026-11-24, and kept current since: changes are recorded in
 "Decisions" and "Clarifications", and in the headers. It describes libugly
-2.7 (plugin ABI 5). This document sits alongside
+2.10 (plugin ABI 7). This document sits alongside
 [`ugly.h`](../include/ugly.h) (the public API) and
 [`ugly_plugin.h`](../include/ugly_plugin.h) (the plugin contract). The v1
 reference is tag `v0.02`.*
@@ -31,13 +31,15 @@ for Lua, CPython and QuickJS, and Perl 5 is ported last.
 - Java (added since: §10).
 
 Each of these can be added later without breaking the contract. Since v2.0,
-besides Java: threads shared between runtimes (§6), options for runtimes
-created on demand (§7), resizing and deleting (§2), call options (§11),
-and iteration and stringification (§2).
+besides Java, C# and Haskell (§10): threads shared between runtimes (§6),
+options for runtimes created on demand (§7), resizing and deleting (§2),
+call options (§11), iteration and stringification (§2), entries (§2), and
+interruption (§6).
 The rest of the list is still open ([TODO.md](../TODO.md)).
 
-**Tools built on the contract aren't part of it.** `ugly-repl` and the
-script interpreter `ugly` (examples/repl/) take lines and blocks in
+**Tools built on the contract aren't part of it.** `ugly-repl`
+(examples/repl/) and the script interpreter `ugly` (tools/) take lines and
+blocks in
 Python, Lua, JS and Perl only, and use Java, C# and Haskell as libraries:
 that is those tools' choice (2026-12-18), about which languages one
 writes a line at a time. It limits no plugin: every language is a module
@@ -53,7 +55,7 @@ not a language's kind, says which evaluate source.
 | Calling | `call_function(name)`, `object_call_method` | `import`/`globals` give handles; `call`, `invoke`, `new` on handles |
 | Callbacks | none | callable handles: `ugly_callable_new`, plus foreign functions are handles |
 | Errors | code + string in the context | `{status, language, type, message, payload}`, propagated and rethrown |
-| Threads | unspecified | each runtime and each ctx belongs to one thread |
+| Threads | unspecified | each runtime and each ctx belongs to one thread (relaxed since: §6) |
 | Plugin interface | generated from `ugly_api.h` | written by hand (`ugly_plugin.h`), versioned ABI |
 | Bindings | separate code per language | the language's plugin in attach mode |
 | Loading | `dlopen("libugly_<x>.so")` through `LD_LIBRARY_PATH` | full path under the plugin dir |
@@ -258,9 +260,9 @@ apart, and so does UGLY now:
 - **`entry_keys` gives the keys in the collection's own order**, and what
   changing the collection meanwhile does is its language's rule.
 
-The languages move one at a time: a plugin that has no `get_entry` yet
-still answers `get_member` for its dictionaries' string keys, and the
-`entries` group of the suite is skipped for it.
+All eight languages have it (v2.8.0). A plugin without `get_entry` would
+still answer `get_member` for its dictionaries' string keys, and the
+`entries` group of the suite is skipped for one.
 
 ### Iteration
 
@@ -294,7 +296,7 @@ ugly_status ugly_next(ugly_ctx *ctx, ugly_handle it, ugly_kind want, ugly_val *o
   nothing again); the core doesn't remember.
 - **Batches, never ahead.** `max` lets a caller that will consume many
   (Python's `list(p)`, a conversion to a native array) cross once for
-  them, since a crossing costs 60 to 870 ns (doc/benchmarks.md). A plugin
+  them, since a crossing costs 60 to 830 ns (doc/benchmarks.md). A plugin
   runs at most `max` steps: a generator's code runs only as far as asked,
   and an infinite one is fine. A loop asks for one at a time.
 - **Errors keep what came before.** If the iterator raises, the values made
@@ -307,8 +309,8 @@ ugly_status ugly_next(ugly_ctx *ctx, ugly_handle it, ugly_kind want, ugly_val *o
   `close()` (its `finally` runs), JS's `return()`, C#'s `Dispose()`. For an
   iterator a proxy holds, that is the proxy's finalizer.
 
-What each language iterates (decided; the plugins implement it in turn,
-contract §10 records each as it's done):
+What each language iterates (all eight do; §10 has each language's
+detail):
 
 | | iterable | each step yields | release does |
 |---|---|---|---|
@@ -432,7 +434,9 @@ handle.
   through `ugly_call`.
 
 The cost is re-entry. Python can call Lua, which calls the C host, which
-calls Python again, to any depth. The rules:
+calls Python again, up to `UGLY_MAX_DEPTH` (1000 frames) or the language's
+own limit, past which the call fails with `UGLY_ERR_TOO_DEEP` or the
+language's error. The rules:
 
 - **The core is reentrant.** The per-thread `ugly_ctx` keeps a stack of
   call frames. A frame records its borrows and its error slot, so nested
@@ -496,7 +500,8 @@ This is essay point 5. The rule is the simplest one that is true:
 - **A ctx belongs to the thread that created it.**
 
 A thread has at most one ctx. The core checks both on every call and returns `UGLY_ERR_WRONG_THREAD`. The
-only exception is `ugly_release`, for the reason given in §3.
+exceptions are `ugly_release`, for the reason given in §3, and
+`ugly_interrupt`, which is made to be called from another thread (below).
 
 This rules out handing a runtime between threads, even with external
 locking. That was v2.0's rule, and the simplest one that is true: relaxing
@@ -511,8 +516,9 @@ and those threads all need the one Python of the process.
   release and runtime deletion included, may run on any thread,
   concurrently. It serializes what needs it itself, and holds no lock of
   its own while calling out through the core, since another thread may be
-  calling back in. Python (the GIL, released around its calls out) and
-  Java (a `JNIEnv` per thread, attached as a daemon) have it.
+  calling back in. Python (the GIL, released around its calls out),
+  Java (a `JNIEnv` per thread, attached as a daemon), C# (the CLR attaches
+  a thread on its first entry) and Haskell (the threaded RTS) have it.
 - Entry and deletion can't race: entering counts itself in, then looks for
   a deletion; deletion marks the runtime closing, then looks for entries.
   One of the two sees the other and backs off (`UGLY_ERR_STALE_HANDLE`, or
@@ -553,7 +559,7 @@ behind its own lock.
 
 ### Blocking and interruption
 
-Added with libugly 2.10 and plugin ABI 7 (2026-12-14; decisions 27 to 32).
+Added with libugly 2.10 and plugin ABI 7 (2026-12-14; decisions 27 to 34).
 
 **A call blocks.** `ugly_call` returns when the language it called
 returns, on the thread that made it, and nothing in the contract makes it
@@ -653,8 +659,9 @@ supported, but unreliable with extension modules.
 **Runtime teardown changes from v1.**
 - In v1, deleting a runtime is refused (`UGLY_IN_USE`) while it has live
   objects.
-- In v2, `ugly_rt_delete` always succeeds, and **every handle whose home is
-  that runtime becomes stale.** Proxies for those handles in other
+- In v2, `ugly_rt_delete` is never refused for live handles (only with
+  `UGLY_ERR_IN_USE` while a call into the runtime is in progress), and
+  **every handle whose home is that runtime becomes stale.** Proxies for those handles in other
   runtimes then fail with `UGLY_ERR_STALE_HANDLE`.
 - The reason: in v2, references to a runtime's objects are held by
   *proxies in other runtimes*, and those are released by those runtimes'
@@ -690,11 +697,14 @@ beforehand:
 | Perl | `path` (`@INC`); `modules` (required when a runtime starts, as `-M` without the import; one that fails stops the runtime: `UGLY_ERR_NOT_FOUND`) | `PERL5LIB` |
 | Java | `classpath`, `options` (JVM options: `-Xmx512m`, `-Dk=v`...) | `UGLY_JAVA_CLASSPATH`, `CLASSPATH` |
 | C# | `path` (directories of assemblies) | `UGLY_DOTNET_PATH` |
+| Haskell | `path` (directories of module libraries); `rts` (RTS options, when UGLY starts the RTS: not in the binding, whose program's they are) | `UGLY_HASKELL_PATH` |
 
-Every binding has `configure`: `ugly.configure("java", options=["-Xmx512m"])`
-in Python, `ugly.configure("python", { path = "./py" })` in Lua and JS,
-`Ugly::configure(python => { path => [...] })` in Perl, and
-`Ugly.configure("python", "path", dir)` in Java.
+Every binding but Haskell's has `configure`:
+`ugly.configure("java", options=["-Xmx512m"])` in Python,
+`ugly.configure("python", { path = "./py" })` in Lua and JS,
+`Ugly::configure(python => { path => [...] })` in Perl,
+`Ugly.configure("python", "path", dir)` in Java, and
+`Interop.Configure("python", "path", dir)` in C#.
 
 ## 8. Bindings are plugins in attach mode
 
@@ -712,7 +722,7 @@ value code. v2 makes this structural:
 So each language needs one adapter with two modes, not two adapters. The
 essay's "2N" becomes about N plus N thin API wrappers.
 
-**As built (Lua, Python, JS and Perl, 2026-11-24; Java, 2026-11-25; .NET, 2026-11-26).**
+**As built (Lua, Python, JS and Perl, 2026-11-24; Java, 2026-11-25; .NET, 2026-11-26; Haskell).**
 
 - **One source file, compiled twice.** Each plugin's source is built as the
   plugin (`ugly_<lang>.so`, linked with the interpreter library) and as the
@@ -790,8 +800,10 @@ essay's "2N" becomes about N plus N thin API wrappers.
   - `main`'s `JNIEnv` dies at `DetachCurrentThread`, before
     `DestroyJavaVM` reattaches the thread, so teardown uses the one VMDeath
     passes.
-  - Only the thread that loaded the binding can use it. Other Java threads
-    get `IllegalStateException` (TODO.md: any-thread runtimes).
+  - Any Java thread can use it: one that has no ctx gets one
+    (`ugly_ctx_thread`), deleted when the thread ends (§6). A thread that
+    uses a foreign value after Java's runtime was deleted gets
+    `IllegalStateException`.
 - **.NET** (`dotnet`, 2026-11-26): the binding is `Ugly.dll` itself, with
   no native shim: the CLR is already running, and the plugin's C side does
   nothing but start one. A program references `Ugly.dll` like any assembly.
@@ -813,6 +825,12 @@ essay's "2N" becomes about N plus N thin API wrappers.
     returns or `Environment.Exit` is called (checked), and that thread owns
     no ctx: the VMDeath trick that works for the JVM has no equivalent.
     Without `Shutdown`, UGLY is left as a process exit leaves it.
+- **Haskell** (`ghc`): the binding is the package `ugly`, whose
+  `libugly_hs.so` is `haskell.c` again, built without starting an RTS (the
+  program's own runs). `Ugly.withUgly` registers the plugin and attaches,
+  on a bound thread; uses nest and several threads may be inside at once,
+  and the attaching thread's outermost exit tears down. The API is module
+  `Ugly`: `module_`, `eval`, `globals`.
 - **A C host attaches an interpreter of its own** (2026-12-11): with the
   language built in and no binding, `ugly_rt_attach(lang, native)` on an
   interpreter the host made, as HAProxy or Neovim would with Lua. `native`
@@ -912,7 +930,9 @@ language, in `tests/<lang>/` (the mock's are built in). v1's
   null where tables have none; `entry_of(t, k)` reads t's entry under k in
   the language's own idiom for a foreign collection (`t[k]`, `$t->{$k}`,
   `getEntry`).
-
+- Call options (§11): `kw(a, b=0, c=0)` returns `"a b c"`; `KwBox(value=0)`
+  is a class whose `add(n=1)` returns value + n; `context()` returns the
+  context it was called in (Perl only: the others refuse a context).
 - Interruption (§6), for a plugin with `UGLY_CAP_INTERRUPT`: `spin()`
   loops in the language's own code and never returns; `spin_after(f)`
   calls `f()` first, then does the same.
@@ -935,6 +955,7 @@ pairwise run is where "2N composes" actually gets proven. The groups:
 | errors | type and message are preserved; **the payload rethrown at home is the identical object**; an error crossing three runtimes |
 | threads | calls from another thread give `WRONG_THREAD`, or work with `UGLY_CAP_ANY_THREAD` or once the runtime is host-serialized (then `ugly_rt_drain` runs queued releases); a release from another thread is deferred and drained; for `UGLY_CAP_ANY_THREAD`, 4 threads at once in the shared runtime (`ugly_rt_get`), and a runtime deleted while another thread holds a share |
 | lifecycle | capabilities are honoured; runtime delete makes outstanding handles stale; unload is refused while runtimes are alive; restart is tested only with `RESTARTABLE` |
+| options | call options (§11): keyword arguments reach the callee by name through `invoke`, `call` and `new`; a call context; an overload hint; each honoured with the language's own meaning or refused with `NOT_SUPPORTED`, never dropped |
 | entries | core maps (entries are members, string keys); a table's `ENTRIES`, `entry_count`, `get_entry` (a string key, one that isn't there, one that isn't a string), `entry_keys`; `set_entry` (new and existing), `delete_entry` (twice), an object as a key, or all refused where tables don't change; an entry named like the table's method is apart from it; an object that isn't a table has none |
 | iterators | core lists; `ITERABLE`; one at a time, then the end (twice); batches; nothing produced ahead (`produced()`); `want`; an infinite iterator, freed when released early; the values before an error, then the error; the language's loop over its own and over a core list, stopping early; `to_string` and `stringify` of a counter |
 | interrupt | no call in progress: nothing happens; C code interrupted runs on and its result comes back; the interrupt passes to the caller, and goes with the outermost call; one nobody took is refused at the next call out, once. A loop that calls out, stopped from another thread, in every language. With `UGLY_CAP_INTERRUPT`: `spin()` stopped from a signal handler on its own thread, and from another thread with `UGLY_CAP_INTERRUPT_ANY_THREAD`, the error the language's own; an interrupt landing in C passes to the language that called it; L → C → L; the language's loop over its own endless iterator; the runtime works after each |
@@ -1004,7 +1025,8 @@ ugly_status ugly_new_opts(ctx, cls, args, nargs, opts, out) ;
 
 Calling a proxy of a class that can be instantiated but not called (a Perl
 package, a Lua or Java class) constructs it, as calling a class does in
-Python: `KwBox(value=5)` from Python or Lua, `new KwBox(...)` in JS. A class
+Python: `KwBox(value=5)` from Python, `KwBox(ugly.kw{ value = 5 })` from Lua,
+`new KwBox(...)` in JS. A class
 reached as a member stays the class in every binding, so its own members
 and constructor stay reachable.
 
@@ -1053,7 +1075,7 @@ in every case):
    and those of the `UGLY_CAP_ANY_THREAD` languages (Python, Java, C#,
    Haskell), whose releases are always queued, so that a program that only
    calls out would otherwise never free what it passed.
-8. **No hash protocol in v2.0.**
+8. **No hash protocol in v2.0.** (Added in libugly 2.8: §2, "Entries".)
 
 Perl's open questions, decided on 2026-11-24 when the Perl plugin was
 written (the recommendations were taken):
@@ -1061,8 +1083,8 @@ written (the recommendations were taken):
 9. **Context.** Calls into Perl run in list context and collapse: no value
    gives null, one gives that value, several give an array. `return @list`
    works, and so does a sub returning one value. Perl code can ask for
-   scalar context itself with `scalar(...)`. A call option for context can
-   come with keyword arguments (TODO.md).
+   scalar context itself with `scalar(...)`. Since libugly 2.4, the `context`
+   call option asks for scalar or void context (§11).
 10. **Numbers and dualvars.** With `want = ANY`, the flags decide: IOK gives
     INT, NOK gives DOUBLE, POK gives STRING. An explicit `want` follows
     Perl's own rule, but numifies only what `looks_like_number`; otherwise
@@ -1112,8 +1134,9 @@ recommendations were taken):
     iterators couldn't be used from other languages. Hashes and code refs
     are still refused.
 22. **One value per step.** Pairs are the language's own values; Lua's
-    extra return values are dropped, as `for v in f` drops them. A
-    key-value form can come with the hash protocol.
+    extra return values are dropped, as `for v in f` drops them. The
+    hash protocol (§2, "Entries") added none: `entry_keys` iterates the
+    keys.
 23. **No fallback in the core** over `ELEMENTS`. Bindings keep their own
     index walk where they have one.
 24. **Binding syntax:** `ugly.iter(p)` in Lua; `Ugly::iter($p)` in Perl, an
@@ -1175,10 +1198,11 @@ ABI 7; §6):
     raises `KeyboardInterrupt` for it: a loop that catches what its calls
     throw must stop too.
 
-## Clarifications from the first implementation
+## Clarifications
 
-The core and the mock plugin (2026-11-24) needed these points pinned down.
-All of them are in the headers and covered by the conformance suite.
+Points the implementations pinned down, in the order they came up: the
+core and the mock plugin first (2026-11-24), then each language. All of
+them are in the headers and covered by the tests.
 
 - **One ctx per thread.** A second `ugly_ctx_new` on the same thread is
   `UGLY_ERR_USAGE`. Plugins get the current one with `ugly_current_ctx()`,
@@ -1304,7 +1328,8 @@ All of them are in the headers and covered by the conformance suite.
   - The CLR, through the official hosting API (nethost, hostfxr), started
     from `Ugly.runtimeconfig.json`. One per process and one-way, so the
     plugin is neither MULTI_RUNTIME nor RESTARTABLE; it is ANY_THREAD (the
-    CLR attaches a native thread on its first entry). No binding yet.
+    CLR attaches a native thread on its first entry). Its binding is
+    `Ugly.dll` itself (§8).
   - Most of the plugin is C#. `Ugly.dll` is loaded into the *default* load
     context (`hdt_load_assembly`, .NET 8 and later), and its
     `[UnmanagedCallersOnly]` methods are the vtable's entries; C# calls the
@@ -1376,7 +1401,7 @@ All of them are in the headers and covered by the conformance suite.
   the last one's value is the result if it is an expression, else null.
   JShell holds one compilation at a time, so an eval inside a Java eval
   (through another language) is refused, `NOT_CAPABLE`. ugly-repl's Java
-  lines became Java. C# would need Roslyn's scripting package and Haskell
+  lines became Java (until 2026-12-18: Scope). C# would need Roslyn's scripting package and Haskell
   the GHC API, so they still don't eval.
 - **A call that loses the race with a deletion is a stale handle**
   (2026-12-10, the review's last open finding): deleting a runtime any
@@ -1463,12 +1488,13 @@ All of them are in the headers and covered by the conformance suite.
    `perl` programs use the other languages. Everything is clean under
    valgrind and helgrind.
 
-The plan is complete. What came after it (2026-11-25), each recorded in
-its own section above: Java and its binding (§10); threads shared between
-runtimes, and runtimes the host serializes, for HAProxy (§6); options for
-runtimes created on demand (§7); resizing and deleting (§2); call options
-(§11, and a ninth conformance group). Open work is in
-[TODO.md](../TODO.md).
+The plan is complete. What came after it, each recorded in its own section
+above: Java, C# and Haskell, with their bindings (§8, §10); threads shared
+between runtimes, and runtimes the host serializes, for HAProxy (§6);
+options for runtimes created on demand (§7); resizing and deleting (§2);
+call options (§11, and a ninth conformance group); iteration and
+stringification (§2, a tenth); entries (§2, an eleventh); blocking and
+interruption (§6, a twelfth). Open work is in [TODO.md](../TODO.md).
 
 v1 (the 2013 contract, its Perl plugin and XS binding) was removed from the
 tree on 2026-11-24, once v2 had two real languages calling each other. It is

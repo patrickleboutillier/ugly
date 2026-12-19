@@ -4,44 +4,14 @@ Open work, roughly in priority order within each section, with the reasons
 behind each item; what's done is listed at the end. The contract,
 [doc/contract.md](doc/contract.md), records every decision taken.
 
-## Next steps (agreed 2026-12-14; the first is from 2026-12-18)
+## Next steps (agreed 2026-12-14)
 
 In this order:
 
-1. **The UGLY interpreter**: a first version is done (2026-12-18), as
-   an example: ugly-repl under another name,
-   running a script of blocks headed `pl>`, `js>`, `py>`...
-   (`tools/words.ugly`; README has the rules). Decided with the
-   author: the REPL's markers, no value passing from block to block,
-   sharing by each language's globals. It was first ugly-repl under
-   another name (a Python host); since 2026-12-18 it is a C host,
-   `tools/ugly.c`, a tool of its own (out of `examples/` the same day): it links libugly alone, loads only the
-   languages a script has blocks in (a Lua script runs in a millisecond),
-   and gives each language `args` as a list of its own. Installed as
-   `<prefix>/bin/ugly`, and checked in the Docker image.
-   - **The direction** (the author, 2026-12-18): scripts and the REPL are
-     for the interpreted languages (Python, Lua, JS, Perl), which eval
-     through the core and share their globals by name; a compiled
-     language (Java, C#, Haskell) is used from a script as a library
-     (`ugly.module("java", "java.util.UUID")`, `("dotnet",
-     "System.Guid")`, a Haskell export module on the `path`), and written
-     as a program of its own with its binding, mostly one to one. So the
-     `java>`, `cs>` and `hs>` lines and blocks were removed from the REPL
-     and the interpreter (2026-12-18): their markers are refused with the
-     way to use the language. `Primes`, a small lazy Haskell library,
-     comes with the REPL to show Haskell as a library.
-   - So, not planned: `hs.name` in the other languages (each block's
-     top-level names exported, an `hs` object looking them up), `cs>`
-     blocks as real C# (the SDK's compiler per block, or the scripting
-     package), a Prelude export module for Haskell.
-   - Its guide is `doc/scripts.md` (2026-12-18). Open: a Perl string of
-     characters 128 to 255 held as bytes (`chr 233`) crosses as bytes, not
-     text (the plugin's rule for what isn't UTF-8), which surprises in a
-     script; the guide says so.
-2. **The plugin ABI out of tree** (Design questions), decided in the same
-   bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
+1. **The plugin ABI out of tree** (Design questions), to decide before the
+   next ABI bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.
-3. **The bash builtin, to a release** (Embedding in real hosts): the cheap
+2. **The bash builtin, to a release** (Embedding in real hosts): the cheap
    fixes from the 2026-12-13 review (output lost when a function prints
    then fails, a sparse array's two lengths, `-n` past 64 bits), `-L`
    building the language's own list, installing it, the Docker image, a
@@ -52,7 +22,7 @@ In this order:
    run by its `#!` line isn't affected. One is renamed, or the builtin
    runs a script when its first argument is a file: for the author to
    choose.
-4. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
+3. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
    again, for OpenResty and Neovim. Ruby is the cheaper alternative.
 
 Not now: deferred release as the core's default (the bug it prevents bit
@@ -98,13 +68,13 @@ already written in Python. HAProxy works, in both of its Lua modes
   bash function. Ctrl-C stops Python's and Perl's code (their own SIGINT
   handler, captured at first use, is in place while the builtin is in
   their code, and the shell's the rest of the time, shell code they call
-  included), then reaches the shell. Still to decide or do:
-  - Ctrl-C for the other languages: Lua, JS, Java, C# and Haskell have no
-    handler to borrow, so a loop of theirs runs to its end before the shell
-    acts on the signal (and Python's is only checked once control is back in
-    Python, when it has called one of them). It needs an interrupt in the
-    plugin contract (`lua_sethook`, QuickJS's interrupt handler, a thread
-    interrupt for the VMs): a contract change, for the author to decide.
+  included), then reaches the shell; Lua, JS and Haskell are stopped
+  through `ugly_interrupt`. Still to decide or do:
+  - Ctrl-C for Java and C#: they have no interruption (Parked), so a loop
+    of theirs runs to its end before the shell acts on the signal. Lua, JS
+    and Haskell are stopped through `ugly_interrupt` (2026-12-18), which
+    stops a loop but not a wait; Python's handler is only checked once
+    control is back in Python, when it has called another language.
   - From the 2026-12-13 review, not fixed: the subshell check only knows
     the VMs the builtin started (not one Python started with
     `ugly.runtime("java")`); a function that prints then fails loses what
@@ -114,28 +84,12 @@ already written in Python. HAProxy works, in both of its Lua modes
     interactive shell (job control, readline) with a JVM or a CLR loaded,
     bash 5.2 or 5.3, or the plugin's splice, set-index, delete and member
     names (the conformance suite can't attach to a shell).
-  - **`bash-builtin` failed CI at random** (found 2026-12-14, fixed
-    2026-12-18). The cause: the kernel gives a process's signal to the
-    main thread unless it has blocked it, and bash blocks SIGCHLD around
-    each fork and wait, so a subshell's SIGCHLD went to a VM's thread,
-    bash's handler reaped the child there, and the shell's own wait found
-    no child and took the status for 0 (`y=$(ugly java '3') || echo
-    refused` printed nothing: 6 runs in 90, six at a time). Now a runtime
-    starts with the shell's signals blocked, and before each fork the
-    threads made since (from the shell's thread, in a language's code)
-    are made to block them (`mask_threads`, in `ugly_builtin.c`, which
-    says why the simpler ways don't hold); the test checks no other
-    thread has SIGCHLD unblocked. 0 runs in 120 since. CI's other symptom,
-    a hang near check 69 on Ubuntu 22.04, was another bug, found on
-    2026-12-18 in two processes left hung here: a subshell (a fork's
-    child) ran the Haskell plugin's flush at its exit, which waits for a
-    capability of an RTS whose threads stayed in the parent. The flush
-    now runs only in the process the RTS started in. Left: only the VMs'
-    threads the builtin can see at a fork are covered, so a signal bash
-    has blocked between a thread's start and the next fork can still land
+  - Signals and threads: only the VMs' threads the builtin can see at a
+    fork are made to block the shell's signals, so a signal bash has
+    blocked between a thread's start and the next fork can still land
     there; and a host other than bash has the same problem and no such
     code (the core could hold a mask the host gives it while a runtime
-    starts: not decided).
+    starts: not decided). What was fixed is under "Done".
   - Passing a foreign value through bash: it arrives as its text. A token
     the builtin would take back (`ugly py f "$obj"`) would make handles
     round-trip.
@@ -144,7 +98,7 @@ already written in Python. HAProxy works, in both of its Lua modes
   - Installing it (Debian's loadables live in `/usr/lib/bash`), in the
     Docker image too, a user guide, and whether it becomes `plugins/bash/`.
     Not before its name is settled: `ugly` is the script interpreter's
-    too (Next steps, 3).
+    too (Next steps, 2).
   - `-L` makes a core list, which Python sees as a proxy:
     `seq 1 10 | ugly -lnL py print` prints `<ugly.Proxy list>` (it iterates,
     sums and sorts, but has no text). Build the target language's own list
@@ -182,11 +136,6 @@ Lua and JS.
   a promise the core can't check, and both of the core's races were
   here (`ugly_rt_get`, and deleting a shared runtime, both fixed). Worth
   a pass over §6 as one state machine, rather than as three relaxations.
-- [x] **The blocking model, and interrupting a call** (2026-12-14): calls
-  block and the contract says so; a host that can't wait uses a thread, or
-  `ugly_interrupt` (contract §6, decisions 27 to 32). So a Node binding
-  runs long calls off its loop's thread, or bounds them. In the core and
-  the mock; the languages are under "Next steps".
 - [ ] **The plugin ABI when plugins live out of tree.** An exact match and
   twin slots (`call` and `call_opts`) are right while all eight are built
   with the core. A plugin released on its own (Wasm, written in Rust)
@@ -250,8 +199,34 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   SIGCONT, SIGWINCH...) at that point. Test it, and decide whether the
   plugin should do anything (it can't take them back without breaking
   `Process`).
+- [ ] **Where the bindings and the guides disagreed** (found by the
+  2026-12-18 review of the docs; the guides now say what the code does,
+  and each is the binding's to fix or to keep):
+  - Calling a class that is only instantiable constructs it from Python
+    and Lua (contract §11), but not from JS without `new`, nor from Perl
+    (`$cls->(@args)` on a Java or JS class dies; only a class bound by
+    `use Ugly` has `new`). Java's and Haskell's bindings have no `new`
+    at all.
+  - `tools/ugly.c`'s JS `print` doesn't flush, so on a pipe its output
+    comes after what another language printed when called from the same
+    block. And `ugly <directory>` exits 0, silently.
+  - Python's `ugly.rethrow(e)` raises an `ugly.Error` with only `.payload`
+    set while in Python.
+  - Lua's `ugly.tostring` and `ugly.is_proxy` take a foreign function read
+    as a member (`mod.f`, a method closure) for a plain Lua function.
+  - Python's `xs.append(x)` asks a foreign sequence's length before the
+    splice, so it never returns on an infinite Haskell list.
+  - A C# method that recurses on its own overflows the stack and ends
+    the process: the plugin only checks on entry.
+  - The Docker image has no `bash-builtins`, so its build doesn't run
+    `bash-builtin`.
+- [ ] **A Perl string of characters 128 to 255 held as bytes** (`chr 233`)
+  crosses as bytes, not text (the plugin's rule for what isn't UTF-8),
+  which surprises in a script; `doc/scripts.md` says so.
 - [ ] **`eval` for C#**: it would need Roslyn's scripting package (NuGet).
-  ugly-repl's way (Python syntax over reflection) works without it. Java's
+  ugly-repl had a way without it (Python syntax over reflection) until
+  2026-12-18; C# is now used from scripts as a library
+  (`ugly.module("dotnet", ...)`), so this is less wanted. Java's
   is done, through JShell; Haskell's is under "Parked".
 - [ ] **Java through Panama FFM** for the helper side, once JDK 22+ is the
   baseline. Creating the JVM still needs the JNI invocation API.
@@ -343,14 +318,56 @@ them.
 ## Done
 
 Released as 2.2.0 (the first release) through 2.13.0; details in the
-contract and in the pull requests.
+contract, in the pull requests, and in the release list of
+[doc/history.md](doc/history.md).
 
+- **`ugly`, the script interpreter** (2026-12-18, released as 2.13.0):
+  `tools/ugly.c`, a C host that runs a script of blocks headed `py>`,
+  `lua>`, `js>`, `pl>` (`tools/words.ugly`; guide: `doc/scripts.md`).
+  Decided with the author: the REPL's markers, no value passing from block
+  to block, sharing by each language's globals. It links libugly alone,
+  loads only the languages a script has blocks in (a Lua script runs in a
+  millisecond), and gives each language `args` as a list of its own.
+  Installed as `<prefix>/bin/ugly`, and checked in the Docker image. It
+  was first ugly-repl under another name (a Python host, in `examples/`).
+  - **The direction** (the author, 2026-12-18): scripts and the REPL are
+    for the interpreted languages (Python, Lua, JS, Perl), which eval
+    through the core and share their globals by name; a compiled
+    language (Java, C#, Haskell) is used from a script as a library
+    (`ugly.module("java", "java.util.UUID")`, `("dotnet",
+    "System.Guid")`, a Haskell export module on the `path`), and written
+    as a program of its own with its binding, mostly one to one. So the
+    `java>`, `cs>` and `hs>` lines and blocks were removed from the REPL
+    and the interpreter (2026-12-18): their markers are refused with the
+    way to use the language. `Primes`, a small lazy Haskell library,
+    comes with the REPL to show Haskell as a library.
+  - So, not planned: `hs.name` in the other languages (each block's
+    top-level names exported, an `hs` object looking them up), `cs>`
+    blocks as real C# (the SDK's compiler per block, or the scripting
+    package), a Prelude export module for Haskell.
+- **`bash-builtin` failed CI at random** (found 2026-12-14, fixed
+  2026-12-18). The cause: the kernel gives a process's signal to the
+  main thread unless it has blocked it, and bash blocks SIGCHLD around
+  each fork and wait, so a subshell's SIGCHLD went to a VM's thread,
+  bash's handler reaped the child there, and the shell's own wait found
+  no child and took the status for 0 (`y=$(ugly java '3') || echo
+  refused` printed nothing: 6 runs in 90, six at a time). Now a runtime
+  starts with the shell's signals blocked, and before each fork the
+  threads made since (from the shell's thread, in a language's code)
+  are made to block them (`mask_threads`, in `ugly_builtin.c`, which
+  says why the simpler ways don't hold); the test checks no other
+  thread has SIGCHLD unblocked. 0 runs in 120 since. CI's other symptom,
+  a hang near check 69 on Ubuntu 22.04, was another bug, found on
+  2026-12-18 in two processes left hung here: a subshell (a fork's
+  child) ran the Haskell plugin's flush at its exit, which waits for a
+  capability of an RTS whose threads stayed in the parent. The flush
+  now runs only in the process the RTS started in.
 - **Interrupting a call, with the blocking model** (2026-12-14 to 2026-12-18,
   released as 2.13.0): the contract (§6,
   "Blocking and interruption", decisions 27 to 32), the core and the mock
   are done (2026-12-14; libugly 2.10.0, plugin ABI 7: `ugly_interrupt`,
   `UGLY_ERR_INTERRUPTED`, `UGLY_CAP_INTERRUPT`, the `interrupt` slot and
-  `ugly_interrupted`). Left, a language per pull request, each with its
+  `ugly_interrupted`). Then a language per pull request, each with its
   `spin`/`spin_after` fixtures and its binding raising the language's own
   interruption for the status:
   - Lua: done (2026-12-14). Its hook can only be set on its own thread,
@@ -431,8 +448,8 @@ contract and in the pull requests.
   (#84 and after: every language has `ENTRIES`, every binding reads them,
   and the pairwise suite checks each pair; a key is any value, so this is
   also the hash protocol for non-string keys), and the Docker image
-  (`ghcr.io/patrickleboutillier/ugly`; it keeps the build tree and installs
-  nothing, so "Install layout" is still open).
+  (`ghcr.io/patrickleboutillier/ugly`; it installed nothing then: see "Install
+  layout").
 - **Languages:** QuickJS, Perl 5 (with namespace import and complete ties),
   Java through JNI (with a binding, and any thread), Lua 5.3 beside 5.4,
   C# on the CLR through `hostfxr` (any thread, keyword arguments as named
@@ -642,7 +659,8 @@ contract and in the pull requests.
   `eval` for Lua, JS and Perl, Python syntax with names resolved by
   reflection for Java and C#, and a module library compiled by `ghc` for
   each Haskell line, its `it` typed from the value. `tour.txt` is its test.
-  In README, `doc/docker.md` and the image's checks.
+  In README, `doc/docker.md` and the image's checks. Four languages since
+  2026-12-18 (Python, Lua, JS, Perl): see the script interpreter's entry.
 - **The relay** (2026-11-30): `examples/relay/`, one call through all
   seven languages, each leg calling the next; a Python list goes down and
   comes back as itself, and an exception raised at the bottom comes up

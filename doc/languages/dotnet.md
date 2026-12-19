@@ -49,11 +49,38 @@ Interop.Shutdown();                                           // on this thread,
 | `Language(x)`, `Traits(x)` | a foreign value's language (`"lua"`), and what it supports as an `IReadOnlySet<string>` (`members`, `elements`, `entries`); `ArgumentException` for a C# value. On a `Foreign`: `Language`, `TraitNames` (`Traits` is the bits) |
 | `Shutdown()` | tears UGLY down: see below |
 
+The binding attaches on the first use of `Interop`, on that thread. Code in
+other languages that asks for `"dotnet"` (`ugly.module("dotnet", ...)` in
+Python) reaches this program's own CLR.
+
+**Teardown is explicit.** Call `Interop.Shutdown()` on the thread that first
+used UGLY: it deletes this program's runtime and the other languages'
+runtimes that thread got, so their finalizers run (Lua's `__gc`, Perl's
+`DESTROY`, JS's finalizers). .NET runs `ProcessExit` on another thread,
+which can't do it. Without `Shutdown`, the process just ends.
+
+## Foreign values in C#
+
+A foreign value is an `Ugly.Foreign`, one per value (`Equals` is
+identity), and a `DynamicObject`.
+
+| `Ugly.Foreign` | |
+|---|---|
+| `Call(args...)`, `Invoke("m", args...)`, `New(args...)` | call it (a class that can only be instantiated constructs); invoke a method with its language's receiver rules; instantiate it |
+| `Get("x")`, `Set("x", v)` | members |
+| `this[i]`, `Length` | elements, 0-based |
+| `this[key]`, `GetEntry(key)`, `TryGetEntry(key, out v)`, `SetEntry(key, v)`, `DeleteEntry(key)` | a keyed collection's entries, by any key; `KeyNotFoundException` for one that isn't there, except `TryGetEntry` |
+| `EntryCount`, `EntryKeys()`, `HasEntries` | how many; the keys as a `List<object?>`; whether it is a keyed collection |
+| `Names`, `Traits`, `TraitNames`, `Language` | member names; `UGLY_TRAIT_*` bits; the traits by name; its language |
+| `foreach`, LINQ | the value's own iteration (`Foreign` is an `IEnumerable<object?>`) |
+| `ToString()` | its own language's string for it |
+| through `dynamic` | `f.x`, `f.m(a, name: b)`, `f(a)`, `f[i]`, `f["k"]` |
+
 **Entries** (contract §2): `p[key]` on a foreign keyed collection (a dict,
 a table, a hash) is its entry under any key, to read and to write
 (`KeyNotFoundException` if it isn't there), through `dynamic` too. On a
 sequence an integer is an element, and where the value has no entries a
-string is a member, as before. `GetEntry`, `TryGetEntry`, `SetEntry`,
+string is a member. `GetEntry`, `TryGetEntry`, `SetEntry`,
 `DeleteEntry`, `EntryCount`, `EntryKeys()` and `HasEntries` say it without
 the indexer. `p.name` is always the member.
 
@@ -75,15 +102,10 @@ foreach (object? x in (Foreign)itertools.Invoke("count", 1)!) {   // an infinite
 }
 ```
 
-The binding attaches on the first use of `Interop`, on that thread. Code in
-other languages that asks for `"dotnet"` (`ugly.module("dotnet", ...)` in
-Python) reaches this program's own CLR.
-
-**Teardown is explicit.** Call `Interop.Shutdown()` on the thread that first
-used UGLY: it deletes this program's runtime and the other languages'
-runtimes that thread got, so their finalizers run (Lua's `__gc`, Perl's
-`DESTROY`, JS's finalizers). .NET runs `ProcessExit` on another thread,
-which can't do it. Without `Shutdown`, the process just ends.
+A foreign value passed for a delegate type (`Func<...>`, `Action<...>`,
+your own) becomes a delegate that calls it, and for an interface a
+`DispatchProxy` whose methods invoke the value's by name (its single
+abstract method calls the value itself).
 
 ## Using .NET from another language
 
@@ -102,8 +124,10 @@ sb.ToString()                                       # 'a1'
 Modules are types, imported by full name: from an assembly already loaded,
 then from `<longest prefix of the name>.dll` on the module path or among
 the framework's assemblies, then from any assembly on the module path.
-A namespace is a module too, whose members are its types and the
-namespaces below it:
+There's no `eval` and there are no globals: `ugly.eval("dotnet", ...)`
+and `ugly.globals("dotnet")` fail (`eval` for C# is in
+[TODO.md](../../TODO.md)). A namespace is a module too, whose members are
+its types and the namespaces below it:
 
 ```python
 System = ugly.module("dotnet", "System")           # <ugly.Proxy namespace>
@@ -174,20 +198,8 @@ public static object? Dumps(object data) {
 }
 ```
 
-| `Ugly.Foreign` | |
-|---|---|
-| `Call(args...)`, `Invoke("m", args...)`, `New(args...)` | call it (a class that can only be instantiated constructs); invoke a method with its language's receiver rules; instantiate it |
-| `Get("x")`, `Set("x", v)`, `this[i]`, `Length` | members; elements, 0-based |
-| `Names`, `Traits` | member names; `UGLY_TRAIT_*` bits |
-| through `dynamic` | `f.x`, `f.m(a, name: b)`, `f(a)`, `f[i]`, `f["k"]` |
-
+`Foreign`'s methods are in [Foreign values in C#](#foreign-values-in-c).
 `Interop` (above) is the rest of the API, embedded or not.
-
-A foreign value passed for a delegate type (`Func<...>`, `Action<...>`,
-your own) becomes a delegate that calls it, and for an interface a
-`DispatchProxy` whose methods invoke the value's by name (its single
-abstract method calls the value itself).
-
 
 ### Using a NuGet package
 
@@ -268,6 +280,13 @@ rethrows a foreign exception object.
 A C# exception going out has its type's name as its type, and is itself
 the payload; it comes back to C# as the same object.
 
+## Interrupting .NET
+
+.NET has no `UGLY_CAP_INTERRUPT`: a host's `ugly_interrupt(ctx)` doesn't
+stop C# code. It runs on until its next call out through the core, which
+fails with `UGLY_ERR_INTERRUPTED`. A C# loop that never calls out can't
+be stopped from outside.
+
 ## Threads
 
 The CLR serves every thread (`UGLY_CAP_ANY_THREAD`): there's one per process,
@@ -284,9 +303,11 @@ Key: `path` (directories of assemblies), ahead of `UGLY_DOTNET_PATH`.
 
 - **`Interop.Shutdown()` belongs on the thread that first used UGLY**, and
   a program that never calls it skips the other languages' finalizers.
-- **`dynamic` and `Foreign`'s own methods.** Through `dynamic`, `Foreign`'s
+- **`dynamic` and `Foreign`'s own members.** Through `dynamic`, `Foreign`'s
   own members win: a foreign member named `Call`, `Invoke`, `New`, `Get`,
-  `Set`, `Length`, `Names`, `Traits`, `Equals` or `ToString` needs
+  `Set`, `Length`, `Names`, `Traits`, `TraitNames`, `Language`,
+  `HasEntries`, `EntryCount`, `EntryKeys`, `GetEntry`, `TryGetEntry`,
+  `SetEntry`, `DeleteEntry`, `Equals` or `ToString` needs
   `f.Invoke("Call", ...)` or `f.Get("Length")`. Members are case-sensitive,
   so Python's `get` or Java's `size` are fine.
 - **One CLR per process, for good.** The CLR can't be unloaded or started
@@ -297,8 +318,10 @@ Key: `path` (directories of assemblies), ahead of `UGLY_DOTNET_PATH`.
   `short`...) when the value fits; `object` parameters get the `long`.
   `decimal` stays a handle: no silent loss of precision.
 - **Stack overflow can't be caught in .NET**, so the plugin checks the stack
-  on every entry (`EnsureSufficientExecutionStack`): deep recursion fails
-  with `InsufficientExecutionStackException`, cleanly.
+  on every entry (`EnsureSufficientExecutionStack`): recursion that crosses
+  the plugin fails cleanly, with `InsufficientExecutionStackException` or
+  the core's limit of 1000 nested calls, whichever comes first. A C#
+  method that recurses on its own still ends the process.
 - **Signals.** The CLR keeps the fault handlers it needs (SIGSEGV, SIGFPE,
   SIGILL, SIGBUS, SIGTRAP, and SIGRTMIN to suspend threads) and passes
   faults outside managed code on to the handlers installed before it; the

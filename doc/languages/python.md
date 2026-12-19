@@ -13,8 +13,12 @@ directory on `PYTHONPATH` if it isn't installed there, and run it with that
 same Python:
 
 ```sh
-PYTHONPATH=build/plugins/python/binding python3 script.py
+UGLY_PLUGIN_PATH=build/plugins/lua PYTHONPATH=build/plugins/python/binding python3 script.py
 ```
+
+From a build tree, `UGLY_PLUGIN_PATH` lists the directories of the other
+languages' plugins (`build/plugins/<lang>`, colon-separated); an install
+under `/usr/local` needs neither variable.
 
 ```python
 import ugly
@@ -38,7 +42,7 @@ list(squares)                                       # [1, 4, 9]
 | `ugly.Method` | the type of `p.m`, a method bound to its foreign value (`__self__`, `__name__`) |
 | `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"lua"`), and what it supports as a frozenset (`{"elements", "entries", "members"}`); `TypeError` for a Python value |
 | `ugly.Error` | an error from another language: `.type`, `.message`, `.language`, `.payload` |
-| `ugly.rethrow(e)` | raises a foreign exception object again, keeping its identity |
+| `ugly.rethrow(e)` | raises a foreign exception object again, keeping its identity (the `ugly.Error` it raises carries only `.payload` while in Python) |
 
 The binding attaches to the running interpreter at import, and tears down
 at exit (`atexit`), whichever thread imported it first.
@@ -131,6 +135,12 @@ proxies hash).
 `ugly_rt_globals` is the runtime's globals (`__main__`). `eval` gives an
 expression's value, or runs statements and gives `None`.
 
+## Calls and options
+
+Python takes keyword arguments from any language that can send them
+(`ugly.kw{ base = 16 }` in Lua). A hint or a call context is refused
+(`UGLY_ERR_NOT_SUPPORTED`): Python has neither.
+
 ## Errors
 
 An error from another language is raised as `ugly.Error`; if it escapes
@@ -186,9 +196,10 @@ language runs.
 
 ## Configuring
 
-Key: `path` (`sys.path`), ahead of `PYTHONPATH`:
-`ugly.configure("python", path=["./py"])`, or `ugly_configure` in C, before
-Python starts.
+Key: `path` (`sys.path`), ahead of `PYTHONPATH`, for a Python the plugin
+starts. From another binding: `ugly.configure("python", { path = "./py" })`
+in Lua, or `ugly_configure` in C, before Python starts. A Python program's
+Python is its own, and has started: set `sys.path` yourself.
 
 ## Pitfalls
 

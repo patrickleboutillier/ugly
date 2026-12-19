@@ -23,7 +23,7 @@ architecture's). `--libdir=lib` gives shorter paths, which the
 |---|---|---|
 | `libugly.so.2`, `ugly.pc` | `<libdir>`, `<libdir>/pkgconfig` | the dynamic loader (after `ldconfig`); `pkg-config ugly` |
 | `ugly.h`, `ugly_plugin.h` | `<prefix>/include` | `pkg-config --cflags ugly` |
-| the plugins (`ugly_<lang>.so`), with Java's `ugly.jar` and `libugly_jni.so`, .NET's `Ugly.dll`, Haskell's libraries | `<libdir>/ugly/plugins` | libugly itself, after `UGLY_PLUGIN_PATH` |
+| the plugins (`ugly_<lang>.so`), with Java's `ugly.jar` and `libugly_jni.so`, .NET's `Ugly.dll` and `Ugly.runtimeconfig.json`, Haskell's libraries (`libugly_hs.so`, `libugly_rts.so`) | `<libdir>/ugly/plugins` | libugly itself, after `UGLY_PLUGIN_PATH` |
 | Python's `ugly` | the site directory inside the prefix that this Python searches: `lib/python3.X/dist-packages` under `/usr/local` on Debian | `import ugly` |
 | Lua's `ugly` | `<prefix>/lib/lua/5.4` (and `5.3`) | `require "ugly"` (Lua's default `package.cpath`) |
 | Perl's `Ugly` | perl's site arch directory inside the prefix (`lib/x86_64-linux-gnu/perl/5.38.2` under `/usr/local`) | `use Ugly` |
@@ -58,8 +58,8 @@ Notes on some of them:
 - **ugly-repl** has the installed paths in it: the Python binding's
   directory, and the directory of `Primes.so`, which it puts on the
   Haskell plugin's module path (`ugly.module("haskell", "Primes")`).
-- **ugly** runs a script of blocks (`ugly words.ugly`; README, the REPL's
-  section), with nothing to set up. A script's first line names it:
+- **ugly** runs a script of blocks (`ugly script.ugly`; [scripts.md](scripts.md) is
+  its guide), with nothing to set up. A script's first line names it:
   `#!/usr/bin/ugly` with `--prefix=/usr`, `#!/usr/local/bin/ugly` with the
   default, or `#!/usr/bin/env ugly` for either. It is a C program that
   links libugly alone: a language is loaded only when a script has a
@@ -83,6 +83,7 @@ would be:
 | Java | the class path only, as above |
 | C#, C | `LD_LIBRARY_PATH=<libdir>` (C can link with `-Wl,-rpath,<libdir>` instead) |
 | Haskell | `-package-db`, as above |
+| JS, `ugly`, `ugly-repl` | `PATH=<prefix>/bin:$PATH`; JS imports the binding by its path, as above |
 
 libugly looks for plugins in the plugin directory of the prefix it was
 built for, so nothing else needs setting. The bindings have an rpath to
@@ -91,8 +92,8 @@ built for, so nothing else needs setting. The bindings have an rpath to
 ## Uninstalling
 
 `sudo ninja -C build uninstall` removes what `meson install` installed,
-except the Haskell package's directory (`<libdir>/ugly/haskell`), which an
-install script wrote.
+except the Haskell package (`<libdir>/ugly/haskell/package.db` and
+`import`), which an install script wrote.
 
 ## Updating a build tree from before 2.11
 

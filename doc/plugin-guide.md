@@ -32,8 +32,8 @@ easy to get wrong, and what each plugin so far taught the hard way.
    a guide in `doc/languages/<lang>.md`, a Clarifications entry for what it
    taught, the README, and CLAUDE.md.
 
-The mock plugin (`plugins/mock/`) implements every rule in a few hundred
-lines of C, with no interpreter in the way: read it first.
+The mock plugin (`plugins/mock/`) implements every rule in under two
+thousand lines of C, with no interpreter in the way: read it first.
 
 ## The rules that are easy to get wrong
 
@@ -58,51 +58,14 @@ lines of C, with no interpreter in the way: read it first.
   key, so the same handle), and `release` of the last reference closes it
   as a `break` would. Values made before an error stay in `out` with `*got`
   counting them: the core hands them to the caller with the error.
-  - Where the language's iterator isn't an object (Lua: a function, plus
-    the control variable the `for` keeps), `iter` makes one holding that
-    state, and everything that takes an iterator must recognize it when it
-    comes home (rule 5): Lua's `ugly.iter` steps it natively.
-  - Hooking a proxy into the language's loop can replace a fallback the
-    language had: Python's `iter()` used the sequence protocol on proxies
-    until `tp_iter` existed, so `proxy_iter` falls back to it for a value
-    with elements that its own language doesn't iterate. And loops probe
-    more than `next`: `list(p)` asks for a length hint, which skips only a
-    `TypeError`, so a proxy's "no length" must be the language's own error.
-  - In a lazy language the iterator's state is the rest of the list, and a
-    step forces exactly one cell (Haskell: an MVar, so a step that throws
-    leaves it as it was, and the next one throws again). Exporting a value
-    forces it to weak head normal form (its identity), which is the first
-    cell: count that when a test counts what was produced.
-  - A text that `to_string` returns must be read when asked, not when the
-    box was made: a mutable value's changes (Haskell's `infoShow` is
-    `IO String` for that).
-  - "Release closes" can mean running the language's code from `release`
-    (JS's `return()`, so a generator's `finally` runs). Only for an
-    iterator actually stepped and not done, and never where the
-    interpreter forbids it: the JS binding tears down inside a QuickJS
-    finalizer, where no JS may run.
-  - "An iterator's iterator is itself" needs care where one object is both
-    (C#'s `yield return` object: until its `GetEnumerator()`, `MoveNext()`
-    gives nothing). The plugin remembers which enumerators it handed out,
-    and only those are their own iterators, and only those are disposed of
-    at their last release: closing every disposable the core lets go of
-    would close files.
-  - Batching across a costly boundary (JNI) needs the count of values made
-    before an exception to survive it: Java's `Bridge.next` fills an array
-    and bumps a one-element counter as it goes, and the C side reads it
-    after clearing the exception, converts those values, then rethrows.
-  - A language without an iteration protocol (Perl) takes its most common
-    convention, and the binding's own iterators use the same one: in Perl
-    an object with a `next` method that returns the empty list at the end
-    is an iterator, `Ugly::iter` returns such objects, and an array's
-    iterator is one too (`Ugly::Iterator`). Then a Perl loop is the same
-    over every language's values, and other languages loop over Perl's
-    hand-written iterators. The end must be a value no element can be:
-    the empty list, not `undef`.
-  - A proxy's `can` (or `hasattr`, or `respondsTo`) must answer no for a
-    member that doesn't exist. Perl's `Carp` asks every argument of a
-    `croak` for `CARP_TRACE`, and a `can` that says yes to every name turns
-    an error message into a call into the foreign language.
+  What each language taught is under [Iteration](#iteration), below.
+- **A text that `to_string` returns is read when asked,** not when the
+  box was made: a mutable value's changes (Haskell's `infoShow` is
+  `IO String` for that).
+- **A proxy's `can` (or `hasattr`, or `respondsTo`) answers no for a
+  member that doesn't exist.** Perl's `Carp` asks every argument of a
+  `croak` for `CARP_TRACE`, and a `can` that says yes to every name turns
+  an error message into a call into the foreign language.
 - **Identity.** Export the same object with the same identity key, so the
   core gives back the same handle. A moving GC needs a stable key: an id
   table (Java's `IdentityHashMap`), or a pinned handle whose address is the
@@ -194,6 +157,70 @@ lines of C, with no interpreter in the way: read it first.
 - **Options** (`ugly_configure`) are read once, in `init` or `rt_new`;
   declare the keys you take in `options`, and read them with `ugly_option`
   ahead of the environment variables that do the same.
+- **Entries are apart from members** (ABI 6, `UGLY_TRAIT_ENTRIES`:
+  `get_entry`, `set_entry`, `delete_entry`, `entry_count`, `entry_keys`).
+  A keyed collection's contents are its entries, with any value as a key;
+  its members are what the language's dot reaches on it. The key and the
+  value are borrowed, like arguments. A key the collection can't hold is
+  `UGLY_ERR_NOT_FOUND` to get, nothing to delete, and `UGLY_ERR_TYPE` to
+  set, and keys compare as your language compares them. `entry_keys`
+  exports an iterator, which your `next` runs: if iterating changes the
+  collection's own state (Perl's `each`), iterate a copy of the keys.
+- **Call options: honour each one or refuse it by name** (ABI 4:
+  `call_opts`, `invoke_opts`, `new_opts`; contract §11). They are only
+  called with at least one option set. `opts->size` is the caller's struct
+  size, and keyword values are borrowed. An option your language has no
+  idiom for is `UGLY_ERR_NOT_SUPPORTED` naming it (`ugly_fail`), never
+  dropped. Leave the slots NULL and the core refuses every option for you
+  (Lua, JS).
+- **`delete_member`** (ABI 2) of a member that isn't there is not an
+  error; it is `UGLY_ERR_NOT_CAPABLE` where members can't be removed.
+- **A STRING is valid UTF-8.** Text of yours that isn't crosses as BYTES,
+  from `to_string` too.
+
+## Iteration
+
+The rule is above ("Iteration never runs ahead"). What each language
+taught about it:
+
+- Where the language's iterator isn't an object (Lua: a function, plus
+  the control variable the `for` keeps), `iter` makes one holding that
+  state, and everything that takes an iterator must recognize it when it
+  comes home (rule 5): Lua's `ugly.iter` steps it natively.
+- Hooking a proxy into the language's loop can replace a fallback the
+  language had: Python's `iter()` used the sequence protocol on proxies
+  until `tp_iter` existed, so `proxy_iter` falls back to it for a value
+  with elements that its own language doesn't iterate. And loops probe
+  more than `next`: `list(p)` asks for a length hint, which skips only a
+  `TypeError`, so a proxy's "no length" must be the language's own error.
+- In a lazy language the iterator's state is the rest of the list, and a
+  step forces exactly one cell (Haskell: an MVar, so a step that throws
+  leaves it as it was, and the next one throws again). Exporting a value
+  forces it to weak head normal form (its identity), which is the first
+  cell: count that when a test counts what was produced.
+- "Release closes" can mean running the language's code from `release`
+  (JS's `return()`, so a generator's `finally` runs). Only for an
+  iterator actually stepped and not done, and never where the
+  interpreter forbids it: the JS binding tears down inside a QuickJS
+  finalizer, where no JS may run.
+- "An iterator's iterator is itself" needs care where one object is both
+  (C#'s `yield return` object: until its `GetEnumerator()`, `MoveNext()`
+  gives nothing). The plugin remembers which enumerators it handed out,
+  and only those are their own iterators, and only those are disposed of
+  at their last release: closing every disposable the core lets go of
+  would close files.
+- Batching across a costly boundary (JNI) needs the count of values made
+  before an exception to survive it: Java's `Bridge.next` fills an array
+  and bumps a one-element counter as it goes, and the C side reads it
+  after clearing the exception, converts those values, then rethrows.
+- A language without an iteration protocol (Perl) takes its most common
+  convention, and the binding's own iterators use the same one: in Perl
+  an object with a `next` method that returns the empty list at the end
+  is an iterator, `Ugly::iter` returns such objects, and an array's
+  iterator is one too (`Ugly::Iterator`). Then a Perl loop is the same
+  over every language's values, and other languages loop over Perl's
+  hand-written iterators. The end must be a value no element can be:
+  the empty list, not `undef`.
 
 ## Threads
 
@@ -418,7 +445,7 @@ found these, now fixed:
   per argument signature. The signature is what the scoring looks at:
   argument types, and value classes where scoring depends on values (which
   integer types a number fits, whether a string could be a char). This cut
-  calls into .NET from 358 to 145 ns.
+  calls into .NET from 358 to 145 ns at the time (123 ns now).
 - **Don't allocate per call.** Perl's `&{}` overload made a closure on
   every call of a foreign function (two thirds of the call's cost). Make
   such things once per proxy, without creating a cycle that keeps the

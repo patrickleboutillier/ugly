@@ -8,13 +8,17 @@ the practical side.
 ## From Lua: the binding
 
 The binding is the C module `ugly`, built for every Lua found
-(`plugins/lua/binding/<version>/ugly.so`, installed into
+(`build/plugins/lua/binding/<version>/ugly.so`, installed into
 `<prefix>/lib/lua/<version>`, on Lua's default `package.cpath` under
 `/usr/local`). Put its directory on `LUA_CPATH` if it isn't installed there:
 
 ```sh
-LUA_CPATH='build/plugins/lua/binding/5.4/?.so;;' lua5.4 script.lua
+UGLY_PLUGIN_PATH=build/plugins/python LUA_CPATH='build/plugins/lua/binding/5.4/?.so;;' lua5.4 script.lua
 ```
+
+From a build tree, `UGLY_PLUGIN_PATH` lists the directories of the other
+languages' plugins (`build/plugins/<lang>`, colon-separated); an install
+under `/usr/local` needs neither variable.
 
 ```lua
 local ugly = require "ugly"
@@ -36,8 +40,10 @@ print(ugly.is_proxy(t), t.a)                         --> true   1
 | `ugly.kw{ name = value }` | keyword arguments, passed last |
 | `ugly.opts{ hint = ..., context = ... }` | other call options, passed last (beside a `kw`, in either order) |
 | `ugly.iter(v)` | a function for the generic `for` over a foreign value's own iteration: `for x in ugly.iter(p) do` |
+| `ugly.entry(p, k)`, `ugly.set_entry(p, k, v)`, `ugly.entries(p)` | a keyed collection's entry by any key, whatever member has that name ([Foreign values](#foreign-values-in-lua)) |
+| `ugly.tostring(v)` | a foreign function's own string; `tostring` for anything else |
 | `ugly.is_proxy(v)`, `ugly.is_error(e)` | whether a value is foreign, or an error from another language |
-| `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"python"`), and what it supports as a set (`{ entries = true, members = true }`); an error for a Lua value |
+| `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"python"`), and what it supports as a set (`{ entries = true, iterable = true, members = true }`); an error for a Lua value |
 | `ugly.shared_by_threads()` | declares a state several host threads take turns in (HAProxy's `lua-load`) |
 
 The binding attaches on the first use of `ugly`, not at `require`, on the
@@ -81,7 +87,10 @@ identity).
   `str()`, Java's `toString()`), or `ugly.proxy(...)` for a value it has
   none for (a core list). A foreign function is a real Lua function, so
   `tostring` of it is Lua's (`function: 0x...`): `ugly.tostring(f)` gives
-  its own language's string, and is `tostring` for everything else.
+  its own language's string, and is `tostring` for everything else. That
+  is for a function you hold as a value (a result, an `ugly.eval`); one
+  read as a member (`mod.f`) is a method closure bound to its owner, which
+  `ugly.tostring` and `ugly.is_proxy` see as a plain Lua function.
 - `p[1.0]` is `p[1]`, as in a Lua table: a float with an integer's value
   is that index.
 
