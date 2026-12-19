@@ -3,8 +3,8 @@
 [![CI](https://github.com/patrickleboutillier/ugly/actions/workflows/ci.yml/badge.svg)](https://github.com/patrickleboutillier/ugly/actions/workflows/ci.yml)
 
 UGLY is a C library for calling between programming languages **inside one
-process**. It embeds the real interpreters (Lua, CPython, QuickJS,
-Perl 5, the JVM and the CLR) and routes every cross-language call through a
+process**. It embeds the real interpreters and runtimes (Lua, CPython,
+QuickJS, Perl 5, the JVM, the CLR and GHC's) and routes every cross-language call through a
 small, language-neutral C core.
 
 The goal is to replace pairwise bridges with a hub. N languages need
@@ -24,8 +24,8 @@ There are two ways to use it, by the kind of language:
 
 - **Script in Python, Lua, JS or Perl**, and call anything. These
   languages run code at run time, so one script, or one prompt, can mix
-  them and share their variables ([the REPL and `ugly`
-  scripts](#one-prompt-for-the-scripting-languages-the-repl)), and a
+  them and share their variables ([the REPL](#one-prompt-for-the-scripting-languages-the-repl) and
+  [`ugly` scripts](#scripts-ugly)), and a
   plain script in any of them reaches every other language's libraries,
   the compiled ones' too.
 - **Write in Java, C# or Haskell**, and pair the program with another
@@ -110,7 +110,8 @@ The Python list each leg appends to reaches the bottom as the list Python
 made. Then the relay runs again with the bottom raising a Python exception:
 it goes up through the six other languages, Perl's `eval` sees it go by and
 rethrows it, and Python catches its own exception object. Run it from a
-build, or in the [Docker image](#trying-it-the-docker-image):
+build with `meson test -C build relay -v`, or in the
+[Docker image](#trying-it-the-docker-image), where UGLY is installed:
 `python3 build/examples/relay/relay.py`.
 
 ### One prompt for the scripting languages: the REPL
@@ -155,7 +156,7 @@ pl> Ugly::module("dotnet", "System.Math")->Round(atan2(1, 1) * 4, 4)
 ```
 
 Haskell's part is laziness. `Primes` is a small Haskell library that comes
-with the REPL ([Primes.hs](tools/Primes.hs), thirty lines): its
+with the REPL and `ugly` ([Primes.hs](tools/Primes.hs), thirty lines): its
 lists have no end, and each language takes what it needs.
 
 ```
@@ -181,6 +182,14 @@ as a session: each line is shown before its result, as on screen, and a
 line starting with `# ` is a comment, shown but not run. `--quiet` shows only
 the results and errors, and `--strict` stops at the first error, with
 status 1.
+
+Variables cross by name too: each language's globals are `py`, `lua`, `js`
+and `pl` in the others (`$py`, `$lua`, `$js` in Perl), so `pl.clean` is
+Perl's `$clean` (`our`, not `my`), `js.words` a JS global (`let` and
+`const` too), and `py.counts` a Python variable. Outside the REPL, that's
+`ugly.globals(lang)`, in every binding.
+
+### Scripts: `ugly`
 
 `ugly` runs a **script** (`build/tools/ugly tools/words.ugly`, or
 `#!/path/to/ugly` as the script's first line; nothing to set up, it
@@ -215,12 +224,6 @@ ends the process.
 [doc/scripts.md](doc/scripts.md) is its guide, and
 [words.ugly](tools/words.ugly) is run as a test. `meson install` puts it in
 `<prefix>/bin/ugly` ([doc/install.md](doc/install.md)).
-
-Variables cross by name too: each language's globals are `py`, `lua`, `js`
-and `pl` in the others (`$py`, `$lua`, `$js` in Perl), so `pl.clean` is
-Perl's `$clean` (`our`, not `my`), `js.words` a JS global (`let` and
-`const` too), and `py.counts` a Python variable. Outside the REPL, that's
-`ugly.globals(lang)`, in every binding.
 
 ### I wish I could do X in Y like you can in Z
 
@@ -268,9 +271,7 @@ py> _.most_common(2)
 [('Latin', 2), ('Greek', 2)]
 ```
 
-Or by name, without `_`: in the REPL each language's globals are `py`,
-`lua`, `js` and `pl` in the others, so `pl.clean` is Perl's `$clean`,
-`js.words` a JS `const`, and `py.counts` a Python variable:
+Or by name, without `_`:
 
 ```
 # Init stuff in each language
@@ -385,7 +386,7 @@ A QuickJS program (`qjs`) works the same way, by importing the native module
 ([tests/js/test_binding.js](tests/js/test_binding.js)):
 
 ```js
-const ugly = await import("/path/to/ugly.so");
+import * as ugly from "/path/to/ugly.so";
 const functools = ugly.module("python", "functools");
 functools.reduce((a, b) => a * b, [1, 2, 3, 4, 5]);   // 120: Python calls a JS arrow function
 const date = ugly.module("python", "datetime").date(2026, 11, 25);   // a Python object
@@ -459,7 +460,7 @@ Interop.Shutdown();                                       // teardown, on this t
 Calls take keyword arguments where the callee's language has them: Python
 gets them as keyword arguments, and Perl as trailing `name => value` pairs.
 Python passes them natively; the other bindings mark them with `kw`, passed
-last (all checked by the binding tests):
+last (C# takes named arguments too; Haskell's binding has none; all checked by the binding tests):
 
 ```python
 perl.kw(1, c=3, b=2)                              # Python, into Perl: kw(1, 'c', 3, 'b', 2)
@@ -477,8 +478,8 @@ json::dumps($data, Ugly::kw(separators => $pair));   # Perl
 builtins.invoke("int", "ff", Ugly.kw("base", 16));   // Java: 255
 ```
 
-Two more call options go the same way, with `opts`: a Java overload hint,
-and Perl's call context:
+Two more call options go the same way, with `opts`: an overload hint (Java,
+C#, and Haskell, where it is a type application), and Perl's call context:
 
 ```python
 String = ugly.module("java", "java.lang.String")
@@ -488,7 +489,7 @@ localtime = ugly.eval("perl5", "sub { localtime($_[0]) }")
 localtime(0, ugly.opts(context="scalar"))         # a date string, not Perl's 9-element list
 ```
 
-Lua, JS and Java have no keyword arguments, so calls into them refuse them
+Lua, JS, Java and Haskell have no keyword arguments, so calls into them refuse them
 with an error rather than drop them. Calling a class that can only be
 instantiated (a Perl package, a Java class) constructs it, so
 `perl.KwBox(value=5)` works from Python as it would for a Python class.
@@ -496,7 +497,7 @@ instantiated (a Perl package, a Java class) constructs it, so
 ### Configuring languages
 
 Languages start on first use, so their settings are given beforehand, with
-`configure` in any binding (or `ugly_configure` in C). Options are module
+`configure` in any binding but Haskell's (or `ugly_configure` in C). Options are module
 paths for every language, `cpath` for Lua, and the class path and JVM
 options for Java. They come before the environment variables that do the
 same (`PYTHONPATH`, `LUA_PATH`...):
@@ -545,7 +546,7 @@ if (ugly_call(ctx, show.as.h, args, 2, UGLY_STRING, &out) == UGLY_ERR_RAISED){
 ## Trying it: the Docker image
 
 Each release is published as an image with every language built, its test
-suite run, and each language pointed at the build:
+suite run, and UGLY installed in `/usr/local`, where each language finds it:
 
 ```sh
 docker run --rm -it ghcr.io/patrickleboutillier/ugly    # a shell in /opt/ugly
@@ -577,8 +578,9 @@ others, and its pitfalls.
   bytes (`ugly_val`). **Everything else crosses as a handle**: functions,
   objects, lists, maps, modules and classes. Each handle lives in its home
   runtime.
-- **Handles speak one small protocol**: members, elements, call, invoke and
-  new, plus `describe`. Any language can use any other language's values
+- **Handles speak one small protocol**: members, elements, a keyed
+  collection's entries, iteration, call, invoke and new, plus `describe`
+  and a string form (`ugly_to_string`). Any language can use any other language's values
   through it.
 - **Ownership**: results are owned by the caller and released explicitly.
   Arguments are borrowed for the call, and keeping a borrowed handle after
@@ -589,13 +591,18 @@ others, and its pitfalls.
 - **Callbacks** are just callable handles. Calls can nest across languages,
   up to a limit, and going past the limit fails cleanly.
 - **Call options** carry what isn't an argument: keyword arguments, an
-  overload hint (Java, C#), Perl's call context. The callee's language honours each,
+  overload hint (Java, C#, Haskell), Perl's call context. The callee's language honours each,
   or refuses the call; none is silently dropped.
 - **Threads**: a runtime belongs to the thread that created it, except
   where its language can serve every thread (Python, through the GIL, the
-  JVM and the CLR): those are shared, so each thread of a host like HAProxy can
+  JVM, the CLR and Haskell): those are shared, so each thread of a host like HAProxy can
   have its own Lua and still reach the one Python in the process. Threads
-  that Python or Java start get a context of their own automatically.
+  that Python, Java or C# start get a context of their own automatically.
+- **Interruption**: `ugly_interrupt(ctx)`, from another thread or a signal
+  handler, makes the innermost call in progress fail with
+  `UGLY_ERR_INTERRUPTED`. Lua (on its own thread), JS, Python, Perl and
+  Haskell stop their own code; a loop in Java or C# runs on until it calls
+  out.
 
 ## Tradeoffs
 
@@ -640,11 +647,11 @@ fit; if you need cross-language inlining in hot loops, GraalVM is. The
 `meson test -C build --benchmark`, and how to read them. In short, on a
 laptop (i7-1365U):
 
-- A call from C into Lua, Python or JS costs 60 to 120 ns; into Perl or
-  .NET 120 to 160 ns; into Java or Haskell about 400 ns. Between two
-  languages, 100 to 500 ns, and up to 900 ns into Java or Haskell.
-- Calls into separate runtimes scale with threads: 63 million calls per
-  second on 6 threads into C callbacks, 35 million into a Lua runtime per
+- A call from C into Lua or JS costs 60 to 120 ns; into Python, Perl or
+  .NET 120 to 280 ns; into Java about 240 ns; into Haskell 600 to 800 ns.
+  Between two languages, 100 to 600 ns, and up to 830 ns into Haskell.
+- Calls into separate runtimes scale with threads: 75 million calls per
+  second on 6 threads into C callbacks, 42 million into a Lua runtime per
   thread.
 - Python doesn't: every call takes the GIL, and several threads calling it
   at once make each call cost microseconds.
@@ -661,13 +668,13 @@ laptop (i7-1365U):
 | `plugins/python/` | CPython 3.10+. One runtime per process; Python is never finalized. `binding/` builds the same source as the Python extension `ugly`. |
 | `plugins/js/` | JavaScript on QuickJS, built from a pinned release (`subprojects/quickjs.wrap`). ES modules are loaded from `UGLY_JS_PATH`. `binding/` builds the same source as the native module `ugly.so` for `qjs`. |
 | `plugins/perl5/` | Perl 5. Modules and classes are packages; calls run in list context, unless a call asks for another. Its Perl side (proxies, ties, `use Ugly LANG => MODULE`) is `helper.pm`, embedded at build time. `binding/` builds the same source as the XS module `Ugly` (`use Ugly`). |
-| `plugins/java/` | Java through JNI. One JVM per process; classes are imported by name and their overloads chosen by how well the arguments convert. The helper classes (`ugly.Foreign`, `ugly.ForeignException`, `ugly.Kw`, `ugly.Opts`, `ugly.Bridge`) are `ugly.jar`. `binding/` builds the same source as `libugly_jni.so`, which `ugly.Foreign` loads in a plain `java` program. |
+| `plugins/java/` | Java through JNI. One JVM per process; classes are imported by name and their overloads chosen by how well the arguments convert. Its Java side (`ugly.Ugly`, `ugly.Foreign`, `ugly.ForeignException`, `ugly.Kw`, `ugly.Opts`, and the plugin's `ugly.Bridge`, `ugly.Eval` and `ugly.Packages`) is `ugly.jar`. `binding/` builds the same source as `libugly_jni.so`, which `ugly.Foreign` loads in a plain `java` program. |
 | `plugins/dotnet/` | C# and .NET, on the CLR through its hosting API (`hostfxr`). One CLR per process; types are imported by full name from loaded assemblies or the module path, overloads are chosen as in Java, and keyword arguments bind to parameters by name. Most of it is C# (`Ugly.dll`), which calls the core through P/Invoke; `Ugly.Foreign` is a `DynamicObject`. `Ugly.dll` is also the binding: a .NET program that references it uses the other languages through `Ugly.Interop`. |
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
 | `tools/` | `ugly`, which runs a script of blocks in Python, Lua, JS and Perl (a C host), and `Primes`, a lazy Haskell library that comes with it. |
-| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), and a Haskell library used from Python and Lua (`haskell/`). |
-| `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the guide to `ugly` scripts (`scripts.md`), the benchmarks, and a guide to writing a plugin (`plugin-guide.md`). |
+| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), a Haskell library used from Python and Lua (`haskell/`), and a bash builtin that calls into any language (`bash/`, a prototype, built when `bash-builtins` is installed). |
+| `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the guide to `ugly` scripts (`scripts.md`), where `meson install` puts things (`install.md`), the benchmarks, a guide to writing a plugin (`plugin-guide.md`), and the history and releases (`history.md`). |
 
 ## Status
 
@@ -679,7 +686,7 @@ and .NET programs use the other languages, and so does HAProxy's built-in Lua, o
 several threads. Everything [doc/contract.md](doc/contract.md) specifies is
 built, and the current release is on the Releases page.
 
-Open work (LuaJIT, iterators, more languages, packages) is in
+Open work (LuaJIT, the bash builtin, more languages, packages) is in
 [TODO.md](TODO.md).
 
 History is in the tags. `v0.01` is the original 2013–2014 code, including an
@@ -687,7 +694,8 @@ early Java plugin and a JNA binding. `v0.02` is that first design brought
 up to date: a Perl 5 plugin and an XS binding, with an autotools-free build
 and a test suite. Neither is in the tree any more. Java came back in v2
 through JNI, which JDK 21 still needs; the Panama FFM API is final from
-JDK 22.
+JDK 22. The releases, and the decisions revised along the way, are in
+[doc/history.md](doc/history.md).
 
 ## Releases
 
@@ -704,11 +712,11 @@ version, with its interpreters inside.
 
 You need a C toolchain, Meson (0.61 or later) and Ninja. Each language
 plugin, and its binding, is built only if its language is found: Lua 5.4 or
-5.3 (`liblua5.4-dev`, `liblua5.3-dev`), CPython 3.10+ (`python3-dev`), Perl 5 (`libperl-dev`)
+5.3 (`liblua5.4-dev`, `liblua5.3-dev`), CPython 3.10+ (`python3-dev`), Perl 5 (`libperl-dev`),
 a JDK, 21 or later (`openjdk-21-jdk-headless`, found through `javac`),
 a .NET 10 SDK (`dotnet-sdk-10.0`, found through `dotnet`; its `libnethost.a`
 links against the C++ runtime, so `g++` too), and GHC 8.8 or
-later with shared libraries (`ghc`). The Haskell example downloads
+later with shared libraries and the threaded RTS (`ghc`). The Haskell example downloads
 music-diatonic from Hackage at setup, checksummed like QuickJS.
 QuickJS is built from source: Meson downloads its pinned release at setup,
 and checks the checksum. `-Dlua=disabled`, `-Dpython=disabled`,
@@ -728,27 +736,28 @@ meson test -C build        # the conformance suite, pairwise tests and examples
 The tests need no install step. `sudo meson install -C build` (then
 `sudo ldconfig`) installs the library, the two headers, a pkg-config file,
 the plugins, each language's binding where that language looks by default
-under `/usr/local`, `qjs`, `ugly-repl`, and the Haskell package to build
-module libraries against: [doc/install.md](doc/install.md) has where
+under `/usr/local`, `qjs`, `ugly-repl`, `ugly`, and the Haskell package to
+build module libraries against (with `Primes`): [doc/install.md](doc/install.md) has where
 everything goes, and what another prefix needs. Plugins are looked up in
 `<libdir>/ugly/plugins/`, and `UGLY_PLUGIN_PATH` (a colon-separated list of
 directories) overrides that at runtime.
 
 ### Tests
 
-Every test is a TAP stream. The full output is in
+Every test but the examples is a TAP stream. The full output is in
 `build/meson-logs/testlog.txt`.
 
-- **Conformance** (`tests/*.c`): nine groups, which are values, protocol,
-  ownership, identity, callbacks, errors, threads, lifecycle and call
-  options. Each group
+- **Conformance** (`tests/*.c`): twelve groups, which are values,
+  protocol, ownership, identity, callbacks, errors, threads, lifecycle,
+  call options, iterators, entries and interruption. Each group
   runs against every plugin built, as suite `conformance-<plugin>`. The
   fixtures are each plugin's `conformance` module, from `tests/<lang>/`.
 - **Pairwise** (`tests/pairwise.c`): every ordered pair of different
   languages in one process, using each other's values, calls and errors.
 - **Bindings** (`tests/<lang>/test_binding.*`): plain `python3`, `lua5.4`,
-  `lua5.3`, `qjs`, `perl`, `java` and `dotnet` programs using the other languages
-  through `ugly`, in attach mode. The `qjs` is the one built from the
+  `lua5.3`, `qjs`, `perl`, `java` and `dotnet` programs, and a Haskell one
+  (`tests/haskell/TestBinding.hs`), using the other languages through
+  `ugly`, in attach mode. The `qjs` is the one built from the
   QuickJS subproject.
 - **Examples** (`examples/`): run, and checked by exit status. They're the
   programs README quotes. The HAProxy ones run when `haproxy` is installed,
@@ -757,13 +766,14 @@ Every test is a TAP stream. The full output is in
 ```sh
 meson test -C build --suite conformance-lua   # one plugin
 meson test -C build --suite pairwise          # every pair of languages
-meson test -C build --setup valgrind          # everything under valgrind
+meson test -C build --setup valgrind          # under valgrind (not the JVM, CLR, GHC, HAProxy and bash suites)
 meson test -C build --setup helgrind threads-lua threads-python   # data races
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of it on
 Ubuntu 22.04 and 24.04, the plugin on Lua 5.3, and builds with each
-language left out. The Docker image is built when its own files change
+language left out. The Docker image is built on the same changes, as
+the test of `meson install`, and published on a release tag
 ([.github/workflows/docker.yml](.github/workflows/docker.yml)).
 
 The valgrind setup fails a test on any memory error and on any definite,
@@ -777,7 +787,10 @@ host), because Python is never finalized, and the interned strings Python
 (suites `jvm` and `clr`) don't run under valgrind: their JITs and GCs are
 beyond what memcheck can judge. They run with `-Xcheck:jni` instead (`UGLY_JAVA_CHECK`), where a JNI
 warning aborts. The HAProxy tests (suite `haproxy`) are left out too:
-valgrind would wrap their runner, not HAProxy.
+valgrind would wrap their runner, not HAProxy. So is the bash builtin's
+(suite `bash`). Tests with GHC's RTS in them (suite `ghc`) run under a
+setup of their own, without origin tracking: `meson test -C build --setup
+valgrindghc --suite ghc --no-suite jvm --no-suite clr`.
 
 ## License
 

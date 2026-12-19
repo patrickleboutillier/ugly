@@ -48,6 +48,7 @@ The examples here were run when this was written.
 
 ```sh
 ugly script.ugly [argument...]     # or: ugly < script.ugly
+ugly - [argument...] < script.ugly # standard input, with arguments
 ./script.ugly [argument...]        # with ugly on its first line, and chmod +x
 ```
 
@@ -146,8 +147,9 @@ goes, and `isPrime(n)` is a function. A library of your own is found on
 classes on `UGLY_JAVA_CLASSPATH` or the class path
 ([languages/java.md](languages/java.md)).
 
-A block marked `java>`, `cs>` or `hs>` is refused, with the way to use the
-language:
+A block marked `java>`, `cs>` or `hs>` (or `c#>`, `csharp>`, `dotnet>`,
+`haskell>`) is refused when the script gets to it, with the way to use
+the language:
 
 ```
 script.ugly:2: hs> isn't a language of a script (Python, Lua, JS and Perl are): use it as a library, ugly.module("haskell", "Primes")
@@ -190,11 +192,13 @@ Ctrl-C ends the process, as it does any program.
 ## What each language is given
 
 - **Python**: `ugly` is imported, and output isn't buffered, so what the
-  languages print comes out in the script's order.
+  languages print comes out in the script's order (but see JS's `print`).
 - **Lua**: `ugly` is `require "ugly"`.
 - **JS**: `ugly` is the module, and `print(...)` and `console.log(...)`
   exist: QuickJS embedded has neither. A block is a script, not a module:
-  no top-level `import` statement (`import()` works) or `await`.
+  no top-level `import` statement (`import()` works) or `await`. On a pipe
+  or a file, what `print` writes comes out at the end of its block: after
+  what another language printed when called from that block.
 - **Perl**: `$|` is set, so output isn't buffered. Nothing else: no
   `strict`, no `utf8`, as `perl -e` starts.
 
@@ -204,15 +208,18 @@ Ctrl-C ends the process, as it does any program.
   that spans lines too: such a line is left empty. Write the string
   another way if it needs one.
 - **A line that is only a marker starts a block,** so a line of code can't
-  be just `js>`.
+  be just `js>`. A marker is at the start of its line, in lower case, with
+  a space before any code: `lua>print(1)` and an indented `lua>` are code
+  of the block they are in.
 - **Perl and text.** A literal `"é"` in a Perl block reaches the other
   languages as text, with or without `use utf8`. A string made of
   characters from 128 to 255 that Perl holds as bytes (`chr 233`) isn't
   UTF-8, and reaches them as bytes: Perl itself doesn't know which it
   is. `utf8::upgrade($s)` makes it text. `$args` holds the arguments as
   the shell gave them, as `@ARGV` does.
-- **A JS `undefined`** printed from another language, or by `print`, is
-  `null`: the two cross as one value.
+- **A JS `undefined`** is `null` when `print` shows it, and the other
+  language's own null when seen from there (`None`, `nil`, `undef`):
+  `undefined` and `null` cross as one value.
 - **One at a time.** A call into another language returns when that
   language returns.
 

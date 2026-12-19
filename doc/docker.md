@@ -13,8 +13,8 @@ docker run --rm -it ghcr.io/patrickleboutillier/ugly    # a shell in /opt/ugly
 ## What's in it
 
 Ubuntu 24.04, with UGLY built from source, its test suite run while the
-image was built (all but the two tests that need Lua 5.3, which isn't
-there), and installed in `/usr/local`.
+image was built (all but the two tests that need Lua 5.3 and the bash
+builtin's: neither Lua 5.3 nor bash's builtin headers are there), and installed in `/usr/local`.
 
 | Language | Version | Run with |
 |---|---|---|
@@ -167,7 +167,7 @@ CMD ["python3", "app.py"]
 
 UGLY is installed in `/usr/local` (`meson install`, with `--libdir=lib`,
 [install.md](install.md)), so Python's `ugly`, Lua's, Perl's, the plugins,
-libugly, `qjs` and `ugly-repl` are where their languages and the shell
+libugly, `qjs`, `ugly-repl` and `ugly` are where their languages and the shell
 look. The environment adds what isn't found by default, and the current
 directory:
 
@@ -200,7 +200,8 @@ docker run --rm -it ugly
 It takes about two minutes once the packages are downloaded. The build
 downloads QuickJS and music-diatonic (Hackage), each checked against the
 checksum in `subprojects/*.wrap`. It fails if any language doesn't build,
-if a test fails, or if a hello program, run against the install, prints
+if a test fails, or if a hello program, the relay, the REPL, a script or
+a C host, run against the install, prints
 something other than what [docker/check.sh](../docker/check.sh) expects,
 so an image that builds is one where all of this works.
 

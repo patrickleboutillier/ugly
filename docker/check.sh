@@ -80,10 +80,10 @@ check relay 'Python caught its own exception object: True' \
 # then the Haskell library installed with it, a lazy list taken from JS.
 check repl '30' sh -c 'printf "%s\n" "js> [3, 1, 2].map(x => x * 10)" "pl> [sort { \$a <=> \$b } @\$_]" "py> ugly.module(\"java\", \"java.lang.Math\").max(_[0], _[2])" | ugly-repl | tail -n 1'
 
-# A script: blocks in Perl, JS, Python and Lua, with Java and .NET as
-# libraries, run by the installed `ugly`.
 check repl-haskell '1009' sh -c 'printf "%s\n" "py> hs = ugly.module(\"haskell\", \"Primes\")" "js> (() => { for (const p of py.hs.primesFrom(1000)) return p })()" | ugly-repl | tail -n 1'
 
+# A script: blocks in Perl, JS, Python and Lua, with Java and .NET as
+# libraries, run by the installed `ugly`.
 check script "[('Latin', 2), ('Greek', 2)]
 Latin=2, Greek=2
 36 4.0" ugly ../../tools/words.ugly

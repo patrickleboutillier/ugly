@@ -4,8 +4,8 @@ Haskell compiled by GHC (8.8 or later, with shared libraries and the
 threaded RTS: Debian's `ghc`), language `"haskell"`. GHC's runtime system
 runs in the host's process. How Haskell maps onto the protocol is the
 Haskell column of [the contract's §10](../contract.md#10-the-languages);
-this page is the practical side, and ends with the
-[design choices](#design-choices) that shaped it.
+this page is the practical side, with the
+[design choices](#design-choices) that shaped it near the end.
 
 Haskell is compiled, and has no reflection at run time, so it differs from
 the other languages in one way: **a module is a library built for UGLY**.
@@ -121,6 +121,7 @@ Build it into a **module library**, a `.so` with no RTS of its own, named
 after the module, and put its directory on the module path:
 
 ```sh
+mkdir -p lib
 ghc -dynamic -shared -fPIC -package-db <libdir>/ugly/haskell/package.db -package ugly \
     -this-unit-id geometry -outputdir obj -o lib/Geometry.so Geometry.hs
 ```
@@ -155,7 +156,9 @@ geo.norm(p.scale(2))                          # 10.0: methods take the receiver 
   (`IORef`s behind a box), and `uglyToException`/`uglyFromException` for an
   exception that crosses with its own members. The conformance fixture,
   [tests/haskell/Conformance.hs](../../tests/haskell/Conformance.hs), has
-  all three.
+  the last two, and
+  [plugins/haskell/test/Smoke.hs](../../plugins/haskell/test/Smoke.hs)
+  the first.
 
 Foreign values reach an export as its parameters' types say. As a
 `Foreign`, or a `Value` holding one, it's a handle the module may keep
@@ -349,9 +352,13 @@ changes with every GHC.
 
 ## Pitfalls
 
+- **No `new` for a foreign class**: the binding calls and invokes, so a
+  class that is only instantiable (a .NET type, a JS `class`) can't be
+  constructed from Haskell.
 - **An infinite list's length doesn't return**, as in Haskell: `len(xs)`
   or `list(xs)` in Python force the whole list, memory grows, and the RTS
-  ends the process when it runs out. So does its `show` (`str(xs)`). Read
+  ends the process when it runs out. So does its `show` (`str(xs)`), and `xs.append(x)`: Python asks for the
+  length before the splice that would be refused. Read
   part of it instead: `itertools.islice(xs, 10)`, a `for` loop that stops,
   `xs[1000]`. GHC's `-M` doesn't help: an embedded RTS can't deliver heap
   overflow to a main thread it doesn't have.
@@ -383,7 +390,8 @@ changes with every GHC.
   it, so `primes = filter isPrime [2 ..]` fails with "no usable
   instantiation". Give it one (`primes :: [Int]`), or define it in a
   module that the export module imports, where it's already defaulted
-  (`[Integer]`). ugly-repl does the second. A function (`double x = x * 2`)
+  (`[Integer]`). `Primes` ([tools/Primes.hs](../../tools/Primes.hs)) does
+  the first. A function (`double x = x * 2`)
   is generalized, so it's fine without one.
 - **Instances with type variables in their heads** (`Show [a]`) aren't
   expanded: `show` has no `[Char]` instantiation (a string goes to `Text`'s).

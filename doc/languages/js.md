@@ -10,14 +10,14 @@ QuickJS is a small, complete ES2023 engine, not Node.js: there's no npm,
 
 ## From JS: the binding
 
-The binding is the native module `plugins/js/binding/ugly.so` (installed
+The binding is the native module `build/plugins/js/binding/ugly.so` (installed
 as `<libdir>/ugly/js/ugly.so`), which the `qjs` built beside it imports
 (`qjs` loads native modules by path). QuickJS's C API changes between
 releases, so it must be that `qjs`, which `meson install` installs too
 ([doc/install.md](../install.md)):
 
 ```js
-const ugly = await import("/path/to/ugly.so");
+import * as ugly from "/path/to/ugly.so";
 
 const functools = ugly.module("python", "functools");     // a module of another language
 functools.reduce((a, b) => a * b, [1, 2, 3, 4, 5]);       // 120: Python calls a JS function
@@ -33,9 +33,22 @@ date.isoformat(); date.year;                              // "2026-11-25", 2026
 | `ugly.configure(lang, { key: value or [ ... ] })` | options for a language that hasn't started ([Configuring](#configuring)) |
 | `ugly.kw({ name: value })` | keyword arguments, passed last |
 | `ugly.opts({ hint: ..., context: ... })` | other call options (strings), passed last (beside a `kw`, in either order) |
+| `ugly.entry(p, key)`, `ugly.setEntry(p, key, value)`, `ugly.deleteEntry(p, key)`, `ugly.entries(p)` | a keyed collection's entry by any key, whatever member has that name ([Foreign values](#foreign-values-in-js)) |
 | `ugly.isProxy(v)`, `ugly.isError(e)` | whether a value is foreign, or an error from another language |
 | `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"python"`), and what it supports as an array (`["members", "elements", "iterable"]`); a `TypeError` for a JS value |
 | `ugly.gc()` | runs QuickJS's collector, then its finalization callbacks |
+
+The path is absolute, or relative to the importing script.
+`await import(path)` works too, in a module (`qjs -m`, a `.mjs` file, or a
+file with a static `import`). From a build tree, `UGLY_PLUGIN_PATH` lists
+the directories of the other languages' plugins:
+
+```sh
+UGLY_PLUGIN_PATH=build/plugins/python build/subprojects/quickjs-2026-06-04/qjs script.js
+```
+
+The binding is for other languages: `ugly.module`, `ugly.eval` and
+`ugly.globals` with `"js"` throw a `TypeError` (use `import` and `eval`).
 
 Embedded runtimes (JS called from another language) have the same API as
 the built-in module `"ugly"`: `import * as ugly from "ugly"`.
@@ -49,8 +62,9 @@ A foreign value is a proxy object, one per value (`===` is identity).
 - `p.m(x)` invokes `m` with the foreign language's receiver rules. A member
   that is a class stays the class.
 - A foreign function or class is a function proxy: `f(x)` calls it, and
-  `new Cls(x)` constructs. Calling a class that can only be instantiated
-  (a Java or Perl class) constructs it too.
+  `new Cls(x)` constructs. A class that can only be instantiated (a Java
+  or Perl class) needs `new`: calling it without is that language's
+  error.
 - **Iteration is the foreign language's own** (contract §2): `for...of`,
   spread and `Array.from` run what that language's loop runs, one value per
   step, so a Python generator runs only as far as the loop goes, and
@@ -68,7 +82,9 @@ A foreign value is a proxy object, one per value (`===` is identity).
   isn't a string or a number is left out. A Lua table is an array when its
   entries are its elements (`{10, 20}`), an object by key otherwise
   (`{10, n = 1}` is `{"1":10,"n":1}`). Any other value is its members,
-  methods left out as JSON leaves out functions.
+  methods left out as JSON leaves out functions; one whose members lead
+  back to its own kind (a Python `date`, through `min`) is JSON's
+  circular-reference `TypeError`.
 - A proxy's prototype holds only those three (`[Symbol.iterator]`,
   `toString`, `toJSON`); its own members come first, so a Java object's
   `toString` is Java's. A foreign sequence's prototype then inherits
@@ -169,6 +185,20 @@ though they aren't properties of `globalThis`: a name that isn't a property
 is looked up as a global binding. So `ugly.globals("js").words` reads
 `const words = ...` from Python, setting a `let` assigns it, and setting a
 `const` is a `TypeError`.
+
+## Calls and options
+
+JS has no keyword arguments, hints or call contexts: a call into JS with
+any option is refused (`UGLY_ERR_NOT_SUPPORTED`). From JS, options go to
+the languages that take them:
+
+```js
+ugly.module("python", "builtins").int("ff", ugly.kw({ base: 16 }));                   // 255
+ugly.module("java", "java.lang.String").valueOf(65, ugly.opts({ hint: "double" }));   // "65.0"
+```
+
+`ugly.kw` sends names in the object's own order, which Perl receives as
+pairs.
 
 ## Errors
 

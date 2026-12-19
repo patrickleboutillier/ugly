@@ -7,11 +7,16 @@ practical side.
 
 ## From Perl: the binding
 
-The binding is the module `Ugly` (`plugins/perl5/binding/`: `lib/Ugly.pm`
-and `auto/Ugly/Ugly.so`), installed into perl's site arch directory inside
-the prefix, in `@INC` under `/usr/local`. Put both build directories on
-`PERL5LIB` if it isn't installed (`build/plugins/perl5/binding` holds
-`auto/`).
+The binding is the module `Ugly` (`lib/Ugly.pm` in
+`plugins/perl5/binding/`, and `auto/Ugly/Ugly.so`, built), installed into
+perl's site arch directory inside the prefix, in `@INC` under
+`/usr/local`. From a build tree, put `plugins/perl5/binding/lib` and
+`build/plugins/perl5/binding` (which holds `auto/`) on `PERL5LIB`, and the
+other languages' plugin directories on `UGLY_PLUGIN_PATH`:
+
+```sh
+UGLY_PLUGIN_PATH=build/plugins/python PERL5LIB=plugins/perl5/binding/lib:build/plugins/perl5/binding perl script.pl
+```
 
 `use Ugly LANG => MODULES` binds modules of other languages to Perl
 packages: their functions become subs, their classes nested packages with
@@ -49,11 +54,13 @@ the class: `Class->f($obj, ...)`.
 | `Ugly::kw(name => value, ...)` | keyword arguments, passed last |
 | `Ugly::opts(hint => ..., context => ...)` | other call options, passed last (beside a `kw`, in either order) |
 | `Ugly::iter($x)` | an iterator over a foreign iterable, a Perl array, or an iterator (itself): `next` returns the next value, or the empty list at the end |
+| `Ugly::entry($p, $key)`, `Ugly::has_entry`, `Ugly::set_entry`, `Ugly::delete_entry`, `Ugly::entry_keys($p)` | a keyed collection's entry by any key ([Foreign values](#foreign-values-in-perl)) |
 | `Ugly::is_proxy($v)`, `Ugly::is_error($e)` | whether a value is foreign, or an error from another language |
 | `Ugly::language($p)`, `Ugly::traits($p)` | a foreign value's language (`'python'`), and what it supports as a list (`'members', 'elements', 'iterable'`); dies for a Perl value |
 
 The binding attaches to the running perl at `use`, and tears down in an
-`END` block.
+`END` block. It is for other languages: `Ugly::module`, `Ugly::eval` and
+`Ugly::globals` with `'perl5'` die (use `require` and `eval`).
 
 ## Foreign values in Perl
 
@@ -64,13 +71,14 @@ key is a string, and one that reads as an integer also finds the entry
 under that integer; for any other key there are `Ugly::entry($p, $key)`,
 `Ugly::has_entry`, `Ugly::set_entry`, `Ugly::delete_entry` and
 `Ugly::entry_keys($p)`. For a value that isn't a collection, `%$p` is its
-members, as before. Every method called on it is the foreign
+members. Every method called on it is the foreign
 value's, whatever its name; only `isa`, `DOES` and `VERSION` are Perl's
 own, since Perl code calls them on any object (`can` gives a sub for a
 foreign member that exists). `Ugly::invoke($p, $name, @args)` invokes a
 method of any name, those included.
 
-- `$p->{k}`, `keys %$p`, `exists`, `delete`: members, as a tied hash.
+- `$p->{k}`, `keys %$p`, `exists`, `delete`: entries of a keyed
+  collection, members of anything else, as a tied hash.
 - `$p->[0]`, `@$p`, `push`, `pop`, `shift`, `unshift`, `splice`: elements,
   0-based, as a tied array (resizing goes through the protocol's `splice`).
 - `$p->m(@args)` invokes `m` with the foreign language's receiver rules;
@@ -78,10 +86,12 @@ method of any name, those included.
 - `"$p"` is the foreign language's string for it (Python's `str()`, Java's
   `toString()`...), or `Ugly::Proxy(<handle>)` if it has none.
 - `Ugly::iter($p)` iterates it (see [Iteration](#iteration)).
-- A class bound by `use Ugly` is a package with `new`. A class proxy you
-  hold (from `Ugly::module`, or a member) constructs when called, if it can
-  only be instantiated (a Java or Perl class): `$cls->(@args)`. `$cls->new`
-  would invoke a method named `new`.
+- A class bound by `use Ugly` is a package with `new`, and that is how
+  Perl constructs one. A class proxy you hold (from `Ugly::module`, or a
+  member) is called with `$cls->(@args)`, which constructs only where the
+  class's language lets a class be called (Python); a Java or JS class
+  must be bound to a package. `$cls->new` would invoke a method named
+  `new`.
 
 ## Perl values elsewhere
 
@@ -191,7 +201,8 @@ Hints are refused.
 ## Errors
 
 An error from another language is an `Ugly::Error` object with `type`,
-`message`, `language` and `payload` methods, which stringifies as
+`message`, `language` and `payload` methods, and `interrupted` (true for
+an interruption, below), which stringifies as
 `[language] type: message`. Catch it with `eval {}`; one that escapes Perl
 goes on unchanged, and `die $e->payload` rethrows the original exception.
 
@@ -246,10 +257,9 @@ with the thread that got them.
 Keys: `path` (`@INC`), ahead of `PERL5LIB`, and `modules`, required when
 a Perl runtime starts (as `-M` does, without the import), in the order
 given; a module that fails to load stops the runtime, with its error:
-`Ugly::configure(perl5 => { path => './lib', modules => ['My::Setup'] })`
-from another Perl, or
 `ugly.configure("perl5", path=["./lib"], modules=["My::Setup"])` from
-Python. An attached perl is the host's: neither applies.
+Python. A Perl program's perl is its own, and has started: neither
+applies.
 
 ## Pitfalls
 

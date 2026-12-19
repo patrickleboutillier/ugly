@@ -54,7 +54,7 @@ Java has no operator overloading, so it's all methods:
 | `call(args...)`, `invoke("m", args...)` | call it; invoke a method with the foreign language's receiver rules |
 | `get("x")`, `set("x", v)` | members |
 | `get(i)`, `set(i, v)`, `length()` | elements, 0-based |
-| `names()`, `traits()` | member names; `UGLY_TRAIT_*` bits |
+| `names()`, `traits()`, `traitNames()`, `language()` | member names; `UGLY_TRAIT_*` bits; the traits by name; its language |
 | `getEntry(key)`, `hasEntry(key)`, `setEntry(key, v)`, `deleteEntry(key)` | a keyed collection's entries, by any key; `getEntry` is null for one that isn't there |
 | `entryCount()`, `entryKeys()`, `hasEntries()` | how many; an `Iterator<Object>` over the keys; whether it is a keyed collection |
 | `asMap()` | the collection as a live `Map<Object, Object>` |
@@ -162,6 +162,8 @@ java.lang.String.getName()                         # 'java.lang.String': the Cla
   `System.getField("out")`, which no static member hides, are `Class`'s
   own methods. Only the static ones are listed.
 
+## Calls and options
+
 **Overloads** are chosen by scoring how well each argument converts: an
 exact type is best, then an integer narrowed to a parameter it fits, then a
 supertype, then a conversion to floating point (`double` before `float`, so
@@ -180,7 +182,6 @@ String.valueOf(65, ugly.opts(hint="double"))      # '65.0': valueOf(double)
 ```
 
 Keyword arguments and call contexts are refused.
-
 
 ## eval through JShell
 
@@ -212,7 +213,7 @@ twice(21)                                                    # 42: a lambda is c
 - From Java, `Ugly.eval("java", code)` is the same, without crossing the
   core: it throws what the snippet threw. `ugly.Eval.lastType()` is the
   static type JShell gave this thread's last value (`TreeSet<String>`), or
-  null, which ugly-repl uses to declare `it`.
+  null.
 - A JDK without `jdk.jshell` (a `jlink` image that left it out) refuses
   eval with `NOT_CAPABLE`.
 
@@ -225,6 +226,13 @@ rethrows a foreign exception object you got as a payload.
 
 A Java exception going out has its simple class name as its type, and is
 itself the payload; it comes back to Java as the same `Throwable`.
+
+## Interrupting Java
+
+Java has no `UGLY_CAP_INTERRUPT`: a host's `ugly_interrupt(ctx)` doesn't
+stop Java code. It runs on until its next call out through the core, which
+fails with `UGLY_ERR_INTERRUPTED`. A Java loop that never calls out can't
+be stopped from outside.
 
 ## Threads
 
@@ -246,6 +254,9 @@ ugly.configure("java", classpath=["lib/a.jar"], options=["-Xmx64m"])
 
 ## Pitfalls
 
+- **No `new` from Java.** `call` constructs a class that is callable (a
+  Python class), but the binding can't instantiate one that is only
+  instantiable (a .NET type, a JS `class`): `call` on it fails.
 - **One JVM per process, for good.** The JVM can't be created twice, or
   again after `DestroyJavaVM`. Its class path and options are fixed when it
   starts, so configure them first; configuring later raises an error.

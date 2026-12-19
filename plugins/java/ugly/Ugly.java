@@ -3,9 +3,8 @@ package ugly;
 /**
  * Other languages from Java: from code UGLY runs in its JVM, or from a plain
  * java program (ugly.jar on the class path, libugly_jni.so on
- * java.library.path or named by -Dugly.library). In a plain program, the
- * thread that first uses UGLY owns it; other threads get
- * IllegalStateException.
+ * java.library.path or named by -Dugly.library). In a plain program, any
+ * thread can use UGLY: one without a ctx gets one, deleted when it ends.
  *
  *   Foreign math = (Foreign)Ugly.module("python", "math");
  *   Object r = math.invoke("sqrt", 16.0);     // 4.0

@@ -18,6 +18,7 @@ process, with their `conformance` fixtures, and measures:
 Each measurement doubles its count until a run takes 0.3 s
 (`BENCH_SECONDS`), so the first rounds also warm up the JITs. Java runs
 without `-Xcheck:jni`, which the tests use and which slows every JNI call.
+`BENCH_SECONDS=0.05` makes a quick run.
 
 ```sh
 meson test -C build --benchmark --verbose
@@ -76,9 +77,9 @@ GHC, whose `echo` is `id`.
 
 ## Reading them
 
-- **A call across languages costs 100 to 300 ns** between the
-  interpreters (Lua, Python, JS, Perl, .NET), a few times a native call in
-  the slower ones and 10 to 30 times in Lua. It suits calls that do some
+- **A call across languages costs 150 to 500 ns** between the
+  interpreters (Lua, Python, JS, Perl, .NET): 6 to 9 times a native call
+  in Python, 30 to 50 times in Lua. It suits calls that do some
   work, not a tight inner loop.
 - **Java is the fastest caller, at 100 to 240 ns**, and a callee at 300
   to 600 ns, after the frame below: each call is one JNI call into Java,
@@ -87,7 +88,7 @@ GHC, whose `echo` is `id`.
   already had a handle for it). Panama's upcalls (JDK 22+) would be
   cheaper still.
 - **Haskell is the slowest callee, at 600 to 1100 ns**, and a fair
-  caller (about 300 ns to the interpreters). Each call in from C is an
+  caller (300 to 450 ns to the interpreters). Each call in from C is an
   in-call to the RTS (a bound Haskell thread, run by the scheduler on the
   caller's OS thread), then the arguments are matched against the
   callee's type (`FromUgly`, the overload costs) and the result boxed; a
@@ -95,7 +96,8 @@ GHC, whose `echo` is `id`.
   are a `safe` foreign call each. Not profiled yet.
 - **Python doesn't scale with threads, and slows down.** Every call into
   Python takes the GIL, and with several threads calling at once the GIL
-  changes hands on every call: about 8 µs per call with 4 or more threads.
+  changes hands on every call: about 4 µs per call with 4 threads and 8 µs
+  with 6.
   That's CPython's design (a free-threaded CPython would change it). Keep
   calls into Python on few threads, or make each one do more.
 - **The core scales with threads**: calls into separate runtimes don't wait
