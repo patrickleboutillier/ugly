@@ -29,8 +29,8 @@ easy to get wrong, and what each plugin so far taught the hard way.
 5. **The binding**: the same plugin in attach mode, so a program in that
    language can be the host (§8). Then its test, `tests/<lang>/test_binding.*`.
 6. **The docs**: the language's column in contract §10 and its rows in §11,
-   a guide in `doc/languages/<lang>.md`, a Clarifications entry for what it
-   taught, the README, and CLAUDE.md.
+   a guide in `doc/languages/<lang>.md`, an entry in §10's "What each
+   language taught", the README, and CLAUDE.md.
 
 The mock plugin (`plugins/mock/`) implements every rule in under two
 thousand lines of C, with no interpreter in the way: read it first.

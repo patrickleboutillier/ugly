@@ -1,7 +1,7 @@
 # UGLY v2: the contract
 
 *Approved 2026-11-24, and kept current since: changes are recorded in
-"Decisions" and "Clarifications", and in the headers. It describes libugly
+"Decisions", in the section each belongs to, and in the headers. It describes libugly
 2.10 (plugin ABI 7). This document sits alongside
 [`ugly.h`](../include/ugly.h) (the public API) and
 [`ugly_plugin.h`](../include/ugly_plugin.h) (the plugin contract). The v1
@@ -164,6 +164,13 @@ in the home language's terms) and `to_string` (libugly 2.7).
 
 The home plugin knows which one applies, and the caller shouldn't have to.
 
+**A proxy turns a callable member into a method call** (found pairing Lua
+with Python): `obj.m(x)` from Python, and
+`obj:m(x)` or `obj.m(x)` from Lua, all `ugly_invoke(obj, "m", x)`. The
+home plugin then applies its own receiver rule. Lua passes `self` only to
+methods found through the metatable, so a module's plain functions work
+from Python too.
+
 Modules are just handles. `ugly_rt_import("calc")` returns a handle with
 members, and v1's `call_function("calc::add")` becomes "get member `add`,
 then call it". `ugly_rt_globals` gives the global namespace.
@@ -188,6 +195,11 @@ language its value lives in ("c" for C callables and core lists and maps).
 "instantiable", "fixed_size", "iterable", "entries"), so every binding
 spells them alike. Neither runs plugin code.
 
+**Host values have a home.** Every ctx owns a runtime of the built-in "c"
+language, which is the home of `ugly_callable_new` callables and of core
+lists and maps. It is a plugin like any other, so the core has no special
+cases for it.
+
 **`eval` gives an expression's value** (`UGLY_CAP_EVAL`, 2026-12-08):
 `ugly_rt_eval(rt, "6 * 7")` is 42 in every language that evals. Code that
 is statements gives what its language makes of it: Python runs them and
@@ -206,6 +218,22 @@ prefix on a path. Such a language may leave out `UGLY_CAP_EVAL` and refuse
 `globals` (`UGLY_ERR_NOT_SUPPORTED`), and its users have a build step the
 contract doesn't describe. The plugin guide's "Compiled languages" has the
 shape.
+
+**Java packages and .NET namespaces are modules** (2026-12-10): a name
+that isn't a class (a type) but is a package (a namespace) imports as a
+`package` (`namespace`) with MEMBERS only, one value per name, whose
+members are its classes and the packages below it, so every binding
+reaches `ugly.module("java", "java").util.UUID` as it reaches a Python
+package's modules. Neither platform can list a package, so a member is
+found by loading `<package>.<name>`, and what a package lists is what can
+be known without loading every class: the JDK's exported packages and
+the class path's for Java, the loaded assemblies' public types for .NET
+(which loads the assemblies a name could be in before refusing it).
+ugly-repl had done this itself in Python (`Package`). With it, a class's
+(a type's) members became its static ones, then its `Class` (`Type`)
+object's, which only a static member of the same name hides and which
+aren't listed, as Python's `dir(cls)` leaves out `type`'s `mro`:
+`String.getName()` and `System.getField("out")`, `Math.FullName`.
 
 **A sequence may be unbounded.** A lazy sequence (a Haskell list) has
 `ELEMENTS`, and `get_index` reads it only as far as asked. Its `length`
@@ -413,7 +441,8 @@ space. It is essay point 2.
     0 ("none", always a new handle) remains allowed.
 - **Releasing from any thread.** Finalizers run whenever, and on whichever
   thread, the runtime's GC chooses. `ugly_release` is therefore
-  thread-safe.
+  thread-safe, and accepts a NULL ctx, for finalizer threads that have
+  none.
   - On the home thread it is immediate.
   - From any other thread it is queued and drained at the next entry into
     the home runtime.
@@ -434,15 +463,20 @@ handle.
   through `ugly_call`.
 
 The cost is re-entry. Python can call Lua, which calls the C host, which
-calls Python again, up to `UGLY_MAX_DEPTH` (1000 frames) or the language's
-own limit, past which the call fails with `UGLY_ERR_TOO_DEEP` or the
-language's error. The rules:
+calls Python again. The rules:
+
+- **Re-entry has a limit.** The core fails calls nested deeper than
+  `UGLY_MAX_DEPTH` (1000 frames) with `UGLY_ERR_TOO_DEEP`, instead of
+  overflowing the C stack: no interpreter allows any depth. A language
+  with a lower limit reports it as an error (Lua's is about 200 nested C
+  calls). The suite requires 100 levels to work, and 100000 to fail
+  cleanly with every level unwound.
 
 - **The core is reentrant.** The per-thread `ugly_ctx` keeps a stack of
   call frames. A frame records its borrows and its error slot, so nested
   calls don't clobber each other.
-- **Every plugin entry point saves and restores its runtime's state.** That
-  means:
+- **Every plugin entry point saves and restores its runtime's state**
+  (the plugin's own is `ugly_rt_native()`). That means:
   - perl: `PERL_SET_CONTEXT`, generalising v1's `UGLY_PERL5_ENTER`;
   - Python: the GIL and thread state, with `PyGILState_Ensure`/`Release`;
   - Lua: the right `lua_State` and a protected call boundary;
@@ -489,9 +523,25 @@ Python, Python raises):
 6. If Perl passes that payload back into Python, it arrives as the original
    `ValueError` object, and `except ValueError as e` gets `e is original`.
 
-**Rethrow identity is a requirement, and it's tested.** When a payload
-travels back to its home runtime, the original exception object is thrown
-again, not a copy.
+**Rethrow identity is a requirement, and it's tested** (rule 7 of
+`ugly_plugin.h`). When a payload travels back to its home runtime, that
+language raises the original value or exception object, not a copy and not
+a wrapper. A Python exception that crosses Lua is caught in Python as
+itself (`except Mine as e: e is mine`). A Lua error value that crosses
+Python comes back `rawequal` to the original.
+
+**A plugin reports a failure in one of three ways:**
+- `ugly_raise_native()`, for an exception of its language: `UGLY_ERR_RAISED`
+  with the exception object as payload.
+- `ugly_fail()`, for a failure that isn't an exception: a chosen status in
+  the plugin's language, with no payload. A missing member is
+  `UGLY_ERR_NOT_FOUND`, not `UGLY_ERR_RAISED`.
+- `ugly_raise_handle()`, for an error whose payload the plugin already
+  holds as a handle: a foreign exception rethrown by native code.
+
+**Releasing doesn't touch the error.** `ugly_release`, `ugly_val_release`
+and `ugly_error_payload` leave the ctx's error alone, so cleanup after a
+failure can't erase it. Every call that returns a status sets or clears it.
 
 ## 6. Threads
 
@@ -499,7 +549,10 @@ This is essay point 5. The rule is the simplest one that is true:
 - **A runtime belongs to the thread that created it.**
 - **A ctx belongs to the thread that created it.**
 
-A thread has at most one ctx. The core checks both on every call and returns `UGLY_ERR_WRONG_THREAD`. The
+A thread has at most one ctx: a second `ugly_ctx_new` on the same thread is
+`UGLY_ERR_USAGE`. Plugins get the current one with `ugly_current_ctx()`,
+for native code such as a proxy's `__call` that wasn't handed one. The core
+checks both rules on every call and returns `UGLY_ERR_WRONG_THREAD`. The
 exceptions are `ugly_release`, for the reason given in §3, and
 `ugly_interrupt`, which is made to be called from another thread (below).
 
@@ -526,7 +579,8 @@ and those threads all need the one Python of the process.
   A thread that looked its handle up just before the deletion, and enters
   after it, gets `UGLY_ERR_STALE_HANDLE` too, even if a new runtime was
   made since: the core recycles a runtime's struct instead of freeing it,
-  and each handle records which runtime (which incarnation) it belongs to.
+  and each handle records which runtime (which incarnation) it belongs to
+  (test `rt-race`).
 - Releases to such a runtime are always queued and drained by the next
   entry, from any thread: a release done on the spot could race with a
   deletion on another thread.
@@ -631,6 +685,29 @@ and only then stops the language's code. The entry point fails with
 core keeps the runtime alive while it tells the plugin: a deletion on
 another thread waits those few instructions, and is never refused for it.
 
+### Fork
+
+A host (2026-11-26) may fork after languages started, as
+HAProxy's master does when it starts its workers, and the child has only
+the forking thread. Rule 9 in `ugly_plugin.h`.
+- The core takes its three locks before a fork (`pthread_atfork`), in
+  their usual order, and releases them after it in both processes, so no
+  child inherits one held by a thread that no longer exists. A fork from
+  inside a plugin's `init`, which runs under `langs_lock`, skips that one.
+- CPython must be told, as `os.fork()` does: the Python plugin's
+  `pthread_atfork` handlers take the GIL and call `PyOS_BeforeFork`, then
+  `PyOS_AfterFork_Parent` or `PyOS_AfterFork_Child` and let the GIL go. An
+  `os.register_at_fork` callback marks `os.fork()` in progress, so Python's
+  own forks aren't bracketed twice. Without this, a child forked while
+  another thread held the GIL deadlocked on its first call into Python:
+  `python-fork` saw 20 out of 20.
+- HAProxy in master-worker mode, with Python started when the Lua file
+  loads (in the master), is a test (`haproxy-poc-lua-load-4-at-load`).
+  Its master has one thread, so it passed before the fix too; the
+  deadlock needs a second thread, which `python-fork` has.
+- The JVM and the CLR can't be forked once started (their threads are
+  lost): that's for the host to avoid.
+
 ## 7. Lifecycle: languages and runtimes
 
 **Capabilities.** Plugins declare what they can do, instead of failing at
@@ -645,6 +722,17 @@ visible in the plugin's declaration rather than hidden in a test log.
 - `UGLY_CAP_INTERRUPT`: `ugly_interrupt` stops the language's own code,
   loops included, when called on the ctx's own thread (§6);
   `UGLY_CAP_INTERRUPT_ANY_THREAD`: from any other thread too.
+
+**Loading.** Plugin lookup uses `UGLY_PLUGIN_PATH`, a colon-separated search
+path, then the compiled-in plugin directory. Plugins are loaded with
+`RTLD_GLOBAL`, because modules loaded by an embedded interpreter (XS, C
+extensions) need its symbols. Loads are counted: loading a language that
+is already loaded returns the same `ugly_lang`. Only the last `ugly_lang_unload` is refused while
+runtimes are alive.
+
+**The plugin ABI must match exactly** (`UGLY_PLUGIN_ABI`, 7): a plugin built
+for another is not loaded (`UGLY_ERR_NOT_FOUND`), and one a binding
+registers is refused (`UGLY_ERR_USAGE`).
 
 **Restart is a declared property.** v1 found that
 perl can't run `PERL_SYS_TERM` and then start again in the same process.
@@ -668,9 +756,31 @@ supported, but unreliable with extension modules.
   garbage collectors. If deletion were refused while handles are live,
   whether you could tear a runtime down would depend on another
   language's GC timing.
+- Deletion releases every live value first, while the interpreter still
+  runs, so finalizers run. It repeats this while finalizers create new
+  values, and then destroys the interpreter.
 - The new rule is how closing a connection works. Language unload is
   still refused while its runtimes are alive, since that is the host's own
   bookkeeping.
+
+**Signals** (rule in `ugly_plugin.h`; found by Java, 2026-11-25, and refined
+by C#).
+- **Signals belong to whoever installed them first.** The JVM installs
+  SIGSEGV, SIGFPE, SIGILL and SIGBUS handlers it depends on (implicit null
+  and divide checks), and `perl_construct` sets SIGFPE to `SIG_IGN`. So a
+  plugin must keep another runtime's handlers when its interpreter
+  starts: the Perl plugin restores SIGFPE. Found by `pairwise-java-perl5`
+  under `-Xcheck:jni`, which checks the handlers. Rule in `ugly_plugin.h`.
+- **A VM may keep the fault handlers it needs, if it chains.** The CLR
+  installs SIGSEGV, SIGFPE, SIGILL, SIGBUS and SIGTRAP (faults it turns
+  into exceptions) and SIGRTMIN (suspending threads), and calls the
+  previous handler for a fault outside managed code, as the JVM does.
+  Tested in both load orders: 20000 Java NPEs from implicit null checks
+  and C# `NullReferenceException`s, each VM's handlers under the other's.
+  The CLR's SIGINT, SIGQUIT, SIGTERM, SIGPIPE and SIGABRT handlers serve
+  only process-level features (Ctrl-C events, `ProcessExit`, crash dumps),
+  so the plugin puts the host's back once the CLR has started, as `-Xrs`
+  does for the JVM. Test `dotnet-signals`; rule in `ugly_plugin.h`.
 
 **Options** (libugly 2.1, plugin ABI 3, 2026-11-25). Bindings create
 runtimes on demand (`ugly_rt_get`), so the host has no `rt_new` call at
@@ -890,7 +1000,9 @@ essay's "2N" becomes about N plus N thin API wrappers.
 
 The suite is the contract. Each plugin provides **fixtures**: a module
 named `conformance`, with the same specification written in its own
-language, in `tests/<lang>/` (the mock's are built in). v1's
+language, in `tests/<lang>/`. The mock plugin (`plugins/mock/`) is a small
+language written in C, with lenient, Perl-like conversions: it implements
+every rule of `ugly_plugin.h`, and its fixtures are built in. v1's
 `calc`/`oocalc` were the start of this. The module provides:
 
 - `echo(x)` returns x.
@@ -940,6 +1052,19 @@ language, in `tests/<lang>/` (the mock's are built in). v1's
 Type names are whatever `describe` reports, in the language's own terms.
 Lua uses each metatable's `__name`, so the fixtures set them.
 
+- **Fixtures are language-neutral.** The exception type is
+  `ConformanceError`, `inits()` is optional, and nothing checks a receiver
+  convention or a bytes type that a language doesn't have.
+- **Conversions that depend on the language are checked as "exact or
+  refused"** (found by the Python plugin). Perl and Lua numify `"42"`;
+  Python refuses. The suite accepts either, but never a wrong value or
+  another status.
+- **Single-runtime plugins are checked, not skipped silently.** A plugin
+  without `UGLY_CAP_MULTI_RUNTIME` must refuse a second runtime with
+  `UGLY_ERR_NOT_SUPPORTED`, and the tests that need two runtimes report a
+  SKIP. Cross-runtime scenarios for such a language are covered by the
+  pairwise tests.
+
 The tests are C programs. Meson runs each one against every plugin built
 (suite `conformance-<plugin>`), and runs `pairwise.c` once for every
 ordered pair of different plugins in one process (suite `pairwise`). The
@@ -983,6 +1108,128 @@ releases its handle reference.
 | re-entry | `lua_pcall` at every boundary; Lua allows about 200 nested C calls, so a call costs one | GIL with `PyGILState_*` | one context per runtime; pending jobs run when the outermost call returns; QuickJS's own stack limit (about 340 levels here) | `PERL_SET_CONTEXT` on every entry; `G_EVAL`; calls run in list context and collapse (none → null, one → it, more → array) | a JNI local frame per operation; exceptions are checked after every JNI call; deep recursion ends in `StackOverflowError` (about 200 alternating levels here) | the CLR attaches any thread that enters; every entry checks the stack (`EnsureSufficientExecutionStack`), since .NET can't catch a stack overflow | every call from C runs as a bound thread on the caller's OS thread, and every call out is a `safe` foreign call; a call is refused (`StackOverflow`) with less than 1 MB of C stack left, about 400 levels |
 | restartable | yes | no | yes | no | no (`DestroyJavaVM` is one-way) | no (the CLR can't be unloaded) | no (the RTS can't start again) |
 | multiple runtimes | yes | no in v2.0 (subinterpreters later); initialized once per process, never finalized | yes | yes (MULTIPLICITY); `PERL_SYS_INIT3` once per process, never `PERL_SYS_TERM` | no: one JVM per process, created at plugin load, or the one already running | no: one CLR per process, started at plugin load through `hostfxr` | yes: runtimes are plain Haskell state over one RTS, started at plugin load (or the program's own, in the binding); module libraries load once per process |
+
+### What each language taught
+
+What building each one pinned down, in the order they were built. The
+rules that came out of them are in the sections above.
+
+- **Lua** (2026-11-24, with its binding). The Lua plugin keeps its runtime in
+  the registry, not in `LUA_EXTRASPACE`, which belongs to the host when it
+  is attached. It also converts values on the `lua_State` it was called
+  with, which matters when a proxy is called from inside a coroutine.
+- **Lua 5.3** (2026-11-25), for HAProxy, whose builds commonly use it.
+  One Lua per process, since every version exports the same `lua_*`
+  symbols: the plugin's Lua is a build option (`-Dlua_version`), and the
+  language is `"lua"` either way. The binding is built for every Lua found,
+  because each loads only into its own host. The code difference was one
+  call (`lua_newuserdatauv`); the whole suite and the 5.3 binding pass
+  unchanged.
+- **Foreign functions are Lua functions** (2026-11-25, found writing
+  README examples). Lua's C library checks for real functions:
+  `string.gsub(s, p, pyfunc)` refused callable userdata. A foreign value
+  that is CALLABLE but not INSTANTIABLE is now pushed as a C closure over
+  its proxy, cached per handle like the proxy, and unwrapped by its
+  upvalue (rule 5). Classes stay userdata, and so does a class reached as
+  a member, which used to become a method closure and hide its members
+  (`datetime.date.today()`).
+- **Perl** (2026-11-24) needed no change to the contract beyond its
+  decisions (9–12, and the revision of 6).
+  - It was written from the v1 lessons: `PERL_SET_CONTEXT` on every entry,
+    `PERL_SYS_INIT3` once, and never `PERL_SYS_TERM`.
+  - Foreign values are `Ugly::Proxy` objects: `&{}`, `@{}` and `%{}`
+    overloads, `AUTOLOAD` for methods, `==` for identity, and `DESTROY` to
+    release.
+  - Modules and classes are `Ugly::Package` objects; their identity is the
+    stash.
+  - Writing the binding found a bug: `pl_eval` pushed a mark before
+    `eval_sv`, which pushes its own. That corrupted the calling Perl
+    code's stack frame. The conformance suite couldn't see it, because
+    there the host is C; it showed up only with Perl code running
+    underneath.
+  - The binding test sets `PERL_DESTRUCT_LEVEL=2`, so the host `perl` frees
+    everything at exit, and valgrind measures only UGLY. That leaves zero
+    leaks.
+- **QuickJS** (2026-11-24) needed no change to the contract.
+  - It's built from a pinned, checksummed release (`subprojects/quickjs.wrap`), because it isn't commonly packaged.
+  - Its `FinalizationRegistry` callbacks are queued only when the GC runs, so its `ugly` module has `gc()` (collect, then run them), and the `finalized()` fixture uses it.
+  - `JS_FreeRuntime` asserts that nothing is still referenced, which makes every test's runtime deletion a leak check for the plugin.
+  - The valgrind run found a use-after-free in its rule-7 path: it released the error before taking its own reference to the payload's value. That warning is now part of rule 7 in `ugly_plugin.h`.
+- **Java** (2026-11-25) needed no change to the protocol, and added one
+  rule about signals (§7).
+  - One JVM per process: the invocation API can't create a second, or a new
+    one after `DestroyJavaVM`. So the plugin is neither MULTI_RUNTIME nor
+    RESTARTABLE; it is ATTACH, for the binding (§8).
+  - Most of the protocol is Java (`ugly.Bridge`, reflection); C converts
+    values, maps exceptions and implements `ugly.Foreign`'s natives.
+    Identity is an id from an `IdentityHashMap`, because objects move.
+  - Overloads are resolved by scoring each candidate on how well the
+    arguments convert, the best total winning. A foreign value passed for an
+    interface becomes a dynamic proxy, so a Lua function works as a
+    `Function<Object, Object>`.
+  - Errors from other languages are `ugly.ForeignException` (`type()`,
+    `language()`, `payload()`); one that escapes Java goes on unchanged, and
+    `new ForeignException(payload)` rethrows a foreign value (rule 7).
+  - **The JVM writes to stderr**, through its `vfprintf` hook, so its
+    diagnostics can't corrupt a host's stdout (or TAP). `UGLY_JAVA_CHECK`
+    turns on `-Xcheck:jni` and makes a JNI warning fatal once the operation
+    that caused it returns. The tests set it.
+  - The JVM is excluded from the valgrind setup (suite `jvm`): its JIT and
+    GC are beyond what memcheck can judge.
+  - **A Java object is CALLABLE when it is a function** (2026-12-09): a
+    lambda (its class is hidden), whatever its interface, or an object whose
+    class implements a `@FunctionalInterface` (`Runnable`, `Function`,
+    `Comparator`); calling it calls that interface's method. Any interface
+    with a single abstract method had counted, so `System.out` (a
+    `PrintStream`, `Closeable`) was a function, and calling it closed it;
+    a `File` (`Comparable`) was one too. (C#'s functions are its delegates.)
+  - **Java evals, through JShell** (2026-12-10): JShell's execution engine
+    is replaceable, so the plugin gives it one that runs each snippet in
+    the plugin's JVM, on the calling thread, and keeps the value and the
+    exception themselves, where JShell's own engines give strings. Java
+    gained `UGLY_CAP_EVAL` with no new dependency (`jdk.jshell` is in the
+    JDK). The code is split into snippets as JShell's prompt splits it, and
+    the last one's value is the result if it is an expression, else null.
+    JShell holds one compilation at a time, so an eval inside a Java eval
+    (through another language) is refused, `NOT_CAPABLE`. ugly-repl's Java
+    lines became Java (until 2026-12-18: Scope). C# would need Roslyn's
+    scripting package and Haskell the GHC API, so they still don't eval.
+- **C# / .NET** (2026-11-26) needed no change to the protocol, and refined
+  the rule about signals (§7).
+  - The CLR, through the official hosting API (nethost, hostfxr), started
+    from `Ugly.runtimeconfig.json`. One per process and one-way, so the
+    plugin is neither MULTI_RUNTIME nor RESTARTABLE; it is ANY_THREAD (the
+    CLR attaches a native thread on its first entry). Its binding is
+    `Ugly.dll` itself (§8).
+  - Most of the plugin is C#. `Ugly.dll` is loaded into the *default* load
+    context (`hdt_load_assembly`, .NET 8 and later), and its
+    `[UnmanagedCallersOnly]` methods are the vtable's entries; C# calls the
+    core back through P/Invoke, on the libugly that `dladdr` finds. The
+    isolated context of `load_assembly_and_get_function_pointer` would give
+    the assemblies loaded later (modules, fixtures) a second copy of the
+    `Ugly` types. The C file only starts the CLR.
+  - A native ref is a `GCHandle`, one per object and counted; its address
+    is also the object's identity.
+  - Keyword arguments are honoured: they bind to parameters by name, as C#'s
+    named arguments do, and optional parameters keep their defaults. Hints
+    name the overload's parameter types; `options.c` checks them from a table
+    per language (Java's names and C#'s for the same three overloads).
+  - Types are found by full name: in loaded assemblies, then in the
+    assembly named by the longest prefix of the name, on the module path or
+    among the framework's, then in any assembly on the module path.
+  - The CLR is kept out of valgrind and helgrind (suite `clr`), like the
+    JVM.
+- **What Haskell made explicit** (2026-11-26). Haskell needed no change to
+  the core or the plugin ABI, but it broke four assumptions the contract had
+  made without stating them. Each is now stated where it belongs:
+  - `want` may choose what runs, not only convert what comes back (§1).
+  - A module may need building before it can be imported, and `eval` and
+    `globals` may be absent (§2).
+  - A sequence may be infinite, so its `length` may not return (§2). The
+    core's one call of its own to `length`, in `splice`, now comes after a
+    check for the new trait `UGLY_TRAIT_FIXED_SIZE`, which such a sequence
+    reports (libugly 2.6, test `fixed-size`).
+  - Identity is best effort where the language has none (§3).
 
 ## 11. Call options
 
@@ -1197,264 +1444,6 @@ ABI 7; §6):
     to JS from a call out is thrown the same way, for the reason Python
     raises `KeyboardInterrupt` for it: a loop that catches what its calls
     throw must stop too.
-
-## Clarifications
-
-Points the implementations pinned down, in the order they came up: the
-core and the mock plugin first (2026-11-24), then each language. All of
-them are in the headers and covered by the tests.
-
-- **One ctx per thread.** A second `ugly_ctx_new` on the same thread is
-  `UGLY_ERR_USAGE`. Plugins get the current one with `ugly_current_ctx()`,
-  for native code such as a proxy's `__call` that wasn't handed one.
-- **Releasing doesn't touch the error.** `ugly_release`, `ugly_val_release`
-  and `ugly_error_payload` leave the ctx's error alone, so cleanup after a
-  failure can't erase it. `ugly_release` accepts a NULL ctx, for finalizer
-  threads that have none.
-- **Plugin lookup** uses `UGLY_PLUGIN_PATH`, a colon-separated search path,
-  then the compiled-in plugin directory. Plugins are loaded with
-  `RTLD_GLOBAL`, because modules loaded by an embedded interpreter (XS, C
-  extensions) need its symbols.
-- **Loads are counted.** Loading a language that is already loaded returns
-  the same `ugly_lang`. Only the last `ugly_lang_unload` is refused while
-  runtimes are alive.
-- **Runtime deletion** is refused (`UGLY_ERR_IN_USE`) during a call into
-  that runtime. Otherwise it releases every live value first, while the
-  interpreter still runs, so finalizers run. It repeats this while
-  finalizers create new values, and then destroys the interpreter.
-- **Host values have a home.** Every ctx owns a runtime of the built-in "c"
-  language, which is the home of `ugly_callable_new` callables and of core
-  lists and maps. It is a plugin like any other, so the core has no special
-  cases for it.
-- **Plugin services added:**
-  - `ugly_rt_native()`, the plugin's per-runtime state;
-  - `ugly_fail()`, a failure with a chosen status in the plugin's language
-    and no payload. A missing member is `UGLY_ERR_NOT_FOUND`, not
-    `UGLY_ERR_RAISED`.
-- **Re-entry has a limit.** Rule 1 originally said "to any depth", and no
-  interpreter allows that. The core fails calls nested deeper than
-  `UGLY_MAX_DEPTH` (1000 frames) with `UGLY_ERR_TOO_DEEP`, instead of
-  overflowing the C stack. A language with a lower limit reports it as an
-  error. Lua's is about 200 nested C calls, found by the Lua plugin. The
-  suite requires 100 levels to work, and 100000 to fail cleanly with every
-  level unwound.
-- **`ugly_raise_handle()`** raises an error whose payload the plugin already
-  holds as a handle: a foreign exception rethrown by native code (found by
-  the Lua plugin).
-- **Fixtures are language-neutral.** The exception type is
-  `ConformanceError`, `inits()` is optional, and nothing checks a receiver
-  convention or a bytes type that a language doesn't have.
-- **Conversions that depend on the language are checked as "exact or
-  refused"** (found by the Python plugin). Perl and Lua numify `"42"`;
-  Python refuses. The suite accepts either, but never a wrong value or
-  another status.
-- **Single-runtime plugins are checked, not skipped silently.** A plugin
-  without `UGLY_CAP_MULTI_RUNTIME` must refuse a second runtime with
-  `UGLY_ERR_NOT_SUPPORTED`, and the tests that need two runtimes report a
-  SKIP. Cross-runtime scenarios for such a language are covered by the
-  pairwise tests.
-- **Receivers across languages** (found pairing Lua with Python). A proxy
-  turns a callable member into a method call: `obj.m(x)` from Python, and
-  `obj:m(x)` or `obj.m(x)` from Lua, all `ugly_invoke(obj, "m", x)`. The
-  home plugin then applies its own receiver rule. Lua passes `self` only to
-  methods found through the metatable, so a module's plain functions work
-  from Python too.
-- **Perl** (2026-11-24) needed no change to the contract beyond its
-  decisions (9–12, and the revision of 6).
-  - It was written from the v1 lessons: `PERL_SET_CONTEXT` on every entry,
-    `PERL_SYS_INIT3` once, and never `PERL_SYS_TERM`.
-  - Foreign values are `Ugly::Proxy` objects: `&{}`, `@{}` and `%{}`
-    overloads, `AUTOLOAD` for methods, `==` for identity, and `DESTROY` to
-    release.
-  - Modules and classes are `Ugly::Package` objects; their identity is the
-    stash.
-  - Writing the binding found a bug: `pl_eval` pushed a mark before
-    `eval_sv`, which pushes its own. That corrupted the calling Perl
-    code's stack frame. The conformance suite couldn't see it, because
-    there the host is C; it showed up only with Perl code running
-    underneath.
-  - The binding test sets `PERL_DESTRUCT_LEVEL=2`, so the host `perl` frees
-    everything at exit, and valgrind measures only UGLY. That leaves zero
-    leaks.
-- **QuickJS** (2026-11-24) needed no change to the contract.
-  - It's built from a pinned, checksummed release (`subprojects/quickjs.wrap`), because it isn't commonly packaged.
-  - Its `FinalizationRegistry` callbacks are queued only when the GC runs, so its `ugly` module has `gc()` (collect, then run them), and the `finalized()` fixture uses it.
-  - `JS_FreeRuntime` asserts that nothing is still referenced, which makes every test's runtime deletion a leak check for the plugin.
-  - The valgrind run found a use-after-free in its rule-7 path: it released the error before taking its own reference to the payload's value. That warning is now part of rule 7 in `ugly_plugin.h`.
-- **Java** (2026-11-25) needed no change to the protocol, and added one
-  rule about signals.
-  - One JVM per process: the invocation API can't create a second, or a new
-    one after `DestroyJavaVM`. So the plugin is neither MULTI_RUNTIME nor
-    RESTARTABLE; it is ATTACH, for the binding (§8).
-  - Most of the protocol is Java (`ugly.Bridge`, reflection); C converts
-    values, maps exceptions and implements `ugly.Foreign`'s natives.
-    Identity is an id from an `IdentityHashMap`, because objects move.
-  - Overloads are resolved by scoring each candidate on how well the
-    arguments convert, the best total winning. A foreign value passed for an
-    interface becomes a dynamic proxy, so a Lua function works as a
-    `Function<Object, Object>`.
-  - Errors from other languages are `ugly.ForeignException` (`type()`,
-    `language()`, `payload()`); one that escapes Java goes on unchanged, and
-    `new ForeignException(payload)` rethrows a foreign value (rule 7).
-  - **Signals belong to whoever installed them first.** The JVM installs
-    SIGSEGV, SIGFPE, SIGILL and SIGBUS handlers it depends on (implicit null
-    and divide checks), and `perl_construct` sets SIGFPE to `SIG_IGN`. So a
-    plugin must keep another runtime's handlers when its interpreter
-    starts: the Perl plugin restores SIGFPE. Found by `pairwise-java-perl5`
-    under `-Xcheck:jni`, which checks the handlers. Rule in `ugly_plugin.h`.
-  - **The JVM writes to stderr**, through its `vfprintf` hook, so its
-    diagnostics can't corrupt a host's stdout (or TAP). `UGLY_JAVA_CHECK`
-    turns on `-Xcheck:jni` and makes a JNI warning fatal once the operation
-    that caused it returns. The tests set it.
-  - The JVM is excluded from the valgrind setup (suite `jvm`): its JIT and
-    GC are beyond what memcheck can judge.
-- **Lua 5.3** (2026-11-25), for HAProxy, whose builds commonly use it.
-  One Lua per process, since every version exports the same `lua_*`
-  symbols: the plugin's Lua is a build option (`-Dlua_version`), and the
-  language is `"lua"` either way. The binding is built for every Lua found,
-  because each loads only into its own host. The code difference was one
-  call (`lua_newuserdatauv`); the whole suite and the 5.3 binding pass
-  unchanged.
-- **Foreign functions are Lua functions** (2026-11-25, found writing
-  README examples). Lua's C library checks for real functions:
-  `string.gsub(s, p, pyfunc)` refused callable userdata. A foreign value
-  that is CALLABLE but not INSTANTIABLE is now pushed as a C closure over
-  its proxy, cached per handle like the proxy, and unwrapped by its
-  upvalue (rule 5). Classes stay userdata, and so does a class reached as
-  a member, which used to become a method closure and hide its members
-  (`datetime.date.today()`).
-- **C# / .NET** (2026-11-26) needed no change to the protocol, and refined
-  the rule about signals.
-  - The CLR, through the official hosting API (nethost, hostfxr), started
-    from `Ugly.runtimeconfig.json`. One per process and one-way, so the
-    plugin is neither MULTI_RUNTIME nor RESTARTABLE; it is ANY_THREAD (the
-    CLR attaches a native thread on its first entry). Its binding is
-    `Ugly.dll` itself (§8).
-  - Most of the plugin is C#. `Ugly.dll` is loaded into the *default* load
-    context (`hdt_load_assembly`, .NET 8 and later), and its
-    `[UnmanagedCallersOnly]` methods are the vtable's entries; C# calls the
-    core back through P/Invoke, on the libugly that `dladdr` finds. The
-    isolated context of `load_assembly_and_get_function_pointer` would give
-    the assemblies loaded later (modules, fixtures) a second copy of the
-    `Ugly` types. The C file only starts the CLR.
-  - A native ref is a `GCHandle`, one per object and counted; its address
-    is also the object's identity.
-  - Keyword arguments are honoured: they bind to parameters by name, as C#'s
-    named arguments do, and optional parameters keep their defaults. Hints
-    name the overload's parameter types; `options.c` checks them from a table
-    per language (Java's names and C#'s for the same three overloads).
-  - **A VM may keep the fault handlers it needs, if it chains.** The CLR
-    installs SIGSEGV, SIGFPE, SIGILL, SIGBUS and SIGTRAP (faults it turns
-    into exceptions) and SIGRTMIN (suspending threads), and calls the
-    previous handler for a fault outside managed code, as the JVM does.
-    Tested in both load orders: 20000 Java NPEs from implicit null checks
-    and C# `NullReferenceException`s, each VM's handlers under the other's.
-    The CLR's SIGINT, SIGQUIT, SIGTERM, SIGPIPE and SIGABRT handlers serve
-    only process-level features (Ctrl-C events, `ProcessExit`, crash dumps),
-    so the plugin puts the host's back once the CLR has started, as `-Xrs`
-    does for the JVM. Test `dotnet-signals`; rule in `ugly_plugin.h`.
-  - Types are found by full name: in loaded assemblies, then in the
-    assembly named by the longest prefix of the name, on the module path or
-    among the framework's, then in any assembly on the module path.
-  - The CLR is kept out of valgrind and helgrind (suite `clr`), like the
-    JVM.
-- **Fork** (2026-11-26): a host may fork after languages started, as
-  HAProxy's master does when it starts its workers, and the child has only
-  the forking thread. Rule 9 in `ugly_plugin.h`.
-  - The core takes its three locks before a fork (`pthread_atfork`), in
-    their usual order, and releases them after it in both processes, so no
-    child inherits one held by a thread that no longer exists. A fork from
-    inside a plugin's `init`, which runs under `langs_lock`, skips that one.
-  - CPython must be told, as `os.fork()` does: the Python plugin's
-    `pthread_atfork` handlers take the GIL and call `PyOS_BeforeFork`, then
-    `PyOS_AfterFork_Parent` or `PyOS_AfterFork_Child` and let the GIL go. An
-    `os.register_at_fork` callback marks `os.fork()` in progress, so Python's
-    own forks aren't bracketed twice. Without this, a child forked while
-    another thread held the GIL deadlocked on its first call into Python:
-    `python-fork` saw 20 out of 20.
-  - HAProxy in master-worker mode, with Python started when the Lua file
-    loads (in the master), is a test (`haproxy-poc-lua-load-4-at-load`).
-    Its master has one thread, so it passed before the fix too; the
-    deadlock needs a second thread, which `python-fork` has.
-  - The JVM and the CLR can't be forked once started (their threads are
-    lost): that's for the host to avoid.
-- **Rule 7, completed** (found by the bindings). When an error returns to
-  the language its payload came from, that language raises the original
-  value or exception object, not a wrapper. A Python exception that crosses
-  Lua is caught in Python as itself (`except Mine as e: e is mine`). A Lua
-  error value that crosses Python comes back `rawequal` to the original.
-- **New core calls for bindings:** `ugly_lang_register()` (plugin header),
-  and `ugly_rt_get()` and `ugly_rt_find()` (public API).
-- **Lua state** (found by the bindings). The Lua plugin keeps its runtime in
-  the registry, not in `LUA_EXTRASPACE`, which belongs to the host when it
-  is attached. It also converts values on the `lua_State` it was called
-  with, which matters when a proxy is called from inside a coroutine.
-- **The mock plugin** (`plugins/mock/`) is a small language written in C,
-  with lenient, Perl-like conversions. It implements every rule of
-  `ugly_plugin.h` and every conformance fixture.
-- **Java evals, through JShell** (2026-12-10): JShell's execution engine
-  is replaceable, so the plugin gives it one that runs each snippet in
-  the plugin's JVM, on the calling thread, and keeps the value and the
-  exception themselves, where JShell's own engines give strings. Java
-  gained `UGLY_CAP_EVAL` with no new dependency (`jdk.jshell` is in the
-  JDK). The code is split into snippets as JShell's prompt splits it, and
-  the last one's value is the result if it is an expression, else null.
-  JShell holds one compilation at a time, so an eval inside a Java eval
-  (through another language) is refused, `NOT_CAPABLE`. ugly-repl's Java
-  lines became Java (until 2026-12-18: Scope). C# would need Roslyn's scripting package and Haskell
-  the GHC API, so they still don't eval.
-- **A call that loses the race with a deletion is a stale handle**
-  (2026-12-10, the review's last open finding): deleting a runtime any
-  thread may enter while another thread had just looked up one of its
-  handles let that thread enter the freed `ugly_rt` (or a runtime made since
-  in its memory, with the old one's value). The core now never frees a
-  runtime's struct but recycles it with a new incarnation, which every
-  handle records and entry checks, before and after counting itself in, so
-  the late call fails with `UGLY_ERR_STALE_HANDLE`. A language's name is
-  kept for the process's life, for the messages a late call may still
-  give. No counter was added to the lookup; calls cost what they did
-  (`tests/bench.c`). Test `rt-race`.
-- **Java packages and .NET namespaces are modules** (2026-12-10): a name
-  that isn't a class (a type) but is a package (a namespace) imports as a
-  `package` (`namespace`) with MEMBERS only, one value per name, whose
-  members are its classes and the packages below it, so every binding
-  reaches `ugly.module("java", "java").util.UUID` as it reaches a Python
-  package's modules. Neither platform can list a package, so a member is
-  found by loading `<package>.<name>`, and what a package lists is what can
-  be known without loading every class: the JDK's exported packages and
-  the class path's for Java, the loaded assemblies' public types for .NET
-  (which loads the assemblies a name could be in before refusing it).
-  ugly-repl had done this itself in Python (`Package`). With it, a class's
-  (a type's) members became its static ones, then its `Class` (`Type`)
-  object's, which only a static member of the same name hides and which
-  aren't listed, as Python's `dir(cls)` leaves out `type`'s `mro`:
-  `String.getName()` and `System.getField("out")`, `Math.FullName`.
-- **A Java object is CALLABLE when it is a function** (2026-12-09): a
-  lambda (its class is hidden), whatever its interface, or an object whose
-  class implements a `@FunctionalInterface` (`Runnable`, `Function`,
-  `Comparator`); calling it calls that interface's method. Any interface
-  with a single abstract method had counted, so `System.out` (a
-  `PrintStream`, `Closeable`) was a function, and calling it closed it;
-  a `File` (`Comparable`) was one too. (C#'s functions are its delegates.)
-- **Globals by name** (2026-12-09, found using ugly-repl): a global
-  namespace's members are its variables (§2), so `ugly.globals(lang)`
-  reads another language's variable without code: `pl.clean` in place of
-  `ugly.eval("perl5", "$clean")`. Two plugins changed: JS's global object
-  reaches its top-level `let` and `const`, and Perl's packages have their
-  variables by sigil. Writing it found that Perl missed a sub perl keeps
-  in its stash as a bare code reference (5.22+, `sub f {}` in `main::`):
-  `invoke` and member reads on a package didn't see it.
-- **What Haskell made explicit** (2026-11-26). Haskell needed no change to
-  the core or the plugin ABI, but it broke four assumptions the contract had
-  made without stating them. Each is now stated where it belongs:
-  - `want` may choose what runs, not only convert what comes back (§1).
-  - A module may need building before it can be imported, and `eval` and
-    `globals` may be absent (§2).
-  - A sequence may be infinite, so its `length` may not return (§2). The
-    core's one call of its own to `length`, in `splice`, now comes after a
-    check for the new trait `UGLY_TRAIT_FIXED_SIZE`, which such a sequence
-    reports (libugly 2.6, test `fixed-size`).
-  - Identity is best effort where the language has none (§3).
 
 ## Order of work
 
