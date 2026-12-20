@@ -8,7 +8,7 @@ Treat the author as a domain expert on language interop. Discuss design tradeoff
 
 ## Where things are
 
-- `doc/contract.md` is the spec. Its "Decisions" and "Clarifications" sections record everything settled. Every rule in it should be a test in `tests/`.
+- `doc/contract.md` is the spec. Its "Decisions" section records what was decided, and each rule is in the section it belongs to (what building each language pinned down is under §10). Every rule in it should be a test in `tests/`.
 - `include/ugly.h` is the public API, and `include/ugly_plugin.h` the plugin contract (the plugin rules plus the core services).
 - `src/` is the core (libugly 2.10.0, plugin ABI 7). Notes: `src/CLAUDE.md`.
 - `plugins/<lang>/` holds the plugins (mock, lua, python, js, perl5, java, dotnet, haskell), each real one with its binding (in `binding/`; .NET's is `Ugly.dll` itself, Haskell's the package `ugly`). Notes: `plugins/CLAUDE.md` and `plugins/<lang>/CLAUDE.md`. Read a plugin's notes before changing it.
@@ -16,7 +16,7 @@ Treat the author as a domain expert on language interop. Discuss design tradeoff
 - `tests/` is the conformance suite (12 groups × 8 plugins), pairwise, the binding tests and the benchmarks; `examples/` are programs run as tests. Notes: `tests/CLAUDE.md`.
 - `doc/languages/<lang>.md` are the user guides, `doc/plugin-guide.md` is for plugin authors, `doc/scripts.md` is the guide to `ugly` scripts (keep it current with `tools/ugly.c`), `doc/benchmarks.md` has the measurements, and `doc/design-essay.md` is in the author's first-person voice. `README.md` is the only README.
 - `Dockerfile` and `docker/` are the image with every language built: its build runs the tests, `meson install`s to `/usr/local` (`--libdir=lib`, keeping the build tree), and runs `docker/check.sh` (the hello programs against the install, with their expected output), so it's the test of the install. `.github/workflows/docker.yml` builds it on every change CI runs on, and publishes it on a release tag. `doc/docker.md` is its guide: keep it current with the image. `doc/install.md` is where `meson install` puts each part and what each language needs: keep it current with the `install_dir`s.
-- `TODO.md` has the next steps, the open work, what's parked (Haskell is frozen: no new features), and what's done. `doc/history.md` has the tags, the releases and how to make one, decisions revised, and the 2026 landscape.
+- `TODO.md` has the next steps, the open work, what's parked, and what's done. `doc/history.md` has the tags, the releases and how to make one, decisions revised, and the 2026 landscape.
 
 ## Rules that are easy to get wrong
 

@@ -48,7 +48,7 @@ Each is a source tarball (`.github/workflows/release.yml`) and, from 2.8.0, a Do
 
 Releasing is outward-facing: only when the author asks.
 
-1. Set the version in `meson.build`, and where the docs quote it: `doc/docker.md` (twice: under "Tags" and in the `FROM` line), the release list above, and `TODO.md`'s "Done" section.
+1. Set the version in `meson.build`, and where the docs quote it: `doc/docker.md` (twice: under "Tags" and in the `FROM` line), the release list above, and a new entry at the top of `TODO.md`'s "Done" section.
 2. If the core changed, set `src/meson.build`'s library version too, with `CLAUDE.md` and `src/CLAUDE.md`, which quote it beside the plugin ABI.
 3. Merge, tag `vX.Y.Z` on master, and push the tag. CI checks the tag against `meson.build`'s version, runs `meson dist` (build and test from the tarball) and publishes. `gh workflow run release.yml` is a dry run.
 4. The same tag builds the Docker image and pushes it to `ghcr.io/patrickleboutillier/ugly` (`.github/workflows/docker.yml`, whose own dry run is `gh workflow run docker.yml`). 2.8.0 was the first, and a package's first push is private until it's made public in its settings.
