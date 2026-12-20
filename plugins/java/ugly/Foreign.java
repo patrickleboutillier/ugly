@@ -49,6 +49,8 @@ public final class Foreign implements Iterable<Object> {
 	}
 
 	final long handle;
+	private int traits = -1;     // the value's traits, once call() asked: they don't change
+	private static final int CALLABLE = 4, INSTANTIABLE = 8;     // UGLY_TRAIT_*
 
 	private Foreign(long handle){
 		this.handle = handle;
@@ -79,10 +81,22 @@ public final class Foreign implements Iterable<Object> {
 		return f;
 	}
 
-	/** Calls it; an {@link Ugly#kw} last gives keyword arguments. */
+	/**
+	 * Calls it; an {@link Ugly#kw} last gives keyword arguments. A class that
+	 * can only be instantiated (a .NET type, a JS class) is constructed, as
+	 * {@link #newInstance} does.
+	 */
 	public Object call(Object... args){
+		if (traits < 0) traits = traits(handle);     // -1 again if it couldn't be asked: asked again next time
+		if ((traits & (CALLABLE | INSTANTIABLE)) == INSTANTIABLE) return newInstance(args);
 		Kw.Split s = new Kw.Split(args);
 		return s.plain() ? Bridge.out(Bridge.OP_CALL, handle, null, args) : callOpts(handle, s.args, s.names(), s.values(), s.hint(), s.context());
+	}
+
+	/** Constructs an instance of a class (ugly_new); an {@link Ugly#kw} last gives keyword arguments. */
+	public Object newInstance(Object... args){
+		Kw.Split s = new Kw.Split(args);
+		return newOpts(handle, s.args == null ? new Object[0] : s.args, s.names(), s.values(), s.hint(), s.context());
 	}
 
 	/** Invokes a method, with the foreign language's receiver rules; an {@link Ugly#kw} last gives keyword arguments. */
@@ -97,7 +111,7 @@ public final class Foreign implements Iterable<Object> {
 	public void set(int index, Object value){ setIndex(handle, index, value); }
 	public int length(){ return length(handle); }
 	public String[] names(){ return names(handle); }
-	public int traits(){ return traits(handle); }
+	public int traits(){ return Math.max(0, traits(handle)); }
 	/** The language it lives in ("python", "lua"...). */
 	public String language(){ return language(handle); }
 	/** What it supports, by name ("elements", "entries"...), in the core's order. */
@@ -239,6 +253,7 @@ public final class Foreign implements Iterable<Object> {
 	static native Object fast(int op, long h, String method, Object[] objs);     // Bridge.out
 	static native Object call(long h, Object[] args);
 	static native Object invoke(long h, String method, Object[] args);
+	static native Object newOpts(long h, Object[] args, String[] names, Object[] values, String hint, String context);
 	static native Object callOpts(long h, Object[] args, String[] names, Object[] values, String hint, String context);
 	static native Object invokeOpts(long h, String method, Object[] args, String[] names, Object[] values,
 		String hint, String context);

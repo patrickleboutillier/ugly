@@ -155,6 +155,9 @@ ok(pylist[1.0] == 10 and pylist[4 / 2] == 21, "proxy[1.0] is proxy[1]")
 -- ugly.tostring: a foreign function's own string (Lua's tostring of it is a Lua function's).
 ok(ugly.tostring(ugly.eval("python", "len")) == "<built-in function len>" and ugly.tostring(42) == "42"
 	and ugly.tostring(c) == tostring(c), "ugly.tostring(f) is Python's str(f): " .. ugly.tostring(ugly.eval("python", "len")))
+local builtins = ugly.module("python", "builtins")
+ok(ugly.tostring(builtins.len) == "<built-in function len>" and ugly.is_proxy(builtins.len) and builtins.len({ 1, 2 }) == 2,
+	"a function read as a member (mod.f) is foreign too, with its own string: " .. ugly.tostring(builtins.len))
 
 -- A long Python error message arrives whole.
 local okl, long = pcall(ugly.eval, "python", "(_ for _ in ()).throw(ValueError('v' * 3000))")

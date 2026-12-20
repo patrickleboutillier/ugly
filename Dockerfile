@@ -23,7 +23,7 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates meson ninja-build gcc g++ libc6-dev pkg-config \
       liblua5.4-dev lua5.4 python3-dev perl libperl-dev \
-      openjdk-21-jdk-headless dotnet-sdk-10.0 ghc haproxy \
+      openjdk-21-jdk-headless dotnet-sdk-10.0 ghc haproxy bash-builtins \
  && rm -rf /var/lib/apt/lists/*
 
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1

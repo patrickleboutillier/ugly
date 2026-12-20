@@ -23,7 +23,7 @@ module Ugly
     -- * Values
   , Value (..), Foreign, ToUgly (..), FromUgly, toValue, fromValue
     -- * Operations on a foreign value
-  , call, call_, invoke, invoke_, get, index, size, members, typeOf, language, traits
+  , call, call_, new, new_, invoke, invoke_, get, index, size, members, typeOf, language, traits
     -- * A foreign keyed collection's entries
   , entry, setEntry, deleteEntry, entryCount, entryKeys
     -- * Iteration and strings
@@ -106,6 +106,14 @@ call f args = foreignCall f args >>= fromValue
 
 call_ :: Foreign -> [Value] -> IO ()
 call_ f args = () <$ foreignCall f args
+
+-- | Constructs an instance of a foreign class, where calling it doesn't (a
+-- Java class, a .NET type, a JS class; calling a Python class constructs).
+new :: FromUgly r => Foreign -> [Value] -> IO r
+new f args = foreignNew f args >>= fromValue
+
+new_ :: Foreign -> [Value] -> IO ()
+new_ f args = () <$ foreignNew f args
 
 -- | Calls its method: in its own language's terms (a Python method, a Lua
 -- function in its table).

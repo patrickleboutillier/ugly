@@ -400,6 +400,13 @@ else:
 
 # A describe that failed once (asked from a thread Lua refuses) isn't remembered as "no traits".
 maker = ugly.eval("lua", "local D = {} ; D.__index = D ; function D.new(x) return setmetatable({ x = x }, D) end ; return D")
+
+# ugly.rethrow of a foreign value: an ugly.Error with every attribute.
+try:
+    ugly.rethrow(maker)
+except ugly.Error as e:
+    ok((e.type, e.message, e.language) == ("ForeignError", "rethrown foreign exception", "python") and e.payload is maker,
+       f"ugly.rethrow(foreign): type, message, language and payload: {vars(e)}")
 refused = []
 def from_another_thread():
     try:

@@ -1287,8 +1287,14 @@ XS(xs_proxy_traits){
 	ugly_ctx *ctx = xs_ctx(aTHX) ;
 	uint32_t traits = 0 ;
 	ugly_val tn ;
-	if ((items >= 1)&&IS_PROXY(ST(0))&&(ugly_describe(ctx, PROXY_HANDLE(ST(0)), &traits, &tn) == UGLY_OK)){
-		ugly_val_release(ctx, &tn) ;
+	if ((items >= 1)&&IS_PROXY(ST(0))){
+		ugly_status st = ugly_describe(ctx, PROXY_HANDLE(ST(0)), &traits, &tn) ;
+		if (st == UGLY_OK){
+			ugly_val_release(ctx, &tn) ;
+		}
+		else if (st == UGLY_ERR_INTERRUPTED){
+			ugly_interrupt(ctx) ;     /* not ours to take: the call this was asked for gets it */
+		}
 	}
 	ST(0) = sv_2mortal(newSVuv(traits)) ;
 	XSRETURN(1) ;

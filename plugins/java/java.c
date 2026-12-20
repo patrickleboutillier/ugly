@@ -786,6 +786,35 @@ static jobject JNICALL n_call_kw(JNIEnv *env, jclass cls, jlong h, jobjectArray 
 }
 
 
+/* Foreign.newInstance: ugly_new, with or without options. */
+static jobject JNICALL n_new_kw(JNIEnv *env, jclass cls, jlong h, jobjectArray args, jobjectArray names,
+	jobjectArray values, jstring hint, jstring context){
+
+	(void)cls ;
+	ugly_ctx *ctx = native_ctx(env) ;
+	size_t n ;
+	ugly_val *a = (ctx != NULL ? native_args(env, ctx, args, &n) : NULL) ;
+	if (a == NULL){
+		return NULL ;
+	}
+	ugly_opts o ;
+	ugly_kwarg *kw ;
+	if (native_kw(env, ctx, names, values, &o, &kw) != 0){
+		free_args(ctx, a, n) ;
+		return NULL ;
+	}
+	ugly_handle made = UGLY_NO_HANDLE ;
+	ugly_status st = native_opts(env, ctx, hint, context, &o) ;
+	if (st == UGLY_OK){
+		st = ugly_new_opts(ctx, (ugly_handle)h, a, n, &o, &made) ;
+	}
+	free_args(ctx, a, n) ;
+	free_native_kw(ctx, &o, kw) ;
+	ugly_val out = (st == UGLY_OK ? ugly_hval(made) : ugly_null()) ;
+	return native_result(env, ctx, st, &out) ;
+}
+
+
 static jobject JNICALL n_invoke_kw(JNIEnv *env, jclass cls, jlong h, jstring method, jobjectArray args,
 	jobjectArray names, jobjectArray values, jstring hint, jstring context){
 
@@ -934,10 +963,14 @@ static jint JNICALL n_traits(JNIEnv *env, jclass cls, jlong h){
 	ugly_ctx *ctx = native_ctx(env) ;
 	uint32_t traits = 0 ;
 	ugly_val tn ;
-	if ((ctx != NULL)&&(ugly_describe(ctx, (ugly_handle)h, &traits, &tn) == UGLY_OK)){
+	ugly_status st = (ctx != NULL ? ugly_describe(ctx, (ugly_handle)h, &traits, &tn) : UGLY_ERR_USAGE) ;
+	if (st == UGLY_OK){
 		ugly_val_release(ctx, &tn) ;
 	}
-	return (jint)traits ;
+	else if (st == UGLY_ERR_INTERRUPTED){
+		ugly_interrupt(ctx) ;     /* not ours to take: the call this was asked for gets it (Foreign.call asks first) */
+	}
+	return (st == UGLY_OK ? (jint)traits : -1) ;
 }
 
 
@@ -1137,6 +1170,8 @@ static JNINativeMethod natives[] = {
 	{ "invoke", "(JLjava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;", (void *)n_invoke },
 	{ "callOpts", "(J[Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)"
 		"Ljava/lang/Object;", (void *)n_call_kw },
+	{ "newOpts", "(J[Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)"
+		"Ljava/lang/Object;", (void *)n_new_kw },
 	{ "invokeOpts", "(JLjava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/Object;Ljava/lang/String;"
 		"Ljava/lang/String;)Ljava/lang/Object;", (void *)n_invoke_kw },
 	{ "get", "(JLjava/lang/String;)Ljava/lang/Object;", (void *)n_get },

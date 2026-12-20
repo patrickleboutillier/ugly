@@ -47,6 +47,7 @@ ghc -dynamic -threaded -package-db /usr/local/lib/x86_64-linux-gnu/ugly/haskell/
 | `eval lang code` | code evaluated in a language that can (`UGLY_CAP_EVAL`) |
 | `globals lang` | a language's global namespace, its variables as members, as a `Foreign`: `globals "lua" >>= \g -> get g "x"` |
 | `call f args`, `invoke f "m" args` | call a foreign value; invoke its method with its language's receiver rules |
+| `new cls args` | construct an instance of a foreign class (`new_` drops it) |
 | `call_`, `invoke_`, `callValue_` | the same, dropping the result (a call made for its effect) |
 | `get f "x"`, `index f i`, `size f`, `members f`, `typeOf f` | members; elements, 0-based; their count; member names; its type's name |
 | `language f`, `traits f` | the language it lives in (`"python"`), and what it supports by name (`["members", "iterable", "entries"]`) |
@@ -352,13 +353,12 @@ changes with every GHC.
 
 ## Pitfalls
 
-- **No `new` for a foreign class**: the binding calls and invokes, so a
-  class that is only instantiable (a .NET type, a JS `class`) can't be
-  constructed from Haskell.
+- **A foreign class is constructed with `new`**, not `call`, unless its
+  language lets a class be called (Python): `call` on a .NET type or a JS
+  `class` is that language's error.
 - **An infinite list's length doesn't return**, as in Haskell: `len(xs)`
   or `list(xs)` in Python force the whole list, memory grows, and the RTS
-  ends the process when it runs out. So does its `show` (`str(xs)`), and `xs.append(x)`: Python asks for the
-  length before the splice that would be refused. Read
+  ends the process when it runs out. So does its `show` (`str(xs)`). Read
   part of it instead: `itertools.islice(xs, 10)`, a `for` loop that stops,
   `xs[1000]`. GHC's `-M` doesn't help: an embedded RTS can't deliver heap
   overflow to a main thread it doesn't have.

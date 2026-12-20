@@ -199,27 +199,6 @@ All additive: none of it breaks existing plugins (contract, "Scope").
   SIGCONT, SIGWINCH...) at that point. Test it, and decide whether the
   plugin should do anything (it can't take them back without breaking
   `Process`).
-- [ ] **Where the bindings and the guides disagreed** (found by the
-  2026-12-18 review of the docs; the guides now say what the code does,
-  and each is the binding's to fix or to keep):
-  - Calling a class that is only instantiable constructs it from Python
-    and Lua (contract §11), but not from JS without `new`, nor from Perl
-    (`$cls->(@args)` on a Java or JS class dies; only a class bound by
-    `use Ugly` has `new`). Java's and Haskell's bindings have no `new`
-    at all.
-  - `tools/ugly.c`'s JS `print` doesn't flush, so on a pipe its output
-    comes after what another language printed when called from the same
-    block. And `ugly <directory>` exits 0, silently.
-  - Python's `ugly.rethrow(e)` raises an `ugly.Error` with only `.payload`
-    set while in Python.
-  - Lua's `ugly.tostring` and `ugly.is_proxy` take a foreign function read
-    as a member (`mod.f`, a method closure) for a plain Lua function.
-  - Python's `xs.append(x)` asks a foreign sequence's length before the
-    splice, so it never returns on an infinite Haskell list.
-  - A C# method that recurses on its own overflows the stack and ends
-    the process: the plugin only checks on entry.
-  - The Docker image has no `bash-builtins`, so its build doesn't run
-    `bash-builtin`.
 - [ ] **A Perl string of characters 128 to 255 held as bytes** (`chr 233`)
   crosses as bytes, not text (the plugin's rule for what isn't UTF-8),
   which surprises in a script; `doc/scripts.md` says so.
@@ -321,6 +300,16 @@ of [doc/history.md](doc/history.md); the rules that came out of this work
 are in the contract and in the notes beside the code, and the detail of
 each fix is in its pull request.
 
+- **Since 2.13.0**
+  - **What the 2026-12-18 docs review found, fixed** (2026-12-20): every
+    binding constructs a foreign class (contract §11: `$cls->new` and
+    `$cls->()` in Perl, `Foreign.newInstance` and `call` in Java,
+    `Ugly.new` in Haskell); Python's `ugly.rethrow` sets every attribute,
+    and `append` on an infinite list is refused, not hung; Lua's
+    `ugly.tostring` and `ugly.is_proxy` know `mod.f`; `ugly`'s JS `print`
+    flushes, and a directory as the script is an error; the image has
+    `bash-builtins`. A C# method recursing on its own still overflows
+    the stack: the plugin sees only entries (`doc/languages/dotnet.md`).
 - **2.13.0** (2026-12-18)
   - **Interrupting a call, with the blocking model** (contract §6,
     decisions 27 to 34; libugly 2.10.0, plugin ABI 7): the core and the

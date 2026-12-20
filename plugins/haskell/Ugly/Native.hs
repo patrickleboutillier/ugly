@@ -23,7 +23,7 @@ module Ugly.Native
     -- calling out
   , c_enter, c_leave, c_current_rt, c_ctx, c_outside, c_drain, c_val_size, c_val_at, c_set_string, c_set_bytes
   , c_ugly_dup, c_ugly_release, c_ugly_val_release
-  , c_ugly_call, c_ugly_invoke, c_ugly_get_member, c_ugly_get_index, c_ugly_length, c_ugly_member_names
+  , c_ugly_call, c_ugly_new, c_ugly_invoke, c_ugly_get_member, c_ugly_get_index, c_ugly_length, c_ugly_member_names
   , c_ugly_describe, c_ugly_iter, c_ugly_next, c_ugly_to_string
   , c_ugly_handle_rt, c_ugly_rt_lang, c_ugly_lang_name, c_ugly_trait_name
   , c_get_entry, c_set_entry, c_delete_entry, c_ugly_entry_count, c_ugly_entry_keys
@@ -141,6 +141,8 @@ foreign import ccall safe "ugly_release" c_ugly_release :: Ptr Ctx -> Handle -> 
 foreign import ccall safe "ugly_val_release" c_ugly_val_release :: Ptr Ctx -> Ptr Val -> IO ()
 foreign import ccall safe "ugly_call"
   c_ugly_call :: Ptr Ctx -> Handle -> Ptr Val -> CSize -> Kind -> Ptr Val -> IO Status
+foreign import ccall safe "ugly_new"
+  c_ugly_new :: Ptr Ctx -> Handle -> Ptr Val -> CSize -> Ptr Handle -> IO Status
 foreign import ccall safe "ugly_invoke"
   c_ugly_invoke :: Ptr Ctx -> Handle -> CString -> Ptr Val -> CSize -> Kind -> Ptr Val -> IO Status
 foreign import ccall safe "ugly_get_member"

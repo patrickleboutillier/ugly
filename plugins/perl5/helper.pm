@@ -14,7 +14,14 @@ package Ugly::Proxy ;
 my %code ;
 
 use overload
-	'&{}' => sub { my $s = shift ; $code{$$s} //= do { my $held = Ugly::Core::_held($s) ; sub { Ugly::Core::_call($held, @_) } } },
+	'&{}' => sub {
+		my $s = shift ;
+		$code{$$s} //= do {
+			my $held = Ugly::Core::_held($s) ;
+			# A class that can only be instantiated (a Java or JS class) constructs when called: 12 is CALLABLE | INSTANTIABLE.
+			(Ugly::Core::_traits($s) & 12) == 8 ? sub { Ugly::Core::_new($held, @_) } : sub { Ugly::Core::_call($held, @_) }
+		}
+	},
 	'@{}' => sub { my @a ; tie @a, 'Ugly::Proxy::Array', $_[0] ; \@a },
 	'%{}' => sub { my %h ; tie %h, 'Ugly::Proxy::Hash', $_[0] ; \%h },
 	'==' => sub { Ugly::Core::_same($_[0], $_[1]) },
@@ -36,7 +43,15 @@ use overload
 # Every other method is the foreign value's (AUTOLOAD), so this package has as
 # few subs of its own as it can: the functions behind it are in Ugly::Core.
 our $AUTOLOAD ;
-sub AUTOLOAD { my $s = shift ; (my $m = $AUTOLOAD) =~ s/.*:// ; Ugly::Core::_invoke($s, $m, @_) }
+sub AUTOLOAD {
+	my $s = shift ;
+	(my $m = $AUTOLOAD) =~ s/.*:// ;
+	# $cls->new(...) constructs a class that has no member of that name (a
+	# Java, JS or Python class; a Lua class's new is its own), as a package
+	# bound by "use Ugly" does. 8: UGLY_TRAIT_INSTANTIABLE.
+	return Ugly::Core::_new($s, @_) if $m eq 'new' && (Ugly::Core::_traits($s) & 8) && ! Ugly::Core::_has($s, 'new') ;
+	Ugly::Core::_invoke($s, $m, @_)
+}
 # A sub for a member that exists (Carp asks every argument for CARP_TRACE).
 sub can {
 	my ($s, $m) = @_ ;

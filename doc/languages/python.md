@@ -42,7 +42,7 @@ list(squares)                                       # [1, 4, 9]
 | `ugly.Method` | the type of `p.m`, a method bound to its foreign value (`__self__`, `__name__`) |
 | `ugly.language(p)`, `ugly.traits(p)` | a foreign value's language (`"lua"`), and what it supports as a frozenset (`{"elements", "entries", "members"}`); `TypeError` for a Python value |
 | `ugly.Error` | an error from another language: `.type`, `.message`, `.language`, `.payload` |
-| `ugly.rethrow(e)` | raises a foreign exception object again, keeping its identity (the `ugly.Error` it raises carries only `.payload` while in Python) |
+| `ugly.rethrow(e)` | raises a foreign exception object again, keeping its identity (in Python it is an `ugly.Error` of type `ForeignError`, with the object as `.payload`) |
 
 The binding attaches to the running interpreter at import, and tears down
 at exit (`atexit`), whichever thread imported it first.

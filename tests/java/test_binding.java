@@ -13,7 +13,7 @@ import ugly.Ugly;
  * when UGLY tears down at JVM exit.
  */
 public class test_binding {
-	static final int PLAN = 73;
+	static final int PLAN = 76;
 	static int count = 0;
 
 	static void ok(boolean cond, String what){
@@ -297,6 +297,13 @@ public class test_binding {
 		check("js", () -> {
 			Foreign a = (Foreign)Ugly.eval("js", "[1, 2, 3].map(x => x * 2)");
 			ok(a.length() == 3 && Long.valueOf(4).equals(a.get(1)), "a JavaScript array: length and elements");
+			// A class that can only be instantiated: newInstance, and call constructs it too.
+			Foreign P = (Foreign)Ugly.eval("js", "(class P { constructor(x) { this.x = x } })");
+			ok(Long.valueOf(4).equals(((Foreign)P.newInstance(4L)).get("x")), "newInstance constructs a JS class");
+			ok(Long.valueOf(5).equals(((Foreign)P.call(5L)).get("x")), "  ... and so does call, as it isn't callable");
+			Foreign Fraction = (Foreign)((Foreign)Ugly.module("python", "fractions")).get("Fraction");
+			ok("1/2".equals(Fraction.newInstance(1L, 2L).toString()) && "1/4".equals(Fraction.call(1L, 4L).toString()),
+				"a Python class: newInstance, and call as in Python");
 		});
 
 		// Entries (contract §2): a foreign keyed collection by key, and as a java.util.Map.
