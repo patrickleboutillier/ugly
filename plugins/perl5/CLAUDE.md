@@ -28,3 +28,4 @@ Notes for Claude Code, loaded when working in this directory. Shared rules: `plu
 - Call `PERL_SYS_INIT3` once per process, only if `PL_curinterp` is NULL. **Never** call `PERL_SYS_TERM`: after it, perl can't start again in the same process (`perl_alloc` exits with EBADF).
 - Delete a runtime with `perl_destruct`/`perl_free` under its context.
 - `call_sv` mortalizes its arguments. Whatever wraps an RV must own exactly one reference (v1's `wrap` took two, so objects were never DESTROYed).
+- A class proxy that is held, not bound to a package: `Ugly::Proxy::AUTOLOAD` makes `$cls->new(...)` `_new` when the value is INSTANTIABLE and has no member `new` (a Lua class's `new` is its own), and the `&{}` code ref is `_new` for a class that is INSTANTIABLE and not CALLABLE (decided when the ref is first made: a value's traits don't change).

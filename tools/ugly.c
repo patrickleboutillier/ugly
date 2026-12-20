@@ -323,6 +323,7 @@ static ugly_status js_print(ugly_ctx *ctx, void *data, const ugly_val *args, siz
 		}
 	}
 	putchar('\n') ;
+	fflush(stdout) ;     /* as the other languages' prints do: a call out from this block may print next */
 	*out = ugly_null() ;
 	return UGLY_OK ;
 }
@@ -541,6 +542,10 @@ int main(int argc, char **argv){
 	}
 	size_t size ;
 	char *text = slurp(f, &size) ;
+	if (ferror(f)){     /* a directory opens, and fails at the first read */
+		fprintf(stderr, "ugly: %s: %s\n", script, strerror(errno)) ;
+		return 2 ;
+	}
 	if (f != stdin){
 		fclose(f) ;
 	}

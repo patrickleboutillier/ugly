@@ -192,13 +192,11 @@ Ctrl-C ends the process, as it does any program.
 ## What each language is given
 
 - **Python**: `ugly` is imported, and output isn't buffered, so what the
-  languages print comes out in the script's order (but see JS's `print`).
+  languages print comes out in the script's order.
 - **Lua**: `ugly` is `require "ugly"`.
 - **JS**: `ugly` is the module, and `print(...)` and `console.log(...)`
   exist: QuickJS embedded has neither. A block is a script, not a module:
-  no top-level `import` statement (`import()` works) or `await`. On a pipe
-  or a file, what `print` writes comes out at the end of its block: after
-  what another language printed when called from that block.
+  no top-level `import` statement (`import()` works) or `await`.
 - **Perl**: `$|` is set, so output isn't buffered. Nothing else: no
   `strict`, no `utf8`, as `perl -e` starts.
 

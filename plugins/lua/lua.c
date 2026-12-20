@@ -1536,6 +1536,32 @@ static int proxy_eq(lua_State *L){
 /* tostring(p): the value as its language makes it a string (ugly_to_string); where it has none, ugly.proxy(<handle>). */
 /* A foreign value's own string (ugly_to_string), pushed. */
 static int foreign_string(lua_State *L, proxy *p) ;
+static int proxy_method(lua_State *L) ;
+
+/*
+ * A foreign function read as a member (obj.name: a proxy_method closure
+ * over its owner and its name, so that calling it invokes) is no proxy of
+ * its own. The member itself, as a handle the caller owns, or 0.
+ */
+static int method_member(lua_State *L, int idx, ugly_handle *h){
+	if (lua_tocfunction(L, idx) != proxy_method){
+		return 0 ;
+	}
+	lua_getupvalue(L, idx, 1) ;
+	lua_getupvalue(L, idx, 2) ;
+	proxy *owner = lua_touserdata(L, -2) ;
+	const char *name = lua_tostring(L, -1) ;
+	ugly_ctx *ctx = need_ctx(L) ;
+	ugly_val out = ugly_null() ;
+	ugly_status st = ugly_get_member(ctx, owner->h, name, UGLY_ANY, &out) ;
+	lua_pop(L, 2) ;
+	if ((st != UGLY_OK)||(out.kind != UGLY_HANDLE)){
+		ugly_val_release(ctx, &out) ;
+		return 0 ;
+	}
+	*h = out.as.h ;
+	return 1 ;
+}
 
 static int proxy_tostring(lua_State *L){
 	return foreign_string(L, luaL_checkudata(L, 1, PROXY_MT)) ;
@@ -1552,6 +1578,15 @@ static int api_tostring(lua_State *L){
 	proxy *p = to_proxy(L, 1) ;
 	if (p != NULL){
 		return foreign_string(L, p) ;
+	}
+	ugly_handle member ;
+	if (method_member(L, 1, &member)){
+		/* A function read as a member (mod.f): the member's own string. The box releases it if that throws. */
+		proxy *m = lua_newuserdatauv(L, sizeof(proxy), 1) ;
+		m->h = member ;
+		m->traits = 0 ;
+		luaL_setmetatable(L, PROXY_MT) ;
+		return foreign_string(L, m) ;
 	}
 	luaL_tolstring(L, 1, NULL) ;
 	return 1 ;
@@ -1939,7 +1974,7 @@ static int api_is_error(lua_State *L){
 
 /* ugly.is_proxy(x): whether x is a value from another language. */
 static int api_is_proxy(lua_State *L){
-	lua_pushboolean(L, to_proxy(L, 1) != NULL) ;
+	lua_pushboolean(L, (to_proxy(L, 1) != NULL)||(lua_tocfunction(L, 1) == proxy_method)) ;     /* mod.f is foreign too */
 	return 1 ;
 }
 

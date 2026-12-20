@@ -73,6 +73,12 @@ with tempfile.TemporaryDirectory() as d:
     check("the script on standard input",
           subprocess.run([ugly], input="lua> print(#args)\n", capture_output=True, text=True), 0, "0\n")
     check("no such file", run(os.path.join(d, "none")), 2, "", ["No such file"])
+    check("a directory", run(d), 2, "", ["Is a directory"])
+    p = script("py>\ndef say(x): print(x)\n\njs>\nprint('1 js') ; py.say('2 py') ; lua.print('3 lua') ; print('4 js') ;\n\nlua> local unused\n")
+    check("JS's print on a pipe: in order with what its block's calls print",
+          run(p), 0, "1 js\n2 py\n3 lua\n4 js\n")
+    p = script("py>\nprimes = ugly.module('haskell', 'Primes').primes\ntry:\n    primes.append(1)\nexcept ugly.Error as e:\n    print('refused')\n")
+    check("append on an infinite Haskell list: refused, its length never asked", run(p), 0, "refused\n")
     p = script("# nothing but comments\n\n")
     check("no block: nothing happens", run(p), 0, "")
 

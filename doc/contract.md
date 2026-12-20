@@ -1270,10 +1270,17 @@ ugly_status ugly_new_opts(ctx, cls, args, nargs, opts, out) ;
 | Lua, JS | refused | refused | refused |
 | mock | appended as pairs, like Perl | refused | refused |
 
-Calling a proxy of a class that can be instantiated but not called (a Perl
-package, a Lua or Java class) constructs it, as calling a class does in
-Python: `KwBox(value=5)` from Python, `KwBox(ugly.kw{ value = 5 })` from Lua,
-`new KwBox(...)` in JS. A class
+**Every binding constructs a foreign class, in its own language's idiom**
+(2026-12-20). With the language's `new` where it has one: `new KwBox(...)`
+in JS, `$cls->new(...)` in Perl (a class's own member named `new` comes
+first), `cls.newInstance(...)` in Java, `cls.New(...)` in C#, and
+`Ugly.new cls [...]` in Haskell. And calling a proxy of a class that can be
+instantiated but not called (a Perl package, a Lua or Java class)
+constructs it, as calling a class does in Python: `KwBox(value=5)` from
+Python, `KwBox(ugly.kw{ value = 5 })` from Lua, `$cls->(...)` in Perl,
+`cls.call(...)` in Java, `cls.Call(...)` in C#. Not in JS, whose own
+classes refuse a call without `new`, nor in Haskell, where asking a
+value's traits at every call would cost a crossing: `new` says it. A class
 reached as a member stays the class in every binding, so its own members
 and constructor stay reachable.
 

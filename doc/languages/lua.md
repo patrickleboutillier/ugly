@@ -87,10 +87,9 @@ identity).
   `str()`, Java's `toString()`), or `ugly.proxy(...)` for a value it has
   none for (a core list). A foreign function is a real Lua function, so
   `tostring` of it is Lua's (`function: 0x...`): `ugly.tostring(f)` gives
-  its own language's string, and is `tostring` for everything else. That
-  is for a function you hold as a value (a result, an `ugly.eval`); one
-  read as a member (`mod.f`) is a method closure bound to its owner, which
-  `ugly.tostring` and `ugly.is_proxy` see as a plain Lua function.
+  its own language's string, and is `tostring` for everything else.
+  One read as a member (`mod.f`) is foreign too: `ugly.is_proxy` says so,
+  and `ugly.tostring` gives the member's string.
 - `p[1.0]` is `p[1]`, as in a Lua table: a float with an integer's value
   is that index.
 

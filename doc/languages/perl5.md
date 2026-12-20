@@ -86,12 +86,11 @@ method of any name, those included.
 - `"$p"` is the foreign language's string for it (Python's `str()`, Java's
   `toString()`...), or `Ugly::Proxy(<handle>)` if it has none.
 - `Ugly::iter($p)` iterates it (see [Iteration](#iteration)).
-- A class bound by `use Ugly` is a package with `new`, and that is how
-  Perl constructs one. A class proxy you hold (from `Ugly::module`, or a
-  member) is called with `$cls->(@args)`, which constructs only where the
-  class's language lets a class be called (Python); a Java or JS class
-  must be bound to a package. `$cls->new` would invoke a method named
-  `new`.
+- A class bound by `use Ugly` is a package with `new`. A class proxy you
+  hold (from `Ugly::module`, or a member) constructs the same way,
+  `$cls->new(@args)`, unless the class has a member named `new` of its own
+  (a Lua class), which is then invoked. Calling one that can only be
+  instantiated (a Java or JS class) constructs it too: `$cls->(@args)`.
 
 ## Perl values elsewhere
 

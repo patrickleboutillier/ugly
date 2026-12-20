@@ -51,7 +51,7 @@ Java has no operator overloading, so it's all methods:
 
 | `Foreign` | |
 |---|---|
-| `call(args...)`, `invoke("m", args...)` | call it; invoke a method with the foreign language's receiver rules |
+| `call(args...)`, `newInstance(args...)`, `invoke("m", args...)` | call it (a class that can only be instantiated constructs); instantiate it; invoke a method with the foreign language's receiver rules |
 | `get("x")`, `set("x", v)` | members |
 | `get(i)`, `set(i, v)`, `length()` | elements, 0-based |
 | `names()`, `traits()`, `traitNames()`, `language()` | member names; `UGLY_TRAIT_*` bits; the traits by name; its language |
@@ -254,9 +254,6 @@ ugly.configure("java", classpath=["lib/a.jar"], options=["-Xmx64m"])
 
 ## Pitfalls
 
-- **No `new` from Java.** `call` constructs a class that is callable (a
-  Python class), but the binding can't instantiate one that is only
-  instantiable (a .NET type, a JS `class`): `call` on it fails.
 - **One JVM per process, for good.** The JVM can't be created twice, or
   again after `DestroyJavaVM`. Its class path and options are fixed when it
   starts, so configure them first; configuring later raises an error.

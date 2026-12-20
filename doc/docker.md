@@ -13,8 +13,8 @@ docker run --rm -it ghcr.io/patrickleboutillier/ugly    # a shell in /opt/ugly
 ## What's in it
 
 Ubuntu 24.04, with UGLY built from source, its test suite run while the
-image was built (all but the two tests that need Lua 5.3 and the bash
-builtin's: neither Lua 5.3 nor bash's builtin headers are there), and installed in `/usr/local`.
+image was built (all but the two tests that need Lua 5.3, which isn't
+there), and installed in `/usr/local`.
 
 | Language | Version | Run with |
 |---|---|---|

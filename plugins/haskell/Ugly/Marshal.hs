@@ -20,7 +20,7 @@ module Ugly.Marshal
     -- * Entry points
   , guarded, startWaker, failWith, put, setText, readArg, exceptionValue, rethrowValue
     -- * Calling out
-  , foreignCall, foreignInvoke, foreignGet, foreignIndex, foreignLength, foreignNames, foreignType
+  , foreignCall, foreignNew, foreignInvoke, foreignGet, foreignIndex, foreignLength, foreignNames, foreignType
   , foreignTraits, foreignTraitNames, foreignLanguage, foreignIter, foreignNext, foreignList, foreignString
   , foreignEntry, foreignSetEntry, foreignDeleteEntry, foreignEntryCount, foreignEntryKeys
   , throwConv
@@ -622,6 +622,15 @@ foreignCall :: Foreign -> [Value] -> IO Value
 foreignCall f args = bound $ do
   ctx <- currentCtx
   withArgs ctx args $ \argv n -> operation f $ \c h out -> c_ugly_call c h argv n kAny out
+
+-- | An instance of a foreign class (ugly_new).
+foreignNew :: Foreign -> [Value] -> IO Value
+foreignNew f args = bound $ do
+  ctx <- currentCtx
+  withArgs ctx args $ \argv n -> operation f $ \c h out -> alloca $ \hp -> do
+    st <- c_ugly_new c h argv n hp
+    when (st == ok) (peek hp >>= c_set_handle out)
+    return st
 
 foreignInvoke :: Foreign -> String -> [Value] -> IO Value
 foreignInvoke f name args = bound $ do

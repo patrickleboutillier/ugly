@@ -176,6 +176,10 @@ main = do
 
     if "lua" `notElem` langs then skip tap "lua isn't built" else do
       str <- Ugly.module_ "lua" "string"
+      cls <- Ugly.eval "lua" "local C = {} ; C.__index = C ; function C.new(x) return setmetatable({ x = x * 2 }, C) end ; return C"
+      made <- Ugly.new cls [4]
+      x <- Ugly.get made "x"
+      ok tap (x == (8 :: Int)) "Ugly.new: an instance of a Lua class"
       u <- Ugly.invoke str "upper" ["abc"]
       ok tap (u == ("ABC" :: String)) "string.upper \"abc\": a Lua module from Haskell, on this thread"
       rep <- Ugly.invoke str "rep" ["ab", 3]

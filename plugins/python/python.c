@@ -882,6 +882,9 @@ static int proxy_traits(ugly_ctx *ctx, proxy *p){
 		ugly_status st = OUT(ugly_describe(ctx, p->h, &t, &tn)) ;
 		ugly_val_release(ctx, &tn) ;
 		if (st != UGLY_OK){
+			if (st == UGLY_ERR_INTERRUPTED){
+				ugly_interrupt(ctx) ;     /* not ours to take: the operation this was asked for gets it */
+			}
 			return 0 ;
 		}
 		p->traits = (int)t ;
@@ -1448,6 +1451,13 @@ static PyObject *list_method(PyObject *bound, PyObject *args){
 	proxy *p = (proxy *)PyTuple_GET_ITEM(bound, 0) ;
 	const char *name = PyUnicode_AsUTF8(PyTuple_GET_ITEM(bound, 1)) ;
 	Py_ssize_t n ;
+	/*
+	 * A sequence of fixed size takes none of these, and its length may
+	 * not return (an infinite list): the core's refusal, without asking.
+	 */
+	if ((proxy_traits(ctx, p) & UGLY_TRAIT_FIXED_SIZE)&&(seq_splice(ctx, p, 0, 0, NULL) < 0)){
+		return NULL ;
+	}
 	if (strcmp(name, "append") == 0){
 		PyObject *x ;
 		if ((! PyArg_ParseTuple(args, "O:append", &x))||((n = seq_length(ctx, p)) < 0)){
@@ -1892,6 +1902,13 @@ static PyObject *mod_rethrow(PyObject *mod, PyObject *e){
 		return NULL ;
 	}
 	PyObject_SetAttrString(exc, "payload", e) ;
+
+	/* What an ugly.Error always has, as Java's and C#'s rethrown ones say it. */
+	PyObject *s ;
+	s = PyUnicode_FromString("ForeignError") ; PyObject_SetAttrString(exc, "type", s) ; Py_XDECREF(s) ;
+	s = PyUnicode_FromString("rethrown foreign exception") ; PyObject_SetAttrString(exc, "message", s) ; Py_XDECREF(s) ;
+	s = PyUnicode_FromString("python") ; PyObject_SetAttrString(exc, "language", s) ; Py_XDECREF(s) ;
+	PyErr_Clear() ;
 	PyErr_SetObject(ErrorType, exc) ;
 	Py_DECREF(exc) ;
 	return NULL ;

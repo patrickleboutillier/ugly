@@ -373,5 +373,16 @@ else { skip_test("a JS error and a pending job", "js") }
 	ok($f->(1, 2) == 2, "  ... and calls still work") ;
 }
 
+# A class proxy that is held, not bound to a package: new constructs, and so does calling one that can't be called.
+{
+	my $P = Ugly::eval('js', '(class P { constructor(x) { this.x = x } })') ;
+	ok($P->new(4)->{x} == 4, "\$cls->new(...) constructs a JS class") ;
+	ok($P->(5)->{x} == 5, "\$cls->(...) constructs a class that can only be instantiated") ;
+	my $L = Ugly::eval('lua', 'local C = {} ; C.__index = C ; function C.new(x) return setmetatable({ x = x * 2 }, C) end ; return C') ;
+	ok($L->new(4)->{x} == 8, "\$cls->new(...) on a Lua class is its own new") ;
+	my $F = Ugly::module('python', 'fractions')->{Fraction} ;
+	ok($F->new(1, 2) . '' eq '1/2' && $F->(1, 4) . '' eq '1/4', "a Python class: new constructs, and calling it does as in Python") ;
+}
+
 print "1..$count\n" ;
 exit($failures ? 1 : 0) ;
