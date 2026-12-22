@@ -1,8 +1,8 @@
 /*
- * ugly: a bash loadable builtin that calls into any UGLY language.
+ * ug: a bash loadable builtin that calls into any UGLY language.
  *
- *     enable -f ./ugly.so ugly
- *     ugly [-v VAR | -a ARRAY | -A ASSOC] [-m MODULE] [-lnL] LANG CODE [ARG...]
+ *     enable -f ./ug.so ug
+ *     ug [-v VAR | -a ARRAY | -A ASSOC] [-m MODULE] [-lnL] LANG CODE [ARG...]
  *
  * CODE is evaluated in LANG (py, lua, js, pl, java, cs; or a plugin's own
  * name). With ARGs, or with -l (stdin's lines, after the ARGs), its value is
@@ -420,7 +420,7 @@ static void say(const char *fmt, ...){
 	if (! interactive_shell){
 		fprintf(stderr, "line %d: ", line) ;
 	}
-	fprintf(stderr, "ugly: ") ;
+	fprintf(stderr, "ug: ") ;
 	va_start(ap, fmt) ;
 	vfprintf(stderr, fmt, ap) ;
 	va_end(ap) ;
@@ -984,7 +984,7 @@ static int run_builtin(WORD_LIST *list, struct frame *frame){
 		ugly_val fn = out ;
 		char what[64] ;
 		if (! callable(&fn, what, sizeof(what))){
-			/* What made it a call, since the code alone may look fine: `ugly py 'bash.a'` is a value. */
+			/* What made it a call, since the code alone may look fine: `ug py 'bash.a'` is a value. */
 			const char *parts[3] ;
 			int np = 0 ;
 			if (rest != NULL){
@@ -1001,7 +1001,7 @@ static int run_builtin(WORD_LIST *list, struct frame *frame){
 				snprintf(why + strlen(why), sizeof(why) - strlen(why), "%s%s",
 					(j == 0) ? "" : (j == np - 1) ? " and " : ", ", parts[j]) ;
 			}
-			say("%s is %s, not something to call: with %s, ugly calls CODE's value; "
+			say("%s is %s, not something to call: with %s, ug calls CODE's value; "
 				"leave %s out to get the value itself", code, what, why,
 				((np > 1)||(rest != NULL)) ? "them" : "it") ;
 			out = ugly_null() ;
@@ -1079,7 +1079,7 @@ static int run_builtin(WORD_LIST *list, struct frame *frame){
  * caught where it was made, and is made again here, in bash's own frame,
  * once the builtin has let go of everything.
  */
-static int ugly_builtin(WORD_LIST *list){
+static int ug_builtin(WORD_LIST *list){
 	int outer = line ;     /* a builtin called back from another language's code: this one's line, then its caller's */
 	line = executing_line_number() ;
 	struct frame frame = { 0 } ;
@@ -1093,7 +1093,7 @@ static int ugly_builtin(WORD_LIST *list){
 }
 
 
-static char *ugly_doc[] = {
+static char *ug_doc[] = {
 	"Call into another language (UGLY).",
 	"",
 	"Evaluates CODE in LANG (py, lua, js, pl, java, cs, or a plugin's name).",
@@ -1119,11 +1119,11 @@ static char *ugly_doc[] = {
 	NULL
 } ;
 
-struct builtin ugly_struct = {
-	"ugly",
-	ugly_builtin,
+struct builtin ug_struct = {
+	"ug",
+	ug_builtin,
 	BUILTIN_ENABLED,
-	ugly_doc,
-	"ugly [-v var | -a array | -A assoc] [-m module] [-lnL] lang code [arg ...]",
+	ug_doc,
+	"ug [-v var | -a array | -A assoc] [-m module] [-lnL] lang code [arg ...]",
 	0
 } ;

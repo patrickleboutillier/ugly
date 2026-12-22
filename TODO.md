@@ -16,12 +16,9 @@ In this order:
    then fails, a sparse array's two lengths, `-n` past 64 bits), `-L`
    building the language's own list, installing it, the Docker image, a
    user guide. `@name`, `-H` and handles through bash wait for someone to
-   ask. To settle first: **the builtin and the script interpreter are both
-   named `ugly`** (found 2026-12-18). In a shell with the builtin enabled,
-   `ugly script.ugly` is the builtin, not `<prefix>/bin/ugly`; a script
-   run by its `#!` line isn't affected. One is renamed, or the builtin
-   runs a script when its first argument is a file: for the author to
-   choose.
+   ask. The builtin is `ug` (2026-12-22): it was `ugly`, the script
+   interpreter's name too, so `ugly script.ugly` in a shell with it
+   enabled was the builtin.
 3. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
    again, for OpenResty and Neovim. Ruby is the cheaper alternative.
 
@@ -41,19 +38,19 @@ already written in Python. HAProxy works, in both of its Lua modes
   `luaL_setfuncs`), but it reaches the most embedded Luas. One Lua per
   process: it would be another `-Dlua_version`, and another binding.
 - [ ] **The bash builtin** (prototype, [examples/bash/](examples/bash/),
-  2026-12-12): `enable -f ugly.so ugly`, then `ugly [-v VAR | -a ARRAY | -A
+  2026-12-12): `enable -f ug.so ug`, then `ug [-v VAR | -a ARRAY | -A
   ASSOC] [-m MODULE] [-lnL] LANG CODE [ARG...]`. CODE's value is called
   with the arguments (an expression's value, a lambda, is kept for the next
   call, up to 64 of them; a name is looked up each time, as it can be
   defined again); `-l` adds stdin's lines,
   `-n` makes numbers numbers, and `-L` passes one list, so
-  `grep ... | ugly -lnL py sum` sums. A boolean result is the exit status.
+  `grep ... | ug -lnL py sum` sums. A boolean result is the exit status.
   About 9 µs a call against about 11 ms for `python3 -c`. A subshell is a
   fork: Python, Lua, JS and Perl carry on in it, while a JVM, a CLR or GHC
   the shell started before the fork is refused there and not shut down at
   its exit (one the subshell starts is its own). C# and Haskell have no
   eval: `-m` reaches a module's functions (Haskell's built as a module
-  library: `seq 1 10 | ugly -lnL -m Stats hs total`).
+  library: `seq 1 10 | ug -lnL -m Stats hs total`).
   The shell is a language too (`bash_plugin.c`, attach only, compiled into
   the builtin): each language has `bash`, whose variables are members
   (arrays live, by name; assigning a list or a dict makes an array) and
@@ -91,22 +88,20 @@ already written in Python. HAProxy works, in both of its Lua modes
     code (the core could hold a mask the host gives it while a runtime
     starts: not decided). What was fixed is under "Done".
   - Passing a foreign value through bash: it arrives as its text. A token
-    the builtin would take back (`ugly py f "$obj"`) would make handles
+    the builtin would take back (`ug py f "$obj"`) would make handles
     round-trip.
   - Predicates: a function's status is only a boolean where BOOL is wanted,
     which no binding asks for; `bash.f(...)` raises on 1.
   - Installing it (Debian's loadables live in `/usr/lib/bash`), in the
     Docker image too, a user guide, and whether it becomes `plugins/bash/`.
-    Not before its name is settled: `ugly` is the script interpreter's
-    too (Next steps, 2).
   - `-L` makes a core list, which Python sees as a proxy:
-    `seq 1 10 | ugly -lnL py print` prints `<ugly.Proxy list>` (it iterates,
+    `seq 1 10 | ug -lnL py print` prints `<ugly.Proxy list>` (it iterates,
     sums and sorts, but has no text). Build the target language's own list
     instead, by eval of its empty one and `ugly_splice` (`[]` in Python, JS
     and Perl, `{}` in Lua, an `ArrayList` in Java; a core list for C# and
     Haskell, which have no eval).
   - `@name` arguments: a bash function as the argument, so C# and Haskell
-    get one without another language between (`ugly -m conformance cs
+    get one without another language between (`ug -m conformance cs
     call_twice @double 5`). Behind a flag, so a literal `@x` stays a string.
   - `-H HINT`: call options' hint, to pick a Haskell instantiation or a Java
     overload (`ugly_call_opts`).
@@ -264,7 +259,7 @@ Its items below stay parked on their own merits.
   pattern that cost Python and Haskell several bugs each (hangs, a fork's
   child, a process killed, two slowdowns): not worth it until someone
   needs a sleep or a wait cut short.
-- **Haskell from the shell** (2026-12-12): `seq 1 10 | ugly -lnL hs sum` can't
+- **Haskell from the shell** (2026-12-12): `seq 1 10 | ug -lnL hs sum` can't
   work, as Haskell has no eval, and `-m` reaches only a module library's
   functions (`-m Stats hs total` works, with the module built by hand).
   Three pieces, all for the Haskell plugin rather than the builtin:
@@ -331,7 +326,7 @@ each fix is in its pull request.
   - **`bash-builtin` failing CI at random**: a subshell's SIGCHLD landed on
     a VM's thread, so the shell's own wait found no child. A runtime now
     starts with the shell's signals blocked, and threads made since are
-    masked before each fork (`mask_threads`, `ugly_builtin.c`). The other
+    masked before each fork (`mask_threads`, `ug_builtin.c`). The other
     symptom, a hang, was a fork's child running the Haskell plugin's flush
     at exit.
 - **2.12.0** (2026-12-11): Perl's remaining sugar. What a class package's
