@@ -6,13 +6,11 @@ behind each item; what's done is listed at the end. The contract,
 
 ## Next steps (agreed 2026-12-14)
 
-In this order:
-
-1. **The plugin ABI out of tree** (Design questions), to decide before the
-   next ABI bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
-   written in the contract.
-2. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
+1. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
    again, for OpenResty and Neovim. Ruby is the cheaper alternative.
+
+The plugin ABI out of tree, which came first, was decided on 2026-12-22:
+plugins ship with the core (contract §7, decision 35).
 
 Not now: deferred release as the core's default (the bug it prevents bit
 once, in JS, and is fixed), the other languages, and everything under
@@ -114,12 +112,6 @@ Lua and JS.
   a promise the core can't check, and both of the core's races were
   here (`ugly_rt_get`, and deleting a shared runtime, both fixed). Worth
   a pass over §6 as one state machine, rather than as three relaxations.
-- [ ] **The plugin ABI when plugins live out of tree.** An exact match and
-  twin slots (`call` and `call_opts`) are right while all eight are built
-  with the core. A plugin released on its own (Wasm, written in Rust)
-  breaks at every bump: four in the first four days. Options: a `size` first in
-  `ugly_plugin`, as `ugly_opts` has, with slots past it read as NULL; or
-  keep the exact match and say that plugins ship with the core.
 
 ## The contract
 
@@ -279,6 +271,11 @@ are in the contract and in the notes beside the code, and the detail of
 each fix is in its pull request.
 
 - **Since 2.13.0**
+  - **Plugins ship with the core** (2026-12-22): the design question of
+    the plugin ABI out of tree, decided for the exact match (contract §7,
+    decision 35). A `size` first in `ugly_plugin` is the way not taken,
+    to be asked again when a plugin is released apart or a host other
+    than these registers one.
   - **The bash builtin, ready for a release** (2026-12-22): it is `ug`
     (`ugly` is the script interpreter), installed as `<libdir>/bash/ug.so`,
     checked in the Docker image, with a guide (`doc/bash.md`). `-L` passes

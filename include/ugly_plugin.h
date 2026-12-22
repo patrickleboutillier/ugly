@@ -24,6 +24,12 @@
 extern "C" {
 #endif
 
+/*
+ * The core loads or registers a plugin only if its abi is exactly this.
+ * Plugins ship with the core (contract §7, decision 35): each is built
+ * from this header along with the core it runs in, and rebuilt when the
+ * number changes. The struct carries no size.
+ */
 #define UGLY_PLUGIN_ABI 7     /* 2: delete_member, splice; 3: options; 4: call options; 5: iter, next, to_string; 6: entries; 7: interrupt */
 
 
