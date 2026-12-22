@@ -225,6 +225,11 @@ ends the process.
 [words.ugly](tools/words.ugly) is run as a test. `meson install` puts it in
 `<prefix>/bin/ugly` ([doc/install.md](doc/install.md)).
 
+From bash itself there is `ug`, a loadable builtin: `enable -f ug.so ug`,
+then `seq 1 10 | ug -lnL py sum`, in the shell's own process, with the
+shell's functions and variables as `bash` in each language
+([doc/bash.md](doc/bash.md)).
+
 ### I wish I could do X in Y like you can in Z
 
 Every language has something the others envy. With UGLY you don't port it,
@@ -673,7 +678,7 @@ laptop (i7-1365U):
 | `tests/` | The conformance suite: the contract, as tests. Each plugin's fixtures are in `tests/<lang>/`. |
 | `Dockerfile`, `docker/` | The image with every language built and tested, and the hello programs its build checks. |
 | `tools/` | `ugly`, which runs a script of blocks in Python, Lua, JS and Perl (a C host), and `Primes`, a lazy Haskell library that comes with it. |
-| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), a Haskell library used from Python and Lua (`haskell/`), and a bash builtin that calls into any language (`bash/`, a prototype, built when `bash-builtins` is installed). |
+| `examples/` | Example programs, run as tests: one call through all seven languages (`relay/`), a REPL for the four interpreted languages (`repl/`), Lua using Python, a C host, HAProxy asking Python for a decision on each request (`haproxy/`), a Haskell library used from Python and Lua (`haskell/`), and a bash builtin that calls into any language (`bash/`, built and installed when `bash-builtins` is there). |
 | `doc/` | The contract, the design essay, a guide per language (`doc/languages/`), the Docker image's guide (`docker.md`), the guide to `ugly` scripts (`scripts.md`), where `meson install` puts things (`install.md`), the benchmarks, a guide to writing a plugin (`plugin-guide.md`), and the history and releases (`history.md`). |
 
 ## Status

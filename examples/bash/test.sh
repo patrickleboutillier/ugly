@@ -55,6 +55,16 @@ shopt -s lastpipe
 sum_grep(){ printf 'size=%s\n' 10 20 30.5 | grep -o '[0-9.]*$' | ug -lnL py sum ; }
 check '60.5' 0 sum_grep
 
+# -L passes the language's own list: it prints, and is a list to its code.
+check '[1, 2, 3]' 0 ug -nL py 'lambda xs: xs' 1 2 3
+check 'list [3, 1, 2]' 0 ug -nL py 'lambda xs: f"{type(xs).__name__} {xs}"' 3 1 2
+check 'table 3' 0 ug -L lua 'function(t) return type(t) .. " " .. #t end' a b c
+check 'true 2' 0 ug -L js 'xs => `${Array.isArray(xs)} ${xs.length}`' a b
+check 'ARRAY 2' 0 ug -L pl 'sub { ref($_[0]) . " " . scalar(@{$_[0]}) }' a b
+
+# -n: an integer past 64 bits keeps its digits, as a string.
+check "str 123456789012345678901234567890" 0 ug -n py 'lambda x: f"{type(x).__name__} {x}"' 123456789012345678901234567890
+
 # Called with the arguments, as strings, in each language.
 nums=(10 20 30.5)
 check 'total="60.5"' 0 show ug -v total py 'lambda *a: sum(map(float, a))' "${nums[@]}" total
@@ -160,14 +170,20 @@ check 'host=example.org
 port=8080
 user=me' 0 show_assoc true conf
 
-# A status other than 0 raises; eval is code, its output captured.
-check 'ug: [bash] status: fail: status 3' 2 ug py 'bash.fail()'
-check 'caught: fail: status 3' 0 ug py '
+# A status other than 0 raises, and what the function printed first goes to the shell's
+# output, as if it had run there; eval is code, its output captured.
+check 'partial
+ug: [bash] status: fail: status 3' 2 ug py 'bash.fail()'
+check 'partial
+caught: fail: status 3' 0 ug py '
 try:
     bash.fail()
 except Exception as e:
     print("caught:", e)'
 check 'ug: [bash] NameError: nosuch: no such function' 2 ug py 'bash.nosuch()'
+# A sparse array: as long by iteration as by index, its unset elements null.
+sparse=([0]=a [5]=f)
+check "(6, ['a', None, None, None, None, 'f'], 'f')" 0 ug py 'len(bash.sparse), list(bash.sparse), bash.sparse[5]'
 ug py 'import ugly'
 check '42' 0 ug py 'ugly.eval("bash", "echo $((6 * 7)); from_eval=yes")'
 check 'yes' 0 echo "$from_eval"
@@ -290,6 +306,7 @@ if [[ ",$UGLY_TEST_LANGS," == *,java,* ]]; then
 	check '/srv/www' 0 ug java 'bash.get("DEST")'
 	check 'up="HELLO"' 0 show ug -v up java '(java.util.function.Function<String, String>) s -> s.toUpperCase()' hello up
 	check '9' 0 ug -n -m java.lang.Math java max 3 9
+	check 'ArrayList 3' 0 ug -L java '(java.util.function.Function<Object, String>) xs -> xs.getClass().getSimpleName() + " " + ((java.util.List<?>) xs).size()' a b c
 	y=$(ug java '1 + 1' 2>&1; echo "status $?")
 	check 'ug: java: not in a subshell (the shell forked it; use -v in the shell itself)
 status 2' 0 echo "$y"

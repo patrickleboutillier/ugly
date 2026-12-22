@@ -88,6 +88,16 @@ check script "[('Latin', 2), ('Greek', 2)]
 Latin=2, Greek=2
 36 4.0" ugly ../../tools/words.ugly
 
+# The bash builtin, found along bash's own path for loadables: Python on a
+# list, JS calling a function of the shell's, and a Java method.
+check bash '60.5
+42
+9' bash -c 'enable -f ug.so ug || exit 1
+double(){ echo $(($1 * 2)); }
+ug -nL py sum 10 20 30.5
+ug js "bash.double(21)"
+ug -n -m java.lang.Math java max 3 9'
+
 # A C host: the example, compiled against the installed headers and library.
 cc -o "$tmp/polyglot" ../../examples/polyglot.c $(pkg-config --cflags --libs ugly)
 check c 'sqrt(2) = 1.4142135623731

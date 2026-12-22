@@ -89,6 +89,9 @@ Or run the tour, a session:
 ([scripts.md](scripts.md); `ugly tools/words.ugly`; a script of yours can start with
 `#!/usr/local/bin/ugly` or `#!/usr/bin/env ugly`).
 
+The image's shell has the bash builtin within reach ([bash.md](bash.md)):
+`enable -f ug.so ug`, then `ug -n -m java.lang.Math java max 3 9`.
+
 ## Your own programs
 
 Mount your directory and work there:

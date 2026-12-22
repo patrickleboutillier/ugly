@@ -31,6 +31,7 @@ architecture's). `--libdir=lib` gives shorter paths, which the
 | `qjs` | `<prefix>/bin` | `PATH` |
 | Haskell's package `ugly` | `<libdir>/ugly/haskell/package.db` | `-package-db` (or `GHC_PACKAGE_PATH`) |
 | `ugly-repl` | `<prefix>/bin` | `PATH` |
+| `ug.so`, the bash builtin (when bash's headers are there: `bash-builtins`) | `<libdir>/bash` | `enable -f ug.so ug`: bash's `BASH_LOADABLES_PATH`, which has `/usr/local/lib/bash` and `/usr/lib/bash` by default ([bash.md](bash.md)) |
 | `Primes.so`, the Haskell library that comes with `ugly-repl` | `<libdir>/ugly/haskell/modules` | `ugly-repl` and `ugly` put it on Haskell's path |
 | `ugly` (runs a script of blocks; a C program) | `<prefix>/bin` | `PATH`, or a script's first line |
 

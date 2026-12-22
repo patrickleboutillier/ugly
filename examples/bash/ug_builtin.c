@@ -10,8 +10,9 @@
  * then kept, so a loop compiles it once, while a name (f, obj.method) is
  * looked up at each call, as it may be defined again. With -m, CODE is
  * instead a member of MODULE. With -n,
- * an argument that reads as a number crosses as one (INT, else DOUBLE); with
- * -L, the arguments cross as one list.
+ * an argument that reads as a number crosses as one (INT, else DOUBLE; an
+ * integer past 64 bits stays a string); with -L, the arguments cross as one
+ * list, the language's own (own_list).
  *
  * The result is printed, or stored in VAR (as printf -v), in ARRAY (from a
  * sequence or an iterable) or in ASSOC (from a keyed collection). Without
@@ -38,9 +39,10 @@
  * ugly_interrupt, which stops a loop but not a wait. For the others the
  * shell gets the signal as before, and acts on it once the call returns.
  *
- * A prototype (TODO.md, "The bash builtin"). Built when bash's headers for
- * loadable builtins are installed (bash-builtins), not installed, and
- * tested by test.sh. Calling it in a loop costs microseconds, where
+ * Built when bash's headers for loadable builtins are installed
+ * (bash-builtins), installed as <libdir>/bash/ug.so, and tested by test.sh;
+ * doc/bash.md is its guide, and what is open is in TODO.md ("The bash
+ * builtin"). Calling it in a loop costs microseconds, where
  * `python3 -c` costs milliseconds.
  */
 #include <dirent.h>
@@ -849,6 +851,36 @@ static int callable(ugly_val *v, char *what, size_t n){
 }
 
 
+/*
+ * -L's list: the language's own (a Python list prints, sorts in place and
+ * is what its functions expect), made empty by its code and filled by a
+ * splice. A core list where the language has no eval (C#, Haskell).
+ */
+static ugly_status own_list(ugly_rt *rt, const char *lang, const ugly_val *items, size_t n, ugly_handle *out){
+	static const struct { const char *lang ; const char *code ; } empty[] = {
+		{ "python", "[]" }, { "js", "[]" }, { "perl5", "[]" }, { "lua", "{}" },
+		{ "java", "new java.util.ArrayList<Object>()" },
+	} ;
+	for (size_t i = 0 ; i < sizeof(empty) / sizeof(empty[0]) ; i++){
+		if (strcmp(lang, empty[i].lang) == 0){
+			ugly_val v = ugly_null() ;
+			ugly_status st = ugly_rt_eval(ctx, rt, empty[i].code, strlen(empty[i].code), UGLY_HANDLE, &v) ;
+			if (st == UGLY_OK){
+				st = ugly_splice(ctx, v.as.h, 0, 0, items, n) ;
+				if (st == UGLY_OK){
+					*out = v.as.h ;
+					return UGLY_OK ;
+				}
+				ugly_release(ctx, v.as.h) ;     /* which leaves the error as it is */
+				return st ;
+			}
+			return st ;
+		}
+	}
+	return ugly_list_new(ctx, items, n, out) ;
+}
+
+
 /* s as a number, if all of it reads as one (-n); else a string. */
 static ugly_val arg_of(const char *s, int numbers){
 	if (numbers && (*s != '\0')){
@@ -857,6 +889,9 @@ static ugly_val arg_of(const char *s, int numbers){
 		long long i = strtoll(s, &end, 10) ;
 		if ((*end == '\0')&&(errno == 0)){
 			return ugly_int(i) ;
+		}
+		if ((*end == '\0')&&(end != s)){
+			return ugly_str(s, strlen(s)) ;     /* an integer past 64 bits: its digits, not a double that lost some */
 		}
 		double d = strtod(s, &end) ;
 		if ((*end == '\0')&&(end != s)){
@@ -965,7 +1000,7 @@ static int run_builtin(WORD_LIST *list, struct frame *frame){
 	}
 	ugly_handle list_arg = UGLY_NO_HANDLE ;
 	if (as_list){
-		if (ugly_list_new(ctx, args, i, &list_arg) != UGLY_OK){
+		if (own_list(rt, lang, args, i, &list_arg) != UGLY_OK){
 			free(args) ;
 			return report("-L") ;
 		}

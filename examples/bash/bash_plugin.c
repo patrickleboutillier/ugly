@@ -366,6 +366,11 @@ static ugly_status outcome(ugly_ctx *ctx, ugly_rt *rt, const char *what, int sta
 		st = UGLY_OK ;
 	}
 	else if (status != 0){
+		/* What it printed before failing isn't a result any more: to the shell's output, as if run there. */
+		if (printed){
+			printf("%s\n", output) ;
+			fflush(stdout) ;
+		}
 		snprintf(msg, sizeof(msg), "%.100s: status %d", what, status) ;
 		st = ugly_raise_native(ctx, rt, "status", msg, NULL, 0) ;
 	}
@@ -794,7 +799,7 @@ static ugly_status b_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind want,
 	if (r->kind != ITER_ARRAY){
 		return ugly_fail(ctx, rt, UGLY_ERR_NOT_CAPABLE, "TypeError", "not an iterator") ;
 	}
-	/* The set elements, in index order, from where it was: "${a[@]}", one at a time. */
+	/* The elements in index order, from where it was, an unset one as null: as many as its length (b_length). */
 	SHELL_VAR *v = find_variable(r->name) ;
 	if ((v == NULL)|| ! array_p(v)){
 		return UGLY_OK ;     /* gone: the end */
@@ -802,7 +807,10 @@ static ugly_status b_next(ugly_ctx *ctx, ugly_rt *rt, void *ref, ugly_kind want,
 	ARRAY *a = array_cell(v) ;
 	while ((*got < max)&&(st == UGLY_OK)&& ! array_empty(a)&&(r->at <= array_max_index(a))){
 		char *s = array_reference(a, r->at++) ;
-		if (s != NULL){
+		if (s == NULL){
+			out[(*got)++] = ugly_null() ;
+		}
+		else {
 			st = text_out(ctx, rt, s, want, &out[*got]) ;
 			*got += (st == UGLY_OK) ;
 		}
