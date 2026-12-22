@@ -4,10 +4,15 @@
 # never ended.
 #
 # The cache is one per Ubuntu release and list of packages, and a pull
-# request reads master's. An earlier week's is used as it is; when its files
-# no longer install (the runner's image moved on: a -dev package wants its
-# library's exact version), they are downloaded again and saved under this
-# week's key, which is how the packages follow Ubuntu's updates.
+# request reads master's. The latest one saved is used; when its files no
+# longer install (the runner's image moved on: a -dev package wants its
+# library's exact version), they are downloaded again and saved under a new
+# key, which is how the packages follow Ubuntu's updates. Nothing is saved
+# by a run that installed from the cache.
+#
+# apt-get installs the cached files, not dpkg: on 22.04 the runner has
+# pkgconf, which pkg-config replaces, and dpkg -i removes nothing.
+# --no-download makes it fail, not ask a mirror, when a file is missing.
 
 name: Install packages
 description: apt-get install, from cached .deb files when there are some
@@ -25,13 +30,11 @@ runs:
       run: |
         . /etc/os-release
         echo "set=debs-$VERSION_ID-$(echo "${{ inputs.packages }}" | sha256sum | cut -c1-16)-" >> "$GITHUB_OUTPUT"
-        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
-    - id: cache
-      uses: actions/cache@v6
+    - uses: actions/cache/restore@v6
       with:
         path: ~/debs
-        key: ${{ steps.key.outputs.set }}${{ steps.key.outputs.week }}
+        key: ${{ steps.key.outputs.set }}${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: ${{ steps.key.outputs.set }}
 
     - name: From the cache
@@ -40,10 +43,10 @@ runs:
       run: |
         if ! ls ~/debs/*.deb > /dev/null 2>&1; then
           echo "No cached packages: downloading."
-        elif sudo dpkg -i ~/debs/*.deb > ~/dpkg.log 2>&1; then
+        elif sudo apt-get install -y --no-download --no-install-recommends ~/debs/*.deb > ~/apt.log 2>&1; then
           echo "installed=true" >> "$GITHUB_OUTPUT"
         else
-          tail -n 20 ~/dpkg.log
+          tail -n 20 ~/apt.log
           echo "The cached packages don't install here: downloading."
         fi
 
@@ -59,3 +62,11 @@ runs:
         mkdir -p ~/debs
         cp /var/cache/apt/archives/*.deb ~/debs/ 2>/dev/null || true
         ls ~/debs | wc -l
+
+    # Two jobs of a run with the same packages save the same key: the second
+    # is told it exists, which is fine.
+    - if: steps.cached.outputs.installed != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/debs
+        key: ${{ steps.key.outputs.set }}${{ github.run_id }}-${{ github.run_attempt }}
