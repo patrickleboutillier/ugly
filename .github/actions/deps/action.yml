@@ -1,0 +1,61 @@
+# Installs Ubuntu packages, from a cache of their .deb files when there is
+# one: no mirror is asked for anything then. Downloading them at each run
+# took from 25 seconds to 20 minutes with the mirrors' moods, and once
+# never ended.
+#
+# The cache is one per Ubuntu release and list of packages, and a pull
+# request reads master's. An earlier week's is used as it is; when its files
+# no longer install (the runner's image moved on: a -dev package wants its
+# library's exact version), they are downloaded again and saved under this
+# week's key, which is how the packages follow Ubuntu's updates.
+
+name: Install packages
+description: apt-get install, from cached .deb files when there are some
+
+inputs:
+  packages:
+    description: The packages, separated by spaces
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: |
+        . /etc/os-release
+        echo "set=debs-$VERSION_ID-$(echo "${{ inputs.packages }}" | sha256sum | cut -c1-16)-" >> "$GITHUB_OUTPUT"
+        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/debs
+        key: ${{ steps.key.outputs.set }}${{ steps.key.outputs.week }}
+        restore-keys: ${{ steps.key.outputs.set }}
+
+    - name: From the cache
+      id: cached
+      shell: bash
+      run: |
+        if ! ls ~/debs/*.deb > /dev/null 2>&1; then
+          echo "No cached packages: downloading."
+        elif sudo dpkg -i ~/debs/*.deb > ~/dpkg.log 2>&1; then
+          echo "installed=true" >> "$GITHUB_OUTPUT"
+        else
+          tail -n 20 ~/dpkg.log
+          echo "The cached packages don't install here: downloading."
+        fi
+
+    - name: From the mirrors
+      if: steps.cached.outputs.installed != 'true'
+      shell: bash
+      run: |
+        rm -rf ~/debs
+        sudo apt-get clean
+        sudo apt-get update
+        sudo apt-get install -y --fix-broken
+        sudo apt-get install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true ${{ inputs.packages }}
+        mkdir -p ~/debs
+        cp /var/cache/apt/archives/*.deb ~/debs/ 2>/dev/null || true
+        ls ~/debs | wc -l
