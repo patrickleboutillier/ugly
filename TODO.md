@@ -11,15 +11,7 @@ In this order:
 1. **The plugin ABI out of tree** (Design questions), to decide before the
    next ABI bump: a `size` first in `ugly_plugin`, or "plugins ship with the core"
    written in the contract.
-2. **The bash builtin, to a release** (Embedding in real hosts): the cheap
-   fixes from the 2026-12-13 review (output lost when a function prints
-   then fails, a sparse array's two lengths, `-n` past 64 bits), `-L`
-   building the language's own list, installing it, the Docker image, a
-   user guide. `@name`, `-H` and handles through bash wait for someone to
-   ask. The builtin is `ug` (2026-12-22): it was `ugly`, the script
-   interpreter's name too, so `ugly script.ugly` in a shell with it
-   enabled was the builtin.
-3. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
+2. **Lua 5.1 / LuaJIT** (Embedding in real hosts): the motivating case
    again, for OpenResty and Neovim. Ruby is the cheaper alternative.
 
 Not now: deferred release as the core's default (the bug it prevents bit
@@ -37,8 +29,8 @@ already written in Python. HAProxy works, in both of its Lua modes
   than 5.3 was (no integers, `lua_pcall` and registry differences,
   `luaL_setfuncs`), but it reaches the most embedded Luas. One Lua per
   process: it would be another `-Dlua_version`, and another binding.
-- [ ] **The bash builtin** (prototype, [examples/bash/](examples/bash/),
-  2026-12-12): `enable -f ug.so ug`, then `ug [-v VAR | -a ARRAY | -A
+- [ ] **The bash builtin** ([examples/bash/](examples/bash/), 2026-12-12;
+  installed, with its guide [doc/bash.md](doc/bash.md), 2026-12-22): `enable -f ug.so ug`, then `ug [-v VAR | -a ARRAY | -A
   ASSOC] [-m MODULE] [-lnL] LANG CODE [ARG...]`. CODE's value is called
   with the arguments (an expression's value, a lambda, is kept for the next
   call, up to 64 of them; a name is looked up each time, as it can be
@@ -74,10 +66,7 @@ already written in Python. HAProxy works, in both of its Lua modes
     control is back in Python, when it has called another language.
   - From the 2026-12-13 review, not fixed: the subshell check only knows
     the VMs the builtin started (not one Python started with
-    `ugly.runtime("java")`); a function that prints then fails loses what
-    it printed (`status` carries only the number); a sparse array is 6 long
-    by index and 2 by iteration; `-n` makes an integer past 64 bits a
-    float; `$1`, `$@` and `$?` are reached only by eval; nothing tests an
+    `ugly.runtime("java")`); `$1`, `$@` and `$?` are reached only by eval; nothing tests an
     interactive shell (job control, readline) with a JVM or a CLR loaded,
     bash 5.2 or 5.3, or the plugin's splice, set-index, delete and member
     names (the conformance suite can't attach to a shell).
@@ -92,14 +81,8 @@ already written in Python. HAProxy works, in both of its Lua modes
     round-trip.
   - Predicates: a function's status is only a boolean where BOOL is wanted,
     which no binding asks for; `bash.f(...)` raises on 1.
-  - Installing it (Debian's loadables live in `/usr/lib/bash`), in the
-    Docker image too, a user guide, and whether it becomes `plugins/bash/`.
-  - `-L` makes a core list, which Python sees as a proxy:
-    `seq 1 10 | ug -lnL py print` prints `<ugly.Proxy list>` (it iterates,
-    sums and sorts, but has no text). Build the target language's own list
-    instead, by eval of its empty one and `ugly_splice` (`[]` in Python, JS
-    and Perl, `{}` in Lua, an `ArrayList` in Java; a core list for C# and
-    Haskell, which have no eval).
+  - Whether it becomes `plugins/bash/` or `tools/bash/`: it is installed
+    from `examples/`.
   - `@name` arguments: a bash function as the argument, so C# and Haskell
     get one without another language between (`ug -m conformance cs
     call_twice @double 5`). Behind a flag, so a literal `@x` stays a string.
@@ -296,6 +279,13 @@ are in the contract and in the notes beside the code, and the detail of
 each fix is in its pull request.
 
 - **Since 2.13.0**
+  - **The bash builtin, ready for a release** (2026-12-22): it is `ug`
+    (`ugly` is the script interpreter), installed as `<libdir>/bash/ug.so`,
+    checked in the Docker image, with a guide (`doc/bash.md`). `-L` passes
+    the language's own list (a core list for C# and Haskell); what a
+    function printed before failing goes to the shell's output; a sparse
+    array iterates its unset elements as null, as many as its length; `-n`
+    leaves an integer past 64 bits a string.
   - **What the 2026-12-18 docs review found, fixed** (2026-12-20): every
     binding constructs a foreign class (contract §11: `$cls->new` and
     `$cls->()` in Perl, `Foreign.newInstance` and `call` in Java,
