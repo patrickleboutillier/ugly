@@ -308,7 +308,7 @@ static int run(SHELL_VAR *fn, WORD_LIST *words, const char *code, char **output,
 			status = execute_shell_function(fn, words) ;
 		}
 		else {
-			status = parse_and_execute(savestring(code), "ugly", SEVAL_NOHIST) ;
+			status = parse_and_execute(savestring(code), "ug", SEVAL_NOHIST) ;
 		}
 	}
 	else {
