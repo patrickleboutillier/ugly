@@ -203,6 +203,13 @@ All additive: none of it breaks existing plugins (contract, "Scope").
 - [ ] **Packages**: the Docker image stands in for them. A `.deb` per
   Ubuntu LTS (binaries are valid per distro release), a LuaRocks rock or a
   Python wheel per binding, if anyone wants them.
+- [ ] **The release workflow on the package cache**, at the next release
+  (decided 2026-12-22): `release.yml` still installs from the mirrors,
+  and 2.14.0's run waited 11 minutes on one before it was cancelled and
+  run again. It takes CI's step (`.github/actions/deps`), in the
+  release's own pull request, before the tag: a tag's run uses the
+  workflow of the commit it is on. The `Dockerfile` downloads too, and
+  stays as it is.
 
 ## Docs
 
