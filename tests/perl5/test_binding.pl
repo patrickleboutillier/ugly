@@ -374,7 +374,7 @@ else { skip_test("a JS error and a pending job", "js") }
 }
 
 # A class proxy that is held, not bound to a package: new constructs, and so does calling one that can't be called.
-{
+if ($built{js} && $built{lua} && $built{python}){
 	my $P = Ugly::eval('js', '(class P { constructor(x) { this.x = x } })') ;
 	ok($P->new(4)->{x} == 4, "\$cls->new(...) constructs a JS class") ;
 	ok($P->(5)->{x} == 5, "\$cls->(...) constructs a class that can only be instantiated") ;
