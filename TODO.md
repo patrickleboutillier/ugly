@@ -270,7 +270,7 @@ of [doc/history.md](doc/history.md); the rules that came out of this work
 are in the contract and in the notes beside the code, and the detail of
 each fix is in its pull request.
 
-- **Since 2.13.0**
+- **2.14.0** (2026-12-22)
   - **Plugins ship with the core** (2026-12-22): the design question of
     the plugin ABI out of tree, decided for the exact match (contract §7,
     decision 35). A `size` first in `ugly_plugin` is the way not taken,
