@@ -11,8 +11,13 @@
 # by a run that installed from the cache.
 #
 # apt-get installs the cached files, not dpkg: on 22.04 the runner has
-# pkgconf, which pkg-config replaces, and dpkg -i removes nothing.
-# --no-download makes it fail, not ask a mirror, when a file is missing.
+# pkgconf, which pkg-config replaces, and dpkg -i removes nothing. It is
+# given a proxy that refuses every connection, so that it fails at once,
+# not asks a mirror, when it wants a file the cache doesn't have
+# (--no-download refuses the files named on its command line as well).
+#
+# A mirror that stops answering fails the download after a few minutes,
+# and it is tried a second time: a job once waited 36 minutes on one.
 
 name: Install packages
 description: apt-get install, from cached .deb files when there are some
@@ -43,7 +48,9 @@ runs:
       run: |
         if ! ls ~/debs/*.deb > /dev/null 2>&1; then
           echo "No cached packages: downloading."
-        elif sudo apt-get install -y --no-download --no-install-recommends ~/debs/*.deb > ~/apt.log 2>&1; then
+        elif sudo apt-get install -y --no-install-recommends \
+            -o Acquire::http::Proxy=http://127.0.0.1:9 -o Acquire::https::Proxy=http://127.0.0.1:9 \
+            -o Acquire::Retries=0 ~/debs/*.deb > ~/apt.log 2>&1; then
           echo "installed=true" >> "$GITHUB_OUTPUT"
         else
           tail -n 20 ~/apt.log
@@ -55,10 +62,14 @@ runs:
       shell: bash
       run: |
         rm -rf ~/debs
+        apt() {
+          sudo timeout 300 apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 "$@"
+        }
         sudo apt-get clean
-        sudo apt-get update
-        sudo apt-get install -y --fix-broken
-        sudo apt-get install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true ${{ inputs.packages }}
+        apt update || apt update
+        apt install -y --fix-broken
+        apt install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true ${{ inputs.packages }} ||
+          apt install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true ${{ inputs.packages }}
         mkdir -p ~/debs
         cp /var/cache/apt/archives/*.deb ~/debs/ 2>/dev/null || true
         ls ~/debs | wc -l
