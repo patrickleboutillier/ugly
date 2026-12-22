@@ -15,6 +15,9 @@
 # given a proxy that refuses every connection, so that it fails at once,
 # not asks a mirror, when it wants a file the cache doesn't have
 # (--no-download refuses the files named on its command line as well).
+# The files are put in apt's own archives first: for a package whose
+# version is the one in the runner's lists, apt takes the mirror as its
+# source, and finds it there already.
 #
 # A mirror that stops answering fails the download after a few minutes,
 # and it is tried a second time: a job once waited 36 minutes on one.
@@ -48,7 +51,7 @@ runs:
       run: |
         if ! ls ~/debs/*.deb > /dev/null 2>&1; then
           echo "No cached packages: downloading."
-        elif sudo apt-get install -y --no-install-recommends \
+        elif sudo cp ~/debs/*.deb /var/cache/apt/archives/ && sudo apt-get install -y --no-install-recommends \
             -o Acquire::http::Proxy=http://127.0.0.1:9 -o Acquire::https::Proxy=http://127.0.0.1:9 \
             -o Acquire::Retries=0 ~/debs/*.deb > ~/apt.log 2>&1; then
           echo "installed=true" >> "$GITHUB_OUTPUT"
