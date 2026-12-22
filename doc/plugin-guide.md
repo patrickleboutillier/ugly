@@ -6,6 +6,10 @@ contract, [doc/contract.md](contract.md), says what a plugin must do, and
 guide is how to get there: the order that has worked, the rules that are
 easy to get wrong, and what each plugin so far taught the hard way.
 
+Plugins ship with the core (contract §7): a plugin is built from the same
+`ugly_plugin.h` as the core that loads it, which refuses any other ABI. One
+kept outside this tree is rebuilt at each change of `UGLY_PLUGIN_ABI`.
+
 ## The order of work
 
 1. **A skeleton first.** The plugin builds, `init` starts the interpreter,

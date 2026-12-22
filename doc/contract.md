@@ -734,6 +734,14 @@ runtimes are alive.
 for another is not loaded (`UGLY_ERR_NOT_FOUND`), and one a binding
 registers is refused (`UGLY_ERR_USAGE`).
 
+**Plugins ship with the core** (decision 35). A plugin is built with the
+core it is loaded by, from the same `ugly_plugin.h`: the eight here, and
+any other, which is rebuilt at each ABI change. So `ugly_plugin` carries
+no size and no slot is optional by its position: a slot the plugin doesn't
+implement is NULL. The same holds for a host that registers a plugin of its own
+(§8), as the bash builtin does: it is built against the libugly it runs
+with.
+
 **Restart is a declared property.** v1 found that
 perl can't run `PERL_SYS_TERM` and then start again in the same process.
 CPython's `Py_FinalizeEx` followed by `Py_Initialize` is officially
@@ -1451,6 +1459,15 @@ ABI 7; §6):
     to JS from a call out is thrown the same way, for the reason Python
     raises `KeyboardInterrupt` for it: a loop that catches what its calls
     throw must stop too.
+35. **Plugins ship with the core** (2026-12-22, on the author's decision;
+    §7). The question was what the exact match on `UGLY_PLUGIN_ABI` costs
+    a plugin released on its own, refused at every bump (six so far, all
+    of them additions). The other way was a `size` first in
+    `ugly_plugin`, as `ugly_opts` has, with slots past it read as NULL.
+    It was not taken: no plugin lives outside the tree, a size the core
+    must check before every slot is a rule no test exercises without one,
+    and it stays one ABI bump away. To be asked again when a host other
+    than these registers a plugin, or a language is released apart.
 
 ## Order of work
 
