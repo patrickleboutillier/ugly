@@ -11,3 +11,12 @@
    Helgrind:Race
    fun:h_drain
 }
+# The other side of the same look: when the release that queues comes after
+# an h_drain that looked, helgrind reports the locked write (queue_pending's
+# store of the count, inlined in unref_locked) against the earlier unlocked
+# read, and the frame on top is no longer h_drain's.
+{
+   queue_pending_counts_under_the_lock
+   Helgrind:Race
+   fun:queue_pending
+}
